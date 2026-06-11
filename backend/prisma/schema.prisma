@@ -1,0 +1,301 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  password     String
+  avatar       String?
+  platformRole PlatformRole @default(BUYER)
+  isVerified   Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  lastLoginAt  DateTime?
+  isActive     Boolean      @default(true)
+
+  verificationToken                     String
+  verificationTokenExpireDate           DateTime
+  wrongOTPCounts                        Int         @default(0)
+  lastOTPSentAt                         DateTime    @default(now())
+  passwordResetToken                    String?
+  passwordResetTokenExpireDate          DateTime?
+
+  refreshTokens   RefreshToken[]
+  ownedStores Store[]
+  memberships StoreMember[]
+  orders      Order[]
+
+  @@index([email])
+}
+
+enum PlatformRole {
+  ADMIN
+  BUYER
+}
+
+
+
+model RefreshToken {
+  id                String @id @default(cuid())
+
+  userId            String
+
+  tokenHash         String @unique
+
+  userAgent         String?
+  ipAddress         String?
+
+  expiresAt         DateTime
+
+  revokedAt         DateTime?
+
+  usedAt            DateTime?
+
+  replacedByTokenId String?
+
+  createdAt         DateTime @default(now())
+
+  user User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+
+
+
+
+
+
+
+
+
+
+
+model Store {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  logo        String?
+  banner      String?
+  domain      String?
+  isActive    Boolean  @default(true)
+  ownerId     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner    User          @relation(fields: [ownerId], references: [id])
+  members  StoreMember[]
+  products Product[]
+  orders   Order[]
+
+  @@index([ownerId])
+  @@index([slug])
+}
+
+model StoreMember {
+  id          String    @id @default(cuid())
+  userId      String
+  storeId     String
+  role        StoreRole @default(STAFF)
+  permissions Json
+  invitedById String?
+  joinedAt    DateTime  @default(now())
+
+  user  User  @relation(fields: [userId], references: [id])
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@unique([userId, storeId])
+  @@index([userId])
+  @@index([storeId])
+}
+
+enum StoreRole {
+  OWNER
+  STAFF
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique
+  buyerId         String
+  storeId         String
+  totalAmount     Decimal
+  status          OrderStatus   @default(PENDING)
+  paymentStatus   PaymentStatus @default(PENDING)
+  shippingAddress Json
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  buyer User  @relation(fields: [buyerId], references: [id])
+  store Store @relation(fields: [storeId], references: [id])
+  items OrderItem[]
+
+  @@index([buyerId])
+  @@index([storeId])
+  @@index([status])
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  image       String?
+  parentId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId])
+  @@index([slug])
+}
+
+model Product {
+  id               String        @id @default(cuid())
+  storeId          String
+  title            String
+  slug             String
+  description      String?
+  shortDescription String?
+  brand            String?
+  sku              String?
+  status           ProductStatus @default(DRAFT)
+  isActive         Boolean       @default(true)
+  basePrice        Decimal
+  compareAtPrice   Decimal?
+  costPrice        Decimal?
+  featuredImage    String?
+  weight           Float?
+  tags             String[]
+  seoTitle         String?
+  seoDescription   String?
+  categoryId       String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  store      Store            @relation(fields: [storeId], references: [id])
+  category   Category?        @relation(fields: [categoryId], references: [id])
+  variants   ProductVariant[]
+  images     ProductImage[]
+  orderItems OrderItem[]
+
+  @@unique([storeId, slug])
+  @@index([storeId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([title])
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  OUT_OF_STOCK
+  ARCHIVED
+}
+
+model ProductVariant {
+  id             String   @id @default(cuid())
+  productId      String
+  name           String
+  sku            String?
+  price          Decimal
+  compareAtPrice Decimal?
+  stock          Int      @default(0)
+  lowStockAlert  Int      @default(5)
+  barcode        String?
+  color          String?
+  weight         Float?
+  dimensions     Json?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  product    Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  images     ProductImage[]
+  attributes VariantAttribute[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@index([sku])
+}
+
+model VariantAttribute {
+  id        String @id @default(cuid())
+  variantId String
+  key       String
+  value     String
+
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  variantId String?
+  url       String
+  alt       String?
+  position  Int     @default(0)
+  isCover   Boolean @default(false)
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([productId])
+  @@index([variantId])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  variantId String?
+  quantity  Int
+  unitPrice Decimal
+  total     Decimal
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+}
