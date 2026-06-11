@@ -7,7 +7,9 @@ import {
   resendEmail,
   refreshSession,
   logoutUser,
-  revokeAllSessions
+  revokeAllSessions,
+  forgotPassword,
+  resetPassword,
 } from "../services/auth.service.js";
 
 import {
@@ -168,12 +170,21 @@ export const logoutController = async (
     await logoutUser(
       refreshToken
     );
+  } else {    
+    return res.status(400).json(
+      errorResponse(
+        "No refresh token found.",
+        "NO_REFRESH_TOKEN",
+        400
+      )
+    );
+
   }
 
   res.clearCookie("accessToken");
 
   res.clearCookie("refreshToken", {
-    path: "/auth/refresh",
+    path: "/api/auth",
   });
 
   return res.status(200).json({
@@ -257,12 +268,101 @@ export const resendEmailOTPController = async (
     ));
   }
 
-  const result = await resendEmail(email);
+  const result = await resendEmail(
+    email,
+    req.ip,
+    req.headers["user-agent"]
+  );
 
   if (result.success) {
-    // Refresh the verification cookie with a new 2h expiry
+    // Refresh the verification cookie with a new 30d expiry
     const newToken = signVerificationToken({ email });
     setVerificationCookie(res, newToken);
+  }
+
+  return res.status(result.statusCode).json(result);
+};
+
+
+//======================================revokeAllSessionsController=========================================
+export const revokeAllSessionsController = async (
+  req: Request,
+  res: Response
+) => {
+  const userId = req.user?.userId;
+
+  if (!userId) {
+    return res.status(401).json(
+      errorResponse(
+        "Unauthorized.",
+        "UNAUTHORIZED",
+        401
+      )
+    );
+  }
+
+  const result = await revokeAllSessions(userId);
+
+  // Clear cookies on the current device as well
+  res.clearCookie("accessToken");
+  res.clearCookie("refreshToken", { path: "/api/auth/refresh" });
+
+  return res.status(result.statusCode).json(result);
+};
+
+
+//==============================================forgotPasswordController==============================================
+export const forgotPasswordController = async (
+  req: Request,
+  res: Response
+) => {
+  const { email } = req.body;
+
+  if (!email) {
+    return res.status(400).json(errorResponse(
+      "All fields is required.",
+      "EMAIL_REQUIRED",
+      400
+    ));
+  }
+
+  const result = await forgotPassword(
+    email,
+    req.headers["user-agent"],
+    req.ip
+  );
+
+  return res.status(result.statusCode).json(result);
+};
+
+
+//==============================================resetPasswordController==============================================
+export const resetPasswordController = async (
+  req: Request,
+  res: Response
+) => {
+  const { email, reset_token, newPassword } = req.body;
+
+  if (!email || !reset_token || !newPassword) {
+    return res.status(400).json(errorResponse(
+      "All fields are required.",
+      "ALL_FIELDS_REQ",
+      400
+    ));
+  }
+
+  if (newPassword.length < 8) {
+    return res.status(400).json(errorResponse(
+      "Password must be at least 8 characters.",
+      "PASSWORD_TOO_SHORT",
+      400
+    ));
+  }
+
+  const result = await resetPassword(email, reset_token, newPassword);
+  if (result.success) {
+    res.clearCookie("accessToken");
+    res.clearCookie("refreshToken", { path: "/api/auth" });
   }
 
   return res.status(result.statusCode).json(result);

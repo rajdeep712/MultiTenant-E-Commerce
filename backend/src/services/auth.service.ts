@@ -16,7 +16,8 @@ import {
   errorResponse,
 } from "../utils/apiResponse.js";
 import { generateEmailToken, sanitizeUser } from "../utils/helper_funs.js";
-import { randomUUID } from "crypto";
+import { sendVerificationEmail, sendPasswordResetEmail } from "./email.service.js";
+import crypto from "crypto";
 
 const REFRESH_DAYS = Number(
   process.env.REFRESH_TOKEN_DAYS || 30
@@ -38,11 +39,20 @@ export const registerUser = async (
       });
 
     if (existingUser) {
-      return errorResponse(
-        "Email already registered",
-        "EMAIL_ALREADY_EXISTS",
-        409
-      );
+      // If unverified and older than 30 days, delete and allow re-registration
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+      if (!existingUser.isVerified && existingUser.createdAt < thirtyDaysAgo) {
+        await prisma.user.delete({
+          where: { id: existingUser.id },
+        });
+      } else {
+        return errorResponse(
+          "Email already registered",
+          "EMAIL_ALREADY_EXISTS",
+          409
+        );
+      }
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
@@ -60,10 +70,20 @@ export const registerUser = async (
         },
       });
 
-    //=============================SEND THE OTP IN EMAIL=========================
+    // Send OTP via email
+    const emailResult = await sendVerificationEmail(
+      user.email,
+      user.name,
+      verification_otp,
+      { userAgent, ipAddress, isResend: false }
+    );
+
+    if (!emailResult.success) {
+      console.error("Failed to send verification email:", emailResult.error);
+    }
 
     return successResponse(
-      "OTP sent to the email. If not received please resend.",
+      `OTP sent to the email ${user.email}. If not received please resend.`,
       {
         user: sanitizeUser(user),
       },
@@ -107,16 +127,16 @@ export const verifyOTP = async(
         400
       )
     }
-
-    const isMatch = await bcrypt.compare(otp, user.verificationToken)
-
-    if (user.verificationTokenExpireDate < new Date()) {
+    
+    if (user.verificationTokenExpireDate! < new Date()) {
       return errorResponse(
         "OTP has expired. Please request a new OTP",
         "OTP_EXPIRED",
         400
       )
     }
+    
+    const isMatch = await bcrypt.compare(otp, user.verificationToken!)
 
 
     if (!isMatch) {
@@ -152,8 +172,8 @@ export const verifyOTP = async(
       },
       data: {
         isVerified: true,
-        verificationToken: "null",
-        verificationTokenExpireDate: "null",
+        verificationToken: null,
+        verificationTokenExpireDate: null,
         wrongOTPCounts: 0
       }
     })
@@ -164,6 +184,8 @@ export const verifyOTP = async(
       201
     )
   } catch(error) {
+    console.error(error)
+
     return errorResponse(
       "Internal server error",
       "INTERNAL_SERVER_ERROR",
@@ -176,7 +198,9 @@ export const verifyOTP = async(
 
 //=================================================RESEND EMAIL OTP============================================
 export const resendEmail = async (
-  email: string  // extracted server-side from verification cookie
+  email: string,  // extracted server-side from verification cookie
+  ipAddress?: string,
+  userAgent?: string
 ) => {
   const user = await prisma.user.findUnique({
     where: {
@@ -220,14 +244,25 @@ export const resendEmail = async (
     data: {
       verificationToken: hashed_otp,
       verificationTokenExpireDate: new Date(new Date().setHours(new Date().getHours() + 2)),
-      lastOTPSentAt: new Date()
+      lastOTPSentAt: new Date(),
+      wrongOTPCounts: 0
     }
   })
 
-  
-  //==============================================RESEND EMAIL OTP================================================
+  // Resend OTP via email
+  const emailResult = await sendVerificationEmail(
+    user.email,
+    user.name,
+    new_otp,
+    { userAgent, ipAddress, isResend: true }
+  );
+
+  if (!emailResult.success) {
+    console.error("Failed to resend verification email:", emailResult.error);
+  }
+
   return successResponse(
-    "New OTP sent to the email address",
+    `New OTP sent to the email address ${user.email}`,
     "NEW_OTP_SENT",
     200
   )
@@ -258,7 +293,7 @@ export const loginUser = async (
     const passwordMatch =
       await bcrypt.compare(
         password,
-        user.passwordHash
+        user.password
       );
 
     if (!passwordMatch) {
@@ -551,3 +586,136 @@ export const revokeAllSessions =
       );
     }
   };
+
+
+//==========================================FORGOT PASSWORD=============================================
+export const forgotPassword = async (
+  email: string,
+  userAgent?: string,
+  ipAddress?: string
+) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    // Always return success to prevent email enumeration
+    if (!user || !user.isVerified || !user.isActive) {
+      return successResponse(
+        "If an account with that email exists, a password reset link has been sent."
+      );
+    }
+
+    // Generate a random reset token
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = hashToken(rawToken);
+
+    // Store hashed token + expiry (30 minutes)
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordResetToken: hashedToken,
+        passwordResetTokenExpireDate: new Date(Date.now() + 30 * 60 * 1000),
+      },
+    });
+
+    // Build the reset link
+    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5000";
+    const resetLink = `${frontendUrl}/reset-password?reset_token=${rawToken}&email=${encodeURIComponent(email)}`;
+
+    // Send the email
+    await sendPasswordResetEmail(email, user.name, resetLink, {
+      userAgent,
+      ipAddress,
+    });
+
+    return successResponse(
+      "If an account with that email exists, a password reset link has been sent."
+    );
+  } catch (error) {
+    console.error(error);
+    return errorResponse(
+      "Internal server error",
+      "INTERNAL_SERVER_ERROR",
+      500
+    );
+  }
+};
+
+
+//==========================================RESET PASSWORD=============================================
+export const resetPassword = async (
+  email: string,
+  resetToken: string,
+  newPassword: string
+) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user || !user.isActive || !user.isVerified) {
+      return errorResponse(
+        "Invalid or expired reset link.",
+        "INVALID_RESET_TOKEN",
+        400
+      );
+    }
+
+    if (!user.passwordResetToken || !user.passwordResetTokenExpireDate) {
+      return errorResponse(
+        "No password reset was requested.",
+        "NO_RESET_REQUESTED",
+        400
+      );
+    }
+
+    // Check expiry
+    if (user.passwordResetTokenExpireDate < new Date()) {
+      return errorResponse(
+        "Reset link has expired. Please request a new one.",
+        "RESET_TOKEN_EXPIRED",
+        400
+      );
+    }
+
+    // Verify the token
+    const incomingHash = hashToken(resetToken);
+    if (incomingHash !== user.passwordResetToken) {
+      return errorResponse(
+        "Invalid or expired reset link.",
+        "INVALID_RESET_TOKEN",
+        400
+      );
+    }
+
+    // Hash new password and update
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: passwordHash,
+        passwordResetToken: null,
+        passwordResetTokenExpireDate: null,
+      },
+    });
+
+    // Revoke all refresh tokens (force re-login on all devices)
+    await prisma.refreshToken.updateMany({
+      where: { userId: user.id },
+      data: { revokedAt: new Date() },
+    });
+
+    return successResponse(
+      "Password has been reset successfully. Please log in with your new password."
+    );
+  } catch (error) {
+    console.error(error);
+    return errorResponse(
+      "Internal server error",
+      "INTERNAL_SERVER_ERROR",
+      500
+    );
+  }
+};

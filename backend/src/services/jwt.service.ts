@@ -27,14 +27,15 @@ export const verifyAccessToken = (
 };
 
 /**
- * Short-lived token used to identify the user during email verification flow.
- * Expires in 2 hours (matches OTP expiry).
+ * Token used to identify the user during email verification flow.
+ * Expires in 30 days — if the user doesn't verify within this window,
+ * they must re-register.
  */
 export const signVerificationToken = (
   payload: VerificationTokenPayload
 ) => {
   return jwt.sign(payload, process.env.JWT_ACCESS_SECRET!, {
-    expiresIn: "2h" as SignOptions["expiresIn"]
+    expiresIn: "30d" as SignOptions["expiresIn"]
   });
 };
 

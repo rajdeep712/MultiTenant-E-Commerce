@@ -22,16 +22,15 @@ export const setRefreshCookie = (
     secure:
       process.env.NODE_ENV === "production",
     sameSite: "strict",
-    path: "/auth/refresh",
+    path: "/api/auth",
     maxAge:
       30 * 24 * 60 * 60 * 1000
   });
 };
 
 /**
- * Set a short-lived httpOnly cookie containing a signed token
- * that identifies the user during the OTP verification flow.
- * Expires in 2 hours (matches OTP expiry).
+ * httpOnly cookie identifying the user during the OTP verification flow.
+ * Expires in 30 days — user must re-register after this window.
  */
 export const setVerificationCookie = (
   res: Response,
@@ -41,8 +40,8 @@ export const setVerificationCookie = (
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
-    path: "/auth",
-    maxAge: 2 * 60 * 60 * 1000, // 2 hours
+    path: "/api/auth",
+    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
   });
 };
 
@@ -50,6 +49,6 @@ export const clearVerificationCookie = (
   res: Response
 ) => {
   res.clearCookie("verificationToken", {
-    path: "/auth",
+    path: "/api/auth",
   });
 };

@@ -5,13 +5,12 @@
 // Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
 
 generator client {
-  provider = "prisma-client"
+  provider = "prisma-client-js"
   output   = "../generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 model User {
@@ -27,8 +26,8 @@ model User {
   lastLoginAt  DateTime?
   isActive     Boolean      @default(true)
 
-  verificationToken                     String
-  verificationTokenExpireDate           DateTime
+  verificationToken                     String?
+  verificationTokenExpireDate           DateTime?
   wrongOTPCounts                        Int         @default(0)
   lastOTPSentAt                         DateTime    @default(now())
   passwordResetToken                    String?

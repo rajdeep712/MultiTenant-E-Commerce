@@ -7,38 +7,31 @@ import {
   logoutController,
   verifyEmailOTPController,
   resendEmailOTPController,
+  revokeAllSessionsController,
+  forgotPasswordController,
+  resetPasswordController,
 } from "../controllers/auth.controller.js";
 
-const router = Router();
+import { authenticate } from "../middleware/auth.middleware.js";
 
-router.post(
-  "/register",
-  registerController
-);
+const authRouter = Router();
 
-router.post(
-  "/verify-email",
-  verifyEmailOTPController
-);
+authRouter.post("/register", registerController);
 
-router.post(
-  "/resend-otp",
-  resendEmailOTPController
-);
+authRouter.post("/verify-email", verifyEmailOTPController);
 
-router.post(
-  "/login",
-  loginController
-);
+authRouter.post("/resend-otp", resendEmailOTPController);
 
-router.post(
-  "/refresh",
-  refreshController
-);
+authRouter.post("/login", loginController);
 
-router.post(
-  "/logout",
-  logoutController
-);
+authRouter.post("/refresh", refreshController);
 
-export default router;
+authRouter.post("/logout", logoutController);
+
+authRouter.post("/revoke-all-sessions", authenticate, revokeAllSessionsController);
+
+authRouter.post("/forgot-password", forgotPasswordController);
+
+authRouter.post("/reset-password", resetPasswordController);
+
+export default authRouter;
