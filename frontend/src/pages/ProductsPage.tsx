@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { useDocumentMeta } from "@/hooks/use-document-meta";
 import {
@@ -73,6 +73,8 @@ export default function ProductsPage() {
   );
 
   const add = useCart((s) => s.add);
+  const [searchParams] = useSearchParams();
+  const searchQuery = searchParams.get("search") || "";
 
   const [category, setCategory] = useState("All");
   const [minPrice, setMinPrice] = useState(0);
@@ -94,6 +96,7 @@ export default function ProductsPage() {
       if (p.price < minPrice || p.price > maxPrice) return false;
       if (minRating > 0 && p.rating < minRating) return false;
       if (selectedSellers.length && !selectedSellers.includes(p.store)) return false;
+      if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase()) && !p.store.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       return true;
     });
     switch (sort) {
@@ -103,7 +106,7 @@ export default function ProductsPage() {
       case "Newest": list = [...list].reverse(); break;
     }
     return list;
-  }, [category, minPrice, maxPrice, minRating, selectedSellers, sort]);
+  }, [category, minPrice, maxPrice, minRating, selectedSellers, sort, searchQuery]);
 
   const clearAll = () => {
     setCategory("All");

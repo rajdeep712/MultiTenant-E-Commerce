@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { useDocumentMeta } from "@/hooks/use-document-meta";
+import Navbar from "@/components/layout/Navbar";
 
 import {
   Store,
@@ -22,6 +23,7 @@ import {
   Rocket,
   ArrowRight,
   LayoutGrid,
+  Search,
   type LucideIcon,
 } from "lucide-react";
 import { useCart } from "@/stores/cart";
@@ -75,10 +77,19 @@ export default function HomePage() {
 
   const count = useCart((s) => s.count());
   const add = useCart((s) => s.add);
+  const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<TrendingProduct[]>([]);
   const [featured, setFeatured] = useState<FeaturedStore | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      navigate(`/products?search=${encodeURIComponent(searchQuery)}`);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -123,8 +134,8 @@ export default function HomePage() {
             : "mt-0 w-full rounded-none border-transparent bg-transparent px-8 py-5"
         }`}
       >
-        <div className="flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-2 shrink-0">
             <div className={`flex items-center justify-center rounded-lg bg-[#043b3b] text-[#2dc088] transition-all duration-500 ${scrolled ? "h-8 w-8" : "h-10 w-10"}`}>
               <Store className={scrolled ? "h-4 w-4" : "h-5 w-5"} />
             </div>
@@ -132,6 +143,24 @@ export default function HomePage() {
               Marketly
             </span>
           </Link>
+
+          {/* Search Bar - Center */}
+          <form onSubmit={handleSearch} className="relative flex-1 max-w-xs">
+            <input
+              type="text"
+              placeholder="Search products..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className={`w-full rounded-full border px-4 py-1.5 pl-8 text-sm focus:outline-none focus:ring-2 focus:ring-[#2dc088] transition-all duration-500 ${
+                scrolled
+                  ? "border-gray-300 bg-white"
+                  : "border-white/20 bg-white/10 text-white placeholder-white/50 backdrop-blur"
+              }`}
+            />
+            <Search className={`absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 transition-all duration-500 ${
+              scrolled ? "text-gray-400" : "text-white/50"
+            }`} />
+          </form>
 
           <nav className="hidden items-center gap-1 md:flex">
             {[
