@@ -2,6 +2,7 @@ import "dotenv/config";
 import express, {Request, Response} from "express";
 import cookieParser from "cookie-parser";
 import authRouter from "./routes/auth.routes.js";
+import sellerRouter from "./routes/seller.routes.js";
 // await connectDB();
 const PORT = process.env.PORT || 3500;
 
@@ -15,6 +16,7 @@ app.get("/", (req:Request, res:Response) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/seller", sellerRouter);
 
 app.listen(PORT, () => {
   console.log(`Server running url : http://localhost:${PORT}`);

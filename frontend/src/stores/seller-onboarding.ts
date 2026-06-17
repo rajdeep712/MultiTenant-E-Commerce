@@ -4,42 +4,24 @@ import type {
   OnboardingState,
   OnboardingStep,
   SellerRegistration,
-  OtpVerification,
   BusinessInfo,
   SellerVerificationDocs,
-  StoreSetup,
-  StoreCustomization,
 } from "@/types/seller";
 
-const STEPS: OnboardingStep[] = [
-  "register",
-  "verify",
-  "business-info",
-  "verification",
-  "setup",
-  "customize",
-  "completed",
-];
+const STEPS: OnboardingStep[] = ["register", "business-info", "documents"];
 
 const STEP_LABELS: Record<OnboardingStep, string> = {
   register: "Account Setup",
-  verify: "Verification",
   "business-info": "Business Info",
-  verification: "Documents",
-  setup: "Store Setup",
-  customize: "Customization",
-  completed: "Complete",
+  documents: "Documents",
 };
 
 const initialRegistration: SellerRegistration = {
   fullName: "",
   email: "",
   phone: "",
-  password: "",
-  confirmPassword: "",
   businessType: "individual",
   acceptTerms: false,
-  acceptCommission: false,
 };
 
 const initialBusinessInfo: BusinessInfo = {
@@ -60,66 +42,12 @@ const initialBusinessInfo: BusinessInfo = {
   ifscCode: "",
 };
 
-const initialStoreSetup: StoreSetup = {
-  tagline: "",
-  categories: [],
-  deliveryRegions: [],
-  shippingCharge: 0,
-  freeShippingThreshold: 500,
-  codEnabled: true,
-  upiEnabled: true,
-  bankTransferEnabled: false,
-};
-
-const initialCustomization: StoreCustomization = {
-  primaryColor: "#2dc088",
-  secondaryColor: "#043b3b",
-  fontFamily: "Inter",
-  borderRadius: 12,
-  spacing: 16,
-  layoutTemplate: "modern",
-  darkMode: false,
-  buttonStyle: "pill",
-  cardStyle: "shadow",
-  sections: {
-    heroBanner: true,
-    featuredProducts: true,
-    categories: true,
-    testimonials: false,
-    reviews: true,
-    offers: true,
-    newsletter: true,
-    footerPromo: false,
-  },
-  typography: {
-    headingWeight: "bold",
-    productTitleSize: "sm",
-    textScale: "base",
-  },
-  productCard: {
-    cardRadius: 12,
-    shadowIntensity: 2,
-    imageRatio: "square",
-    badgeStyle: "pill",
-    cartButtonStyle: "icon",
-  },
-  navbar: {
-    sticky: true,
-    showSearch: true,
-    showCategories: true,
-    showCart: true,
-  },
-};
-
 interface OnboardingStore extends OnboardingState {
   setCurrentStep: (step: OnboardingStep) => void;
   completeStep: (step: OnboardingStep) => void;
   updateRegistration: (data: Partial<SellerRegistration>) => void;
-  updateOtp: (data: Partial<OtpVerification>) => void;
   updateBusinessInfo: (data: Partial<BusinessInfo>) => void;
   updateVerificationDocs: (data: Partial<SellerVerificationDocs>) => void;
-  updateStoreSetup: (data: Partial<StoreSetup>) => void;
-  updateCustomization: (data: Partial<StoreCustomization>) => void;
   getProgress: () => number;
   getStepIndex: (step: OnboardingStep) => number;
   canNavigateTo: (step: OnboardingStep) => boolean;
@@ -134,11 +62,8 @@ export const useSellerOnboarding = create<OnboardingStore>()(
       currentStep: "register",
       completedSteps: [],
       registration: initialRegistration,
-      otpVerification: { otp: ["", "", "", "", "", ""], verified: false },
       businessInfo: initialBusinessInfo,
       verificationDocs: {},
-      storeSetup: initialStoreSetup,
-      customization: initialCustomization,
 
       setCurrentStep: (step) => set({ currentStep: step }),
 
@@ -152,24 +77,19 @@ export const useSellerOnboarding = create<OnboardingStore>()(
       updateRegistration: (data) =>
         set((s) => ({ registration: { ...s.registration, ...data } })),
 
-      updateOtp: (data) =>
-        set((s) => ({ otpVerification: { ...s.otpVerification, ...data } })),
-
       updateBusinessInfo: (data) =>
         set((s) => ({ businessInfo: { ...s.businessInfo, ...data } })),
 
       updateVerificationDocs: (data) =>
         set((s) => ({ verificationDocs: { ...s.verificationDocs, ...data } })),
 
-      updateStoreSetup: (data) =>
-        set((s) => ({ storeSetup: { ...s.storeSetup, ...data } })),
-
-      updateCustomization: (data) =>
-        set((s) => ({ customization: { ...s.customization, ...data } })),
-
       getProgress: () => {
-        const { completedSteps } = get();
-        return Math.round((completedSteps.length / (STEPS.length - 1)) * 100);
+        const { currentStep, completedSteps } = get();
+        const validCompleted = completedSteps.filter((s) => STEPS.includes(s));
+        const currentIndex = STEPS.indexOf(currentStep);
+        // Progress = completed steps count, but at minimum show current step position
+        const stepsCompleted = Math.max(validCompleted.length, currentIndex);
+        return Math.min(100, Math.round((stepsCompleted / STEPS.length) * 100));
       },
 
       getStepIndex: (step) => STEPS.indexOf(step),
@@ -187,14 +107,11 @@ export const useSellerOnboarding = create<OnboardingStore>()(
           currentStep: "register",
           completedSteps: [],
           registration: initialRegistration,
-          otpVerification: { otp: ["", "", "", "", "", ""], verified: false },
           businessInfo: initialBusinessInfo,
           verificationDocs: {},
-          storeSetup: initialStoreSetup,
-          customization: initialCustomization,
         }),
     }),
-    { 
+    {
       name: "seller-onboarding",
       merge: (persisted, current) => {
         const p = persisted as Partial<OnboardingStore> | undefined;
@@ -202,17 +119,11 @@ export const useSellerOnboarding = create<OnboardingStore>()(
         return {
           ...current,
           ...p,
-          customization: {
-            ...current.customization,
-            ...(p.customization ?? {}),
-            sections: { ...current.customization.sections, ...(p.customization?.sections ?? {}) },
-            typography: { ...current.customization.typography, ...(p.customization?.typography ?? {}) },
-            productCard: { ...current.customization.productCard, ...(p.customization?.productCard ?? {}) },
-            navbar: { ...current.customization.navbar, ...(p.customization?.navbar ?? {}) },
-          },
+          // Filter out steps that no longer exist in the new flow
+          completedSteps: (p.completedSteps ?? []).filter((s) => STEPS.includes(s as OnboardingStep)) as OnboardingStep[],
+          currentStep: STEPS.includes(p.currentStep as OnboardingStep) ? (p.currentStep as OnboardingStep) : "register",
           registration: { ...current.registration, ...(p.registration ?? {}) },
           businessInfo: { ...current.businessInfo, ...(p.businessInfo ?? {}) },
-          storeSetup: { ...current.storeSetup, ...(p.storeSetup ?? {}) },
         };
       },
     },

@@ -1,28 +1,23 @@
 import bcrypt from "bcrypt";
 
 import prisma from "../db/prisma.js";
+import { Provider } from "../../generated/prisma/client.js";
 
-import {
-  generateRefreshToken,
-  hashToken,
-} from "./hash.service.js";
+import { generateRefreshToken, hashToken } from "./hash.service.js";
 
-import {
-  signAccessToken,
-} from "./jwt.service.js";
+import { signAccessToken, signGoogleMergeToken } from "./jwt.service.js";
 
-import {
-  successResponse,
-  errorResponse,
-} from "../utils/apiResponse.js";
+import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { generateEmailToken, sanitizeUser } from "../utils/helper_funs.js";
-import { sendVerificationEmail, sendPasswordResetEmail } from "./email.service.js";
+import {
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+} from "./email.service.js";
 import crypto from "crypto";
+import { googleClient } from "../configs/google.js";
+import { createSession } from "../utils/googleSession.js";
 
-const REFRESH_DAYS = Number(
-  process.env.REFRESH_TOKEN_DAYS || 30
-);
-
+const REFRESH_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 30);
 
 // ==========================================REGISTER===========================================
 export const registerUser = async (
@@ -30,13 +25,12 @@ export const registerUser = async (
   email: string,
   password: string,
   userAgent?: string,
-  ipAddress?: string
+  ipAddress?: string,
 ) => {
   try {
-    const existingUser =
-      await prisma.user.findUnique({
-        where: { email },
-      });
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    });
 
     if (existingUser) {
       // If unverified and older than 30 days, delete and allow re-registration
@@ -50,32 +44,33 @@ export const registerUser = async (
         return errorResponse(
           "Email already registered",
           "EMAIL_ALREADY_EXISTS",
-          409
+          409,
         );
       }
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    const verification_otp = generateEmailToken()
-    const hashed_otp = await bcrypt.hash(verification_otp, 12)
+    const verification_otp = generateEmailToken();
+    const hashed_otp = await bcrypt.hash(verification_otp, 12);
 
-    const user =
-      await prisma.user.create({
-        data: {
-          name,
-          email,
-          password:passwordHash,
-          verificationToken: hashed_otp,
-          verificationTokenExpireDate: new Date(new Date().setHours(new Date().getHours() + 2)),
-        },
-      });
+    const user = await prisma.user.create({
+      data: {
+        name,
+        email,
+        password: passwordHash,
+        verificationToken: hashed_otp,
+        verificationTokenExpireDate: new Date(
+          new Date().setHours(new Date().getHours() + 2),
+        ),
+      },
+    });
 
     // Send OTP via email
     const emailResult = await sendVerificationEmail(
       user.email,
       user.name,
       verification_otp,
-      { userAgent, ipAddress, isResend: false }
+      { userAgent, ipAddress, isResend: false },
     );
 
     if (!emailResult.success) {
@@ -87,174 +82,150 @@ export const registerUser = async (
       {
         user: sanitizeUser(user),
       },
-      201
+      201,
     );
   } catch (error) {
     console.error(error);
 
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    );
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
 //=============================================VERIFY EMAIL OTP===================================================
-export const verifyOTP = async(
+export const verifyOTP = async (
   otp: string,
-  email: string  // extracted server-side from verification cookie
+  email: string, // extracted server-side from verification cookie
 ) => {
   try {
     const user = await prisma.user.findUnique({
       where: {
-        email
-      }
-    })
+        email,
+      },
+    });
 
     if (!user) {
-      return errorResponse(
-        "User not found",
-        "USER_NOT_FOUND",
-        404
-      )
+      return errorResponse("User not found", "USER_NOT_FOUND", 404);
     }
 
     if (user.isVerified) {
-      return errorResponse(
-        "Account already verified",
-        "ALREADY_VERIFIED",
-        400
-      )
+      return errorResponse("Account already verified", "ALREADY_VERIFIED", 400);
     }
-    
+
     if (user.verificationTokenExpireDate! < new Date()) {
       return errorResponse(
         "OTP has expired. Please request a new OTP",
         "OTP_EXPIRED",
-        400
-      )
+        400,
+      );
     }
-    
-    const isMatch = await bcrypt.compare(otp, user.verificationToken!)
 
+    const isMatch = await bcrypt.compare(otp, user.verificationToken!);
 
     if (!isMatch) {
       if (user.wrongOTPCounts >= 5) {
         return errorResponse(
           "Maximum attempts reached. Please request a new OTP",
           "MAX_ATTEMPTS_REACHED",
-          400
-        )
+          400,
+        );
       }
 
       await prisma.user.update({
-        where: { 
-          email: user.email
+        where: {
+          email: user.email,
         },
         data: {
           wrongOTPCounts: {
-            increment: 1
-          }
-        }
-      })
+            increment: 1,
+          },
+        },
+      });
 
       return errorResponse(
         `Invalid OTP . Failed attempts: ${user.wrongOTPCounts + 1}`,
         "INVALID_OTP",
-        400
-      )
+        400,
+      );
     }
 
     await prisma.user.update({
       where: {
-        email: user.email
+        email: user.email,
       },
       data: {
         isVerified: true,
         verificationToken: null,
         verificationTokenExpireDate: null,
-        wrongOTPCounts: 0
-      }
-    })
+        wrongOTPCounts: 0,
+      },
+    });
 
     return successResponse(
       "Account Verified Successfully",
       "VERIFY_SUCCESS",
-      201
-    )
-  } catch(error) {
-    console.error(error)
+      201,
+    );
+  } catch (error) {
+    console.error(error);
 
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    )
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
-}
-
-
+};
 
 //=================================================RESEND EMAIL OTP============================================
 export const resendEmail = async (
-  email: string,  // extracted server-side from verification cookie
+  email: string, // extracted server-side from verification cookie
   ipAddress?: string,
-  userAgent?: string
+  userAgent?: string,
 ) => {
   const user = await prisma.user.findUnique({
     where: {
-      email
-    }
-  })
+      email,
+    },
+  });
 
-  if(!user) {
-    return errorResponse(
-      "User not found",
-      "USER_NOT_FOUND",
-      404
-    )
+  if (!user) {
+    return errorResponse("User not found", "USER_NOT_FOUND", 404);
   }
 
   if (user.isVerified) {
-    return errorResponse(
-      "Account already verified",
-      "ALREADY_VERIFIED",
-      400
-    )
+    return errorResponse("Account already verified", "ALREADY_VERIFIED", 400);
   }
 
-  if (user.lastOTPSentAt
-    && new Date().getTime() - user.lastOTPSentAt.getTime() < 60000
+  if (
+    user.lastOTPSentAt &&
+    new Date().getTime() - user.lastOTPSentAt.getTime() < 60000
   ) {
     return errorResponse(
       "Please wait at least 1 minute before requesting a new OTP",
       "WAIT_BEFORE_REQUESTING",
-      429
-    )
+      429,
+    );
   }
 
-  const new_otp = generateEmailToken()
-  const hashed_otp = await bcrypt.hash(new_otp, 12)
+  const new_otp = generateEmailToken();
+  const hashed_otp = await bcrypt.hash(new_otp, 12);
 
   await prisma.user.update({
     where: {
-      email: user.email
+      email: user.email,
     },
     data: {
       verificationToken: hashed_otp,
-      verificationTokenExpireDate: new Date(new Date().setHours(new Date().getHours() + 2)),
+      verificationTokenExpireDate: new Date(
+        new Date().setHours(new Date().getHours() + 2),
+      ),
       lastOTPSentAt: new Date(),
-      wrongOTPCounts: 0
-    }
-  })
+      wrongOTPCounts: 0,
+    },
+  });
 
   // Resend OTP via email
   const emailResult = await sendVerificationEmail(
     user.email,
     user.name,
     new_otp,
-    { userAgent, ipAddress, isResend: true }
+    { userAgent, ipAddress, isResend: true },
   );
 
   if (!emailResult.success) {
@@ -264,108 +235,53 @@ export const resendEmail = async (
   return successResponse(
     `New OTP sent to the email address ${user.email}`,
     "NEW_OTP_SENT",
-    200
-  )
-}
-
+    200,
+  );
+};
 
 //==================================================LOGIN======================================================
 export const loginUser = async (
   email: string,
   password: string,
   userAgent?: string,
-  ipAddress?: string
-) => {
+  ipAddress?: string,
+): ReturnType<typeof createSession> => {
   try {
-    const user =
-      await prisma.user.findUnique({
-        where: { email },
-      });
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
 
     if (!user) {
+      return errorResponse("Invalid credentials", "INVALID_CREDENTIALS", 401);
+    }
+
+    if (user.provider !== Provider.LOCAL) {
       return errorResponse(
-        "Invalid credentials",
-        "INVALID_CREDENTIALS",
-        401
+        "This account was created using Google. Please sign in with Google.",
+        "ACCOUNT_CREATED_WITH_GOOGLE",
+        400,
       );
     }
 
-    const passwordMatch =
-      await bcrypt.compare(
-        password,
-        user.password
-      );
+    const passwordMatch = await bcrypt.compare(password, user.password!);
 
     if (!passwordMatch) {
-      return errorResponse(
-        "Invalid credentials",
-        "INVALID_CREDENTIALS",
-        401
-      );
+      return errorResponse("Invalid credentials", "INVALID_CREDENTIALS", 401);
     }
 
     if (!user.isActive) {
-      return errorResponse(
-        "Account disabled",
-        "ACCOUNT_DISABLED",
-        403
-      );
+      return errorResponse("Account disabled", "ACCOUNT_DISABLED", 403);
     }
 
     if (!user.isVerified) {
-      return errorResponse(
-        "Account not verified",
-        "ACCOUNT_UNVERIFIED",
-        403
-      )
+      return errorResponse("Account not verified", "ACCOUNT_UNVERIFIED", 403);
     }
 
-    const accessToken =
-      signAccessToken({
-        userId: user.id,
-        role: user.platformRole,
-      });
-
-    const refreshToken =
-      generateRefreshToken();
-
-    const tokenHash =
-      hashToken(refreshToken);
-
-    const expiresAt =
-      new Date();
-
-    expiresAt.setDate(
-      expiresAt.getDate() +
-        REFRESH_DAYS
-    );
-
-    await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        userAgent,
-        ipAddress,
-        expiresAt,
-      },
-    });
-
-    return successResponse(
-      "Login successful",
-      {
-        user: sanitizeUser(user),
-        accessToken,
-        refreshToken,
-      }
-    );
+    return createSession(user.id, userAgent, ipAddress);
   } catch (error) {
     console.error(error);
 
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    );
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
@@ -373,81 +289,67 @@ export const loginUser = async (
 export const refreshSession = async (
   refreshToken: string,
   userAgent?: string,
-  ipAddress?: string
-) => {
+  ipAddress?: string,
+): ReturnType<typeof createSession> => {
   try {
-    const incomingHash =
-      hashToken(refreshToken);
+    const incomingHash = hashToken(refreshToken);
 
-    const storedToken =
-      await prisma.refreshToken.findUnique({
-        where: {
-          tokenHash:
-            incomingHash,
-        },
-        include: {
-          user: true,
-        },
-      });
+    const storedToken = await prisma.refreshToken.findUnique({
+      where: {
+        tokenHash: incomingHash,
+      },
+      include: {
+        user: true,
+      },
+    });
 
     if (!storedToken) {
       return errorResponse(
         "Invalid refresh token",
         "INVALID_REFRESH_TOKEN",
-        401
+        401,
       );
     }
 
-    if (
-      storedToken.revokedAt
-    ) {
-      return errorResponse(
-        "Refresh token revoked",
-        "TOKEN_REVOKED",
-        401
-      );
+    if (storedToken.revokedAt) {
+      return errorResponse("Refresh token revoked", "TOKEN_REVOKED", 401);
     }
 
-    if (
-      storedToken.expiresAt <
-      new Date()
-    ) {
-      return errorResponse(
-        "Refresh token expired",
-        "TOKEN_EXPIRED",
-        401
-      );
+    if (storedToken.expiresAt < new Date()) {
+      return errorResponse("Refresh token expired", "TOKEN_EXPIRED", 401);
     }
 
     /*
      * Refresh token reuse detection
      */
-    const currentDate = new Date().getTime()
+    const currentDate = new Date().getTime();
     if (
-      storedToken.usedAt && storedToken.usedAt.getTime() - currentDate > 15000      //====================== Grace period ==================================
+      storedToken.usedAt &&
+      storedToken.usedAt.getTime() - currentDate > 15000 //====================== Grace period ==================================
     ) {
       await prisma.refreshToken.updateMany({
         where: {
-          userId:
-            storedToken.userId,
+          userId: storedToken.userId,
         },
         data: {
-          revokedAt:
-            new Date(),
+          revokedAt: new Date(),
         },
       });
 
       return errorResponse(
         "Refresh token reuse detected. Logged out from all devices.",
         "TOKEN_REUSE_DETECTED",
-        401
+        401,
       );
-    } else if (storedToken.usedAt && storedToken.usedAt.getTime() - currentDate <= 15000) {
+    } else if (
+      storedToken.usedAt &&
+      storedToken.usedAt.getTime() - currentDate <= 15000
+    ) {
       return errorResponse(
         "Refresh token recently used. Please try again.",
         "DUPLICATE_REQUEST",
-        401
-      )
+        401,
+      );
     }
 
     await prisma.refreshToken.update({
@@ -459,140 +361,97 @@ export const refreshSession = async (
       },
     });
 
-    const accessToken =
-      signAccessToken({
-        userId:
-          storedToken.user.id,
-        role:
-          storedToken.user
-            .platformRole,
-      });
+    const accessToken = signAccessToken({
+      userId: storedToken.user.id,
+      role: storedToken.user.platformRole,
+    });
 
-    const newRefreshToken =
-      generateRefreshToken();
+    const newRefreshToken = generateRefreshToken();
 
-    const newHash =
-      hashToken(
-        newRefreshToken
-      );
+    const newHash = hashToken(newRefreshToken);
 
-    const expiresAt =
-      new Date();
+    const expiresAt = new Date();
 
-    expiresAt.setDate(
-      expiresAt.getDate() +
-        REFRESH_DAYS
-    );
+    expiresAt.setDate(expiresAt.getDate() + REFRESH_DAYS);
 
-    const replacement =
-      await prisma.refreshToken.create({
-        data: {
-          userId:
-            storedToken.userId,
-          tokenHash:
-            newHash,
-          userAgent,
-          ipAddress,
-          expiresAt,
-        },
-      });
+    const replacement = await prisma.refreshToken.create({
+      data: {
+        userId: storedToken.userId,
+        tokenHash: newHash,
+        userAgent,
+        ipAddress,
+        expiresAt,
+      },
+    });
 
     await prisma.refreshToken.update({
       where: {
         id: storedToken.id,
       },
       data: {
-        replacedByTokenId:
-          replacement.id,
+        replacedByTokenId: replacement.id,
       },
     });
 
-    return successResponse(
-      "Token refreshed successfully",
-      {
-        accessToken,
-        refreshToken: newRefreshToken,
-        user: sanitizeUser(storedToken.user),
-      }
-    );
+    return successResponse("Token refreshed successfully", {
+      accessToken,
+      refreshToken: newRefreshToken,
+      user: sanitizeUser(storedToken.user),
+    });
   } catch (error) {
     console.error(error);
 
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    );
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
-
 //==============================================LOGOUT_USER====================================================
-export const logoutUser = async (
-  refreshToken: string
-) => {
+export const logoutUser = async (refreshToken: string) => {
   try {
-    const tokenHash =
-      hashToken(refreshToken);
+    const tokenHash = hashToken(refreshToken);
 
     await prisma.refreshToken.updateMany({
       where: {
         tokenHash,
       },
       data: {
-        revokedAt:
-          new Date(),
+        revokedAt: new Date(),
       },
     });
 
-    return successResponse(
-      "Logged out successfully"
-    );
+    return successResponse("Logged out successfully");
   } catch (error) {
     console.error(error);
 
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    );
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
 };
 
 //======================================LOGOUT FROM ALL DEVICES===================================================
-export const revokeAllSessions =
-  async (userId: string) => {
-    try {
-      await prisma.refreshToken.updateMany({
-        where: {
-          userId,
-        },
-        data: {
-          revokedAt:
-            new Date(),
-        },
-      });
+export const revokeAllSessions = async (userId: string) => {
+  try {
+    await prisma.refreshToken.updateMany({
+      where: {
+        userId,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
 
-      return successResponse(
-        "All sessions revoked"
-      );
-    } catch (error) {
-      console.error(error);
+    return successResponse("All sessions revoked");
+  } catch (error) {
+    console.error(error);
 
-      return errorResponse(
-        "Internal server error",
-        "INTERNAL_SERVER_ERROR",
-        500
-      );
-    }
-  };
-
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
+  }
+};
 
 //==========================================FORGOT PASSWORD=============================================
 export const forgotPassword = async (
   email: string,
   userAgent?: string,
-  ipAddress?: string
+  ipAddress?: string,
 ) => {
   try {
     const user = await prisma.user.findUnique({
@@ -602,7 +461,7 @@ export const forgotPassword = async (
     // Always return success to prevent email enumeration
     if (!user || !user.isVerified || !user.isActive) {
       return successResponse(
-        "If an account with that email exists, a password reset link has been sent."
+        "If an account with that email exists, a password reset link has been sent.",
       );
     }
 
@@ -630,24 +489,19 @@ export const forgotPassword = async (
     });
 
     return successResponse(
-      "If an account with that email exists, a password reset link has been sent."
+      "If an account with that email exists, a password reset link has been sent.",
     );
   } catch (error) {
     console.error(error);
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    );
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
 };
-
 
 //==========================================RESET PASSWORD=============================================
 export const resetPassword = async (
   email: string,
   resetToken: string,
-  newPassword: string
+  newPassword: string,
 ) => {
   try {
     const user = await prisma.user.findUnique({
@@ -658,7 +512,7 @@ export const resetPassword = async (
       return errorResponse(
         "Invalid or expired reset link.",
         "INVALID_RESET_TOKEN",
-        400
+        400,
       );
     }
 
@@ -666,7 +520,7 @@ export const resetPassword = async (
       return errorResponse(
         "No password reset was requested.",
         "NO_RESET_REQUESTED",
-        400
+        400,
       );
     }
 
@@ -675,7 +529,7 @@ export const resetPassword = async (
       return errorResponse(
         "Reset link has expired. Please request a new one.",
         "RESET_TOKEN_EXPIRED",
-        400
+        400,
       );
     }
 
@@ -685,7 +539,7 @@ export const resetPassword = async (
       return errorResponse(
         "Invalid or expired reset link.",
         "INVALID_RESET_TOKEN",
-        400
+        400,
       );
     }
 
@@ -708,14 +562,159 @@ export const resetPassword = async (
     });
 
     return successResponse(
-      "Password has been reset successfully. Please log in with your new password."
+      "Password has been reset successfully. Please log in with your new password.",
     );
   } catch (error) {
     console.error(error);
-    return errorResponse(
-      "Internal server error",
-      "INTERNAL_SERVER_ERROR",
-      500
-    );
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
+};
+
+//==========================================GOOGLE LOGIN====================================================
+export const googleLogin = async (
+  code: string,
+  userAgent?: string,
+  ipAddress?: string,
+) => {
+  try {
+    const { tokens } = await googleClient.getToken(code);
+
+    if (!tokens.id_token) {
+      return errorResponse("Invalid Google token", "GOOGLE_ERROR", 401);
+    }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken: tokens.id_token,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+
+    if (!payload) {
+      return errorResponse("Invalid Google payload", "GOOGLE_ERROR", 401);
+    }
+
+    const { sub, email, name, picture, email_verified } = payload;
+
+    if (!email || !email_verified) {
+      return errorResponse("Google email not verified", "GOOGLE_ERROR", 401);
+    }
+
+    // already linked account
+    let user = await prisma.user.findUnique({
+      where: {
+        googleSub: sub,
+      },
+    });
+
+    if (user) {
+      await prisma.user.update({
+        where: {
+          id: user.id,
+        },
+        data: {
+          avatar: picture ?? user.avatar,
+
+          lastLoginAt: new Date(),
+        },
+      });
+
+      return createSession(user.id, userAgent, ipAddress);
+    }
+
+    const existingEmailUser = await prisma.user.findUnique({
+      where: {
+        email,
+      },
+    });
+
+    // LOCAL ACCOUNT FOUND
+    if (existingEmailUser && existingEmailUser.provider === Provider.LOCAL) {
+      const mergeToken = signGoogleMergeToken({
+        email,
+        googleSub: sub,
+        avatar: picture || undefined,
+      });
+
+      return {
+        success: false,
+        statusCode: 409,
+        errorCode: "ACCOUNT_MERGE_REQUIRED",
+
+        message: "Account already exists with this email.",
+
+        data: {
+          email,
+          mergeToken,
+          name,
+          avatar: picture,
+        },
+      };
+    }
+
+    // CREATE GOOGLE ACCOUNT
+
+    user = await prisma.user.create({
+      data: {
+        email,
+        name: name ?? email.split("@")[0],
+
+        avatar: picture,
+
+        googleSub: sub,
+
+        provider: Provider.GOOGLE,
+
+        isVerified: true,
+
+        lastLoginAt: new Date(),
+      },
+    });
+
+    return createSession(user.id, userAgent, ipAddress);
+  } catch (error) {
+    console.error(error);
+
+    return errorResponse("Google authentication failed", "GOOGLE_ERROR", 500);
+  }
+};
+
+//==================================MERGE GOOGLE ACCOUNT===================================================
+export const mergeGoogleAccount = async (
+  email: string,
+  password: string,
+  avatar: string,
+  googleSub: string,
+  userAgent?: string,
+  ipAddress?: string,
+): ReturnType<typeof createSession> => {
+  const user = await prisma.user.findUnique({
+    where: {
+      email,
+    },
+  });
+
+  if (!user) {
+    return errorResponse("User not found", "USER_NOT_FOUND", 404);
+  }
+
+  const passwordMatch = await bcrypt.compare(password, user.password!);
+
+  if (!passwordMatch) {
+    return errorResponse("Invalid password", "INVALID_PASSWORD", 401);
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: {
+      id: user.id,
+    },
+
+    data: {
+      googleSub,
+
+      avatar: user.avatar ?? avatar,
+    },
+  });
+
+  return createSession(updatedUser.id, userAgent, ipAddress);
 };

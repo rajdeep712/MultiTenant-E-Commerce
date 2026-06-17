@@ -17,7 +17,8 @@ model User {
   id           String       @id @default(cuid())
   name         String
   email        String       @unique
-  password     String
+  phone        String?
+  password     String?
   avatar       String?
   platformRole PlatformRole @default(BUYER)
   isVerified   Boolean      @default(false)
@@ -26,6 +27,9 @@ model User {
   lastLoginAt  DateTime?
   isActive     Boolean      @default(true)
 
+  provider     Provider     @default(LOCAL)
+  googleSub    String?      @unique
+
   verificationToken                     String?
   verificationTokenExpireDate           DateTime?
   wrongOTPCounts                        Int         @default(0)
@@ -33,10 +37,12 @@ model User {
   passwordResetToken                    String?
   passwordResetTokenExpireDate          DateTime?
 
-  refreshTokens   RefreshToken[]
-  ownedStores Store[]
-  memberships StoreMember[]
-  orders      Order[]
+  refreshTokens      RefreshToken[]
+  ownedStores        Store[]
+  memberships        StoreMember[]
+  orders             Order[]
+  sellerApplication  SellerApplication?
+  sellerOnboarding   SellerOnboarding?
 
   @@index([email])
 }
@@ -44,6 +50,11 @@ model User {
 enum PlatformRole {
   ADMIN
   BUYER
+}
+
+enum Provider {
+  LOCAL
+  GOOGLE
 }
 
 
@@ -297,4 +308,64 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SELLER MODELS
+// ═══════════════════════════════════════════════════════════════════════════
+
+enum BusinessType {
+  INDIVIDUAL
+  SMALL_BUSINESS
+  BRAND
+  COMPANY
+}
+
+enum SellerVerificationStatus {
+  ONBORARDING
+  UNDER_REVIEW
+  UNDER_MANUAL_REVIEW
+  REJECTED
+  APPROVED
+}
+
+model SellerApplication {
+  id                 String                     @id @default(cuid())
+  userId             String                     @unique
+  businessType       BusinessType
+  storeName          String?
+  storeSlug          String?                    @unique
+  storeDescription   String?
+  businessEmail      String?
+  businessPhone      String?
+  businessAddress    Json?
+  documents          Json?
+  extraInfo          Json?
+  bankDetails        Json?
+  verificationStatus SellerVerificationStatus   @default(ONBORARDING)
+  riskScore          Float?
+  approvedAt         DateTime?
+  rejectedAt         DateTime?
+  rejectionReason    String?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([verificationStatus])
+}
+
+model SellerOnboarding {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  businessInfo  Boolean  @default(false)
+  documents     Boolean  @default(false)
+  reviewDone    Boolean  @default(false)
+  storeSetup    Boolean  @default(false)
+  customization Boolean  @default(false)
+  completed     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

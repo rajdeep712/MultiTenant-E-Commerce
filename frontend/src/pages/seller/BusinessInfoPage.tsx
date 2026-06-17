@@ -1,8 +1,27 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2, Store, MapPin, Receipt, Landmark } from "lucide-react";
+import { z } from "zod";
 import OnboardingLayout from "@/components/seller/onboarding/OnboardingLayout";
 import { useSellerOnboarding } from "@/stores/seller-onboarding";
+
+const businessInfoSchema = z.object({
+  storeName: z.string().min(2, "Store name is required"),
+  storeSlug: z.string().min(2, "Store URL is required").regex(/^[a-z0-9-]+$/, "Only lowercase letters, numbers, and hyphens"),
+  storeDescription: z.string().optional(),
+  category: z.string().min(1, "Please select a category"),
+  yearsInBusiness: z.string().optional(),
+  country: z.string().optional(),
+  state: z.string().optional(),
+  city: z.string().min(1, "City is required"),
+  pinCode: z.string().min(4, "PIN code is required"),
+  address: z.string().optional(),
+  gstNumber: z.string().optional(),
+  panNumber: z.string().optional(),
+  accountHolderName: z.string().optional(),
+  accountNumber: z.string().optional(),
+  ifscCode: z.string().optional(),
+});
 
 const CATEGORIES = ["Fashion", "Electronics", "Home & Living", "Beauty", "Sports", "Toys", "Books", "Food"];
 const YEARS = ["Less than 1 year", "1-3 years", "3-5 years", "5-10 years", "10+ years"];
@@ -14,14 +33,18 @@ export default function BusinessInfoPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const validate = () => {
-    const e: Record<string, string> = {};
-    if (!businessInfo.storeName.trim()) e.storeName = "Required";
-    if (!businessInfo.storeSlug.trim()) e.storeSlug = "Required";
-    if (!businessInfo.category) e.category = "Required";
-    if (!businessInfo.city.trim()) e.city = "Required";
-    if (!businessInfo.pinCode.trim()) e.pinCode = "Required";
-    setErrors(e);
-    return Object.keys(e).length === 0;
+    const result = businessInfoSchema.safeParse(businessInfo);
+    if (!result.success) {
+      const fieldErrors: Record<string, string> = {};
+      result.error.issues.forEach((issue) => {
+        const field = issue.path[0] as string;
+        fieldErrors[field] = issue.message;
+      });
+      setErrors(fieldErrors);
+      return false;
+    }
+    setErrors({});
+    return true;
   };
 
   const handleSubmit = async () => {
@@ -30,7 +53,7 @@ export default function BusinessInfoPage() {
     await new Promise((r) => setTimeout(r, 1000));
     completeStep("business-info");
     setLoading(false);
-    navigate("/seller/verification");
+    navigate("/seller/documents");
   };
 
   const handleSlug = (name: string) => {
@@ -43,6 +66,7 @@ export default function BusinessInfoPage() {
       step="business-info"
       title="Business Information"
       subtitle="Tell us about your business and store"
+      backTo="/seller/register"
     >
       <div className="space-y-6">
         {/* Store Information */}
@@ -156,7 +180,7 @@ export default function BusinessInfoPage() {
           className="w-full rounded-full bg-[#2dc088] py-3 text-sm font-semibold text-[#043b3b] transition hover:bg-[#24a375] disabled:opacity-60 flex items-center justify-center gap-2"
         >
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? "Saving..." : "Continue"}
+          {loading ? "Saving..." : "Continue to Documents"}
         </button>
       </div>
     </OnboardingLayout>
@@ -165,7 +189,7 @@ export default function BusinessInfoPage() {
 
 function Section({ icon: Icon, title, children }: { icon: typeof Store; title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm space-y-4">
+    <div className="rounded-2xl bg-white p-5 shadow-sm space-y-4 sm:p-6">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-[#2dc088]" />
         <h3 className="text-sm font-semibold text-[#043b3b]">{title}</h3>

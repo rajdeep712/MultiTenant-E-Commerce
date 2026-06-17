@@ -9,12 +9,8 @@ import ProductsPage from "@/pages/ProductsPage";
 
 // Seller onboarding
 import RegisterPage from "@/pages/seller/RegisterPage";
-import VerifyPage from "@/pages/seller/VerifyPage";
 import BusinessInfoPage from "@/pages/seller/BusinessInfoPage";
-import VerificationPage from "@/pages/seller/VerificationPage";
-import SetupPage from "@/pages/seller/SetupPage";
-import CustomizePage from "@/pages/seller/CustomizePage";
-import CompletedPage from "@/pages/seller/CompletedPage";
+import DocumentsPage from "@/pages/seller/DocumentsPage";
 
 // Seller dashboard
 import DashboardLayout from "@/components/seller/dashboard/DashboardLayout";
@@ -39,12 +35,8 @@ export default function App() {
 
       {/* Seller onboarding — standalone layout */}
       <Route path="seller/register" element={<RegisterPage />} />
-      <Route path="seller/verify" element={<VerifyPage />} />
       <Route path="seller/business-info" element={<BusinessInfoPage />} />
-      <Route path="seller/verification" element={<VerificationPage />} />
-      <Route path="seller/setup" element={<SetupPage />} />
-      <Route path="seller/customize" element={<CustomizePage />} />
-      <Route path="seller/completed" element={<CompletedPage />} />
+      <Route path="seller/documents" element={<DocumentsPage />} />
 
       {/* Seller dashboard — shared layout with sidebar */}
       <Route path="seller" element={<DashboardLayout />}>

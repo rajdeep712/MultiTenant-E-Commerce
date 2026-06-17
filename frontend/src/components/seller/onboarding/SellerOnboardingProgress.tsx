@@ -5,12 +5,8 @@ import type { OnboardingStep } from "@/types/seller";
 
 const STEP_ROUTES: Record<OnboardingStep, string> = {
   register: "/seller/register",
-  verify: "/seller/verify",
   "business-info": "/seller/business-info",
-  verification: "/seller/verification",
-  setup: "/seller/setup",
-  customize: "/seller/customize",
-  completed: "/seller/completed",
+  documents: "/seller/documents",
 };
 
 export default function SellerOnboardingProgress() {
@@ -21,7 +17,7 @@ export default function SellerOnboardingProgress() {
   return (
     <div className="w-full">
       {/* Desktop stepper */}
-      <div className="hidden md:block">
+      <div className="hidden sm:block">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-medium text-[#6d9d87]">
             Step {currentIndex + 1} of {STEPS.length}
@@ -29,7 +25,7 @@ export default function SellerOnboardingProgress() {
           <span className="text-xs font-semibold text-[#043b3b]">{progress}% complete</span>
         </div>
         {/* Progress bar */}
-        <div className="h-1.5 w-full rounded-full bg-[#e0ebe4] mb-5">
+        <div className="h-1.5 w-full rounded-full bg-[#e0ebe4] mb-6 overflow-hidden">
           <div
             className="h-1.5 rounded-full bg-[#2dc088] transition-all duration-500"
             style={{ width: `${progress}%` }}
@@ -46,7 +42,7 @@ export default function SellerOnboardingProgress() {
             const content = (
               <div className="flex flex-col items-center gap-1.5">
                 <div
-                  className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-all ${
+                  className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold transition-all ${
                     isCompleted
                       ? "bg-[#2dc088] text-[#043b3b]"
                       : isCurrent
@@ -57,7 +53,7 @@ export default function SellerOnboardingProgress() {
                   {isCompleted ? <Check className="h-4 w-4" /> : i + 1}
                 </div>
                 <span
-                  className={`text-[10px] font-medium leading-tight text-center max-w-[70px] ${
+                  className={`text-xs font-medium leading-tight text-center ${
                     isCurrent ? "text-[#043b3b]" : "text-[#6d9d87]"
                   }`}
                 >
@@ -78,14 +74,14 @@ export default function SellerOnboardingProgress() {
       </div>
 
       {/* Mobile stepper */}
-      <div className="md:hidden">
+      <div className="sm:hidden">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-medium text-[#6d9d87]">
             Step {currentIndex + 1}/{STEPS.length}
           </span>
           <span className="text-xs font-semibold text-[#043b3b]">{progress}%</span>
         </div>
-        <div className="h-1.5 w-full rounded-full bg-[#e0ebe4]">
+        <div className="h-1.5 w-full rounded-full bg-[#e0ebe4] overflow-hidden">
           <div
             className="h-1.5 rounded-full bg-[#2dc088] transition-all duration-500"
             style={{ width: `${progress}%` }}

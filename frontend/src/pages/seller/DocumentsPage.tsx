@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Upload, X, FileText, Camera, Loader2, CheckCircle2 } from "lucide-react";
+import { Upload, X, FileText, Camera, Loader2, CheckCircle2, PartyPopper } from "lucide-react";
 import OnboardingLayout from "@/components/seller/onboarding/OnboardingLayout";
 import { useSellerOnboarding } from "@/stores/seller-onboarding";
 import type { UploadedFile } from "@/types/seller";
@@ -9,17 +9,18 @@ import type { UploadedFile } from "@/types/seller";
 const DOCUMENTS = [
   { key: "aadhaar", label: "Aadhaar Card", category: "Identity", accept: "image/*,.pdf" },
   { key: "pan", label: "PAN Card", category: "Identity", accept: "image/*,.pdf" },
-  { key: "passport", label: "Passport", category: "Identity", accept: "image/*,.pdf" },
+  { key: "passport", label: "Passport (Optional)", category: "Identity", accept: "image/*,.pdf" },
   { key: "gstCertificate", label: "GST Certificate", category: "Business", accept: "image/*,.pdf" },
-  { key: "tradeLicense", label: "Trade License", category: "Business", accept: "image/*,.pdf" },
+  { key: "tradeLicense", label: "Trade License (Optional)", category: "Business", accept: "image/*,.pdf" },
   { key: "cancelledCheque", label: "Cancelled Cheque", category: "Bank", accept: "image/*,.pdf" },
   { key: "selfie", label: "Selfie with ID", category: "Self Verification", accept: "image/*" },
 ] as const;
 
-export default function VerificationPage() {
+export default function DocumentsPage() {
   const navigate = useNavigate();
   const { verificationDocs, updateVerificationDocs, completeStep } = useSellerOnboarding();
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const handleUpload = async (key: string, file: File) => {
     const uploadFile: UploadedFile = {
@@ -32,7 +33,6 @@ export default function VerificationPage() {
     };
     updateVerificationDocs({ [key]: uploadFile });
 
-    // Simulate upload
     for (let i = 0; i <= 100; i += 20) {
       await new Promise((r) => setTimeout(r, 200));
       updateVerificationDocs({ [key]: { ...uploadFile, progress: i } });
@@ -46,25 +46,72 @@ export default function VerificationPage() {
 
   const handleSubmit = async () => {
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1000));
-    completeStep("verification");
+    await new Promise((r) => setTimeout(r, 1500));
+    completeStep("documents");
     setLoading(false);
-    navigate("/seller/setup");
+    setSubmitted(true);
   };
 
   const uploadedCount = Object.values(verificationDocs).filter((v) => v?.status === "success").length;
   const categories = [...new Set(DOCUMENTS.map((d) => d.category))];
 
+  if (submitted) {
+    return (
+      <OnboardingLayout
+        step="documents"
+        title="Application Submitted!"
+        subtitle="Your seller application is under review"
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="mx-auto max-w-lg text-center"
+        >
+          <div className="rounded-2xl bg-white p-8 shadow-sm sm:p-10">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#ccfbc3]/50">
+              <PartyPopper className="h-8 w-8 text-[#2dc088]" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold text-[#043b3b]">
+              You're almost there!
+            </h2>
+            <p className="mt-2 text-sm text-[#6d9d87] leading-relaxed">
+              Your documents have been submitted for verification. Our team will review
+              your application and approve your seller account within 24–48 hours.
+              You'll receive an email once approved.
+            </p>
+            <div className="mt-6 rounded-xl bg-[#f0f7f0] p-4">
+              <p className="text-xs text-[#224c44]">
+                <strong>What happens next?</strong>
+              </p>
+              <ul className="mt-2 space-y-1 text-xs text-[#6d9d87] text-left list-disc list-inside">
+                <li>Our team verifies your identity and business documents</li>
+                <li>Once approved, you'll get access to your seller dashboard</li>
+                <li>Start listing products and receive orders!</li>
+              </ul>
+            </div>
+            <button
+              onClick={() => navigate("/")}
+              className="mt-6 rounded-full bg-[#2dc088] px-8 py-3 text-sm font-semibold text-[#043b3b] transition hover:bg-[#24a375]"
+            >
+              Back to Home
+            </button>
+          </div>
+        </motion.div>
+      </OnboardingLayout>
+    );
+  }
+
   return (
     <OnboardingLayout
-      step="verification"
-      title="Document Verification"
-      subtitle="Upload your identity and business documents"
+      step="documents"
+      title="Document Upload"
+      subtitle="Upload your identity and business documents for verification"
+      backTo="/seller/business-info"
     >
       <div className="space-y-6">
-        <div className="flex items-center gap-3 rounded-xl bg-[#ccfbc3]/30 p-3">
-          <FileText className="h-4 w-4 text-[#2dc088]" />
-          <span className="text-xs text-[#224c44]">
+        <div className="flex items-center gap-3 rounded-xl bg-[#ccfbc3]/30 p-3 sm:p-4">
+          <FileText className="h-4 w-4 text-[#2dc088] flex-shrink-0" />
+          <span className="text-xs text-[#224c44] sm:text-sm">
             {uploadedCount} of {DOCUMENTS.length} documents uploaded. At least Aadhaar + PAN required.
           </span>
         </div>
@@ -97,7 +144,7 @@ export default function VerificationPage() {
           className="w-full rounded-full bg-[#2dc088] py-3 text-sm font-semibold text-[#043b3b] transition hover:bg-[#24a375] disabled:opacity-60 flex items-center justify-center gap-2"
         >
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? "Processing..." : "Continue"}
+          {loading ? "Submitting..." : "Submit Application"}
         </button>
       </div>
     </OnboardingLayout>
