@@ -59,7 +59,9 @@ export function HeroSection() {
               {/* Eyebrow */}
               <div
                 className={`mb-4 transition-all duration-700 ${
-                  isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
+                  isVisible
+                    ? "opacity-100 translate-y-0"
+                    : "opacity-0 translate-y-4"
                 }`}
               >
                 <span className="inline-flex items-center gap-3 text-sm font-mono text-muted-foreground">
@@ -72,7 +74,9 @@ export function HeroSection() {
               <div className="mb-5">
                 <h1
                   className={`text-[clamp(2.5rem,6vw,5.5rem)] font-display leading-[0.9] tracking-tight transition-all duration-1000 ${
-                    isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
+                    isVisible
+                      ? "opacity-100 translate-y-0"
+                      : "opacity-0 translate-y-8"
                   }`}
                 >
                   <span className="block">The free place</span>
@@ -101,17 +105,22 @@ export function HeroSection() {
               {/* Subheading */}
               <p
                 className={`text-lg lg:text-xl text-muted-foreground leading-relaxed max-w-md mb-7 transition-all duration-700 delay-200 ${
-                  isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
+                  isVisible
+                    ? "opacity-100 translate-y-0"
+                    : "opacity-0 translate-y-4"
                 }`}
               >
-                Spin up your own branded storefront on a shared, secure platform.
-                List products, take payments, and reach customers — completely free.
+                Spin up your own branded storefront on a shared, secure
+                platform. List products, take payments, and reach customers —
+                completely free.
               </p>
 
               {/* CTAs */}
               <div
                 className={`flex flex-col sm:flex-row items-start gap-3 transition-all duration-700 delay-300 ${
-                  isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
+                  isVisible
+                    ? "opacity-100 translate-y-0"
+                    : "opacity-0 translate-y-4"
                 }`}
               >
                 <Button
@@ -140,32 +149,6 @@ export function HeroSection() {
       </div>
 
       {/* Stats marquee — pinned to bottom of screen */}
-      <div
-        className={`relative z-10 pb-6 transition-all duration-700 delay-500 ${
-          isVisible ? "opacity-100" : "opacity-0"
-        }`}
-      >
-        <div className="flex marquee whitespace-nowrap">
-          {[...Array(2)].map((_, i) => (
-            <div key={i} className="flex gap-16 pr-16 shrink-0">
-              {[
-                { value: "$0", label: "platform fees", company: "ALWAYS FREE" },
-                { value: "48k+", label: "active stores", company: "MARKETLY" },
-                { value: "5 min", label: "to launch a shop", company: "SETUP" },
-                { value: "190+", label: "countries selling", company: "GLOBAL" },
-              ].map((stat) => (
-                <div key={`${stat.company}-${i}`} className="flex items-baseline gap-4">
-                  <span className="text-4xl lg:text-5xl font-display">{stat.value}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {stat.label}
-                    <span className="block font-mono text-xs mt-1">{stat.company}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
     </section>
   );
 }

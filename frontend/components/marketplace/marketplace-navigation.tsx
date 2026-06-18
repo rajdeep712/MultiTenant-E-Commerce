@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Search, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SmoothInput } from "@/components/ui/smooth-input";
 
 export function MarketplaceNavigation() {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -58,16 +59,15 @@ export function MarketplaceNavigation() {
                 searchFocused ? "scale-[1.02]" : ""
               }`}
             >
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-foreground" />
-              <input
-                type="text"
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-foreground z-10" />
+              <SmoothInput
                 placeholder="Search products, stores, brands..."
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setSearchFocused(false)}
-                className={`w-full pl-11 pr-4 rounded-full border bg-card/50 backdrop-blur-sm text-sm outline-none transition-all duration-300 placeholder:text-muted-foreground focus:bg-card focus:border-foreground/30 focus:ring-[3px] focus:ring-ring/50 ${
+                className={`w-full pl-11 pr-4 rounded-full border bg-card/50 backdrop-blur-sm outline-none transition-all duration-300 placeholder:text-muted-foreground focus-visible:bg-card focus-visible:border-foreground/30 focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
                   isScrolled
-                    ? "h-9 border-foreground/10"
-                    : "h-11 border-foreground/15"
+                    ? "h-9 border-foreground/10 text-sm"
+                    : "h-11 border-foreground/15 text-sm"
                 }`}
               />
             </div>
