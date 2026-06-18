@@ -59,7 +59,9 @@ const products = [
 ];
 
 export function ProductsSection() {
-  const { ref: sectionRef, isInView: isVisible } = useInView<HTMLElement>({ threshold: 0.1 });
+  const { ref: sectionRef, isInView: isVisible } = useInView<HTMLElement>({
+    threshold: 0.1,
+  });
   const [activeCategory, setActiveCategory] = useState("All");
 
   const filtered =
@@ -68,7 +70,11 @@ export function ProductsSection() {
       : products.filter((p) => p.category === activeCategory);
 
   return (
-    <section id="products" ref={sectionRef} className="relative py-24 lg:py-32 overflow-hidden">
+    <section
+      id="products"
+      ref={sectionRef}
+      className="relative py-24 lg:py-32 overflow-hidden"
+    >
       <div className="max-w-[1400px] mx-auto px-6 lg:px-12">
         {/* Header */}
         <div
@@ -84,10 +90,13 @@ export function ProductsSection() {
             <h2 className="text-4xl lg:text-6xl font-display tracking-tight mb-6 text-balance">
               Discover products from
               <br />
-              <span className="text-muted-foreground">independent sellers.</span>
+              <span className="text-muted-foreground">
+                independent sellers.
+              </span>
             </h2>
             <p className="text-xl text-muted-foreground leading-relaxed">
-              Thousands of stores, one trusted checkout. Find something you love and support a small business.
+              Thousands of stores, one trusted checkout. Find something you love
+              and support a small business.
             </p>
           </div>
 
@@ -128,7 +137,9 @@ export function ProductsSection() {
             <div
               key={product.name}
               className={`group flex flex-col border border-foreground/10 rounded-2xl overflow-hidden hover:border-foreground/30 transition-all duration-500 ${
-                isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
+                isVisible
+                  ? "opacity-100 translate-y-0"
+                  : "opacity-0 translate-y-8"
               }`}
               style={{ transitionDelay: `${index * 80}ms` }}
             >
@@ -151,7 +162,9 @@ export function ProductsSection() {
                   </span>
                 </div>
 
-                <h3 className="text-lg font-medium mb-4 text-pretty">{product.name}</h3>
+                <h3 className="text-lg font-medium mb-4 text-pretty">
+                  {product.name}
+                </h3>
 
                 <div className="mt-auto flex items-center justify-between gap-4">
                   <span className="text-xl font-display">${product.price}</span>

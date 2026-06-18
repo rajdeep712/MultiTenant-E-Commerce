@@ -8,25 +8,122 @@ import {
   useTransform,
   AnimatePresence,
 } from "framer-motion";
+import { AnimatedBeam } from "@/components/ui/animated-beam";
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 
 const stores = [
-  { name: "Urban Threads", category: "Fashion", products: 124, logo: "/stores/urban-threads.svg", revenue: "$5.2k/mo", orders: 892, rating: 4.8 },
-  { name: "TechNest", category: "Electronics", products: 89, logo: "/stores/technest.svg", revenue: "$10.8k/mo", orders: 1243, rating: 4.9 },
-  { name: "Watch Co.", category: "Accessories", products: 56, logo: "/stores/watch-co.svg", revenue: "$7.5k/mo", orders: 634, rating: 4.7 },
-  { name: "Beauty Hub", category: "Beauty", products: 203, logo: "/stores/beauty-hub.svg", revenue: "$4.7k/mo", orders: 1567, rating: 4.9 },
-  { name: "HomeSphere", category: "Home & Living", products: 94, logo: "/stores/homesphere.svg", revenue: "$3.6k/mo", orders: 421, rating: 4.6 },
-  { name: "Sneaker Nation", category: "Footwear", products: 167, logo: "/stores/sneaker-nation.svg", revenue: "$15.4k/mo", orders: 2103, rating: 4.8 },
+  {
+    name: "Urban Threads",
+    category: "Fashion",
+    products: 124,
+    logo: "/stores/urban-threads.svg",
+    revenue: "$5.2k/mo",
+    orders: 892,
+    rating: 4.8,
+  },
+  {
+    name: "TechNest",
+    category: "Electronics",
+    products: 89,
+    logo: "/stores/technest.svg",
+    revenue: "$10.8k/mo",
+    orders: 1243,
+    rating: 4.9,
+  },
+  {
+    name: "Watch Co.",
+    category: "Accessories",
+    products: 56,
+    logo: "/stores/watch-co.svg",
+    revenue: "$7.5k/mo",
+    orders: 634,
+    rating: 4.7,
+  },
+  {
+    name: "Beauty Hub",
+    category: "Beauty",
+    products: 203,
+    logo: "/stores/beauty-hub.svg",
+    revenue: "$4.7k/mo",
+    orders: 1567,
+    rating: 4.9,
+  },
+  {
+    name: "HomeSphere",
+    category: "Home & Living",
+    products: 94,
+    logo: "/stores/homesphere.svg",
+    revenue: "$3.6k/mo",
+    orders: 421,
+    rating: 4.6,
+  },
+  {
+    name: "Sneaker Nation",
+    category: "Footwear",
+    products: 167,
+    logo: "/stores/sneaker-nation.svg",
+    revenue: "$15.4k/mo",
+    orders: 2103,
+    rating: 4.8,
+  },
 ];
 
 const products = [
-  { name: "Sneakers", price: "$89", image: "/products/sneakers.png", storeIdx: 5, rating: 4.8, sold: 342, stock: 89 },
-  { name: "Headphones", price: "$199", image: "/products/headphones.png", storeIdx: 1, rating: 4.9, sold: 567, stock: 124 },
-  { name: "Sunglasses", price: "$76", image: "/products/sunglasses.png", storeIdx: 2, rating: 4.6, sold: 213, stock: 45 },
-  { name: "Scented Candle", price: "$32", image: "/products/candle.png", storeIdx: 3, rating: 5.0, sold: 891, stock: 230 },
-  { name: "Ceramic Mug", price: "$24", image: "/products/ceramic-mug.png", storeIdx: 4, rating: 4.9, sold: 156, stock: 67 },
-  { name: "Leather Bag", price: "$128", image: "/products/leather-bag.png", storeIdx: 0, rating: 4.8, sold: 445, stock: 112 },
+  {
+    name: "Sneakers",
+    price: "$89",
+    image: "/products/sneakers.png",
+    storeIdx: 5,
+    rating: 4.8,
+    sold: 342,
+    stock: 89,
+  },
+  {
+    name: "Headphones",
+    price: "$199",
+    image: "/products/headphones.png",
+    storeIdx: 1,
+    rating: 4.9,
+    sold: 567,
+    stock: 124,
+  },
+  {
+    name: "Sunglasses",
+    price: "$76",
+    image: "/products/sunglasses.png",
+    storeIdx: 2,
+    rating: 4.6,
+    sold: 213,
+    stock: 45,
+  },
+  {
+    name: "Scented Candle",
+    price: "$32",
+    image: "/products/candle.png",
+    storeIdx: 3,
+    rating: 5.0,
+    sold: 891,
+    stock: 230,
+  },
+  {
+    name: "Ceramic Mug",
+    price: "$24",
+    image: "/products/ceramic-mug.png",
+    storeIdx: 4,
+    rating: 4.9,
+    sold: 156,
+    stock: 67,
+  },
+  {
+    name: "Leather Bag",
+    price: "$128",
+    image: "/products/leather-bag.png",
+    storeIdx: 0,
+    rating: 4.8,
+    sold: 445,
+    stock: 112,
+  },
 ];
 
 const customers = [
@@ -39,22 +136,22 @@ const customers = [
 // Positions within the ecosystem (% values inside the container)
 // Stores arranged in a tighter ellipse around center
 const storePositions = [
-  { x: 16, y: 12 },  // Urban Threads — top left
-  { x: 70, y: 18 },  // TechNest — top right
-  { x: 80, y: 48 },  // Watch Co. — right
-  { x: 66, y: 76 },  // Beauty Hub — bottom right
-  { x: 26, y: 78 },  // HomeSphere — bottom left
-  { x: 14, y: 48 },  // Sneaker Nation — left
+  { x: 16, y: 12 }, // Urban Threads — top left
+  { x: 70, y: 18 }, // TechNest — top right
+  { x: 80, y: 48 }, // Watch Co. — right
+  { x: 66, y: 76 }, // Beauty Hub — bottom right
+  { x: 26, y: 78 }, // HomeSphere — bottom left
+  { x: 14, y: 48 }, // Sneaker Nation — left
 ];
 
 // Products positioned near their parent stores but slightly outward
 const productPositions = [
-  { x: 6, y: 36 },   // Sneakers (Sneaker Nation)
-  { x: 82, y: 28 },  // Headphones (TechNest)
-  { x: 90, y: 60 },  // Sunglasses (Watch Co.)
-  { x: 78, y: 88 },  // Scented Candle (Beauty Hub)
-  { x: 16, y: 90 },  // Ceramic Mug (HomeSphere)
-  { x: 10, y: 0 },  // Leather Bag (Urban Threads)
+  { x: 6, y: 36 }, // Sneakers (Sneaker Nation)
+  { x: 82, y: 28 }, // Headphones (TechNest)
+  { x: 90, y: 60 }, // Sunglasses (Watch Co.)
+  { x: 78, y: 88 }, // Scented Candle (Beauty Hub)
+  { x: 16, y: 90 }, // Ceramic Mug (HomeSphere)
+  { x: 10, y: 0 }, // Leather Bag (Urban Threads)
 ];
 
 // Customers positioned on the outer ring
@@ -66,17 +163,7 @@ const customerPositions = [
 ];
 
 // ─── SVG Path Helpers ────────────────────────────────────────────────────────
-
-function quadPath(x1: number, y1: number, x2: number, y2: number, bend = 0.15) {
-  const mx = (x1 + x2) / 2;
-  const my = (y1 + y2) / 2;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  // Perpendicular offset for curve
-  const cx = mx - dy * bend;
-  const cy = my + dx * bend;
-  return `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
-}
+// (Replaced by AnimatedBeam component — see below)
 
 // ─── Subcomponents ───────────────────────────────────────────────────────────
 
@@ -142,7 +229,11 @@ function StoreCard({
   return (
     <motion.div
       className="absolute z-10"
-      style={{ left: `${pos.x}%`, top: `${pos.y}%`, transform: "translate(-50%, -50%)" }}
+      style={{
+        left: `${pos.x}%`,
+        top: `${pos.y}%`,
+        transform: "translate(-50%, -50%)",
+      }}
       initial={{ opacity: 0, scale: 0.8 }}
       animate={{
         opacity: 1,
@@ -152,7 +243,12 @@ function StoreCard({
       transition={{
         opacity: { duration: 0.6, delay: 0.4 + index * 0.1 },
         scale: { duration: 0.6, delay: 0.4 + index * 0.1 },
-        y: { duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: index * 0.5 },
+        y: {
+          duration: floatDuration,
+          repeat: Infinity,
+          ease: "easeInOut",
+          delay: index * 0.5,
+        },
       }}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
@@ -201,15 +297,21 @@ function StoreCard({
             >
               <div className="flex gap-3 text-[8px]">
                 <div>
-                  <div className="font-medium text-foreground">{store.revenue}</div>
+                  <div className="font-medium text-foreground">
+                    {store.revenue}
+                  </div>
                   <div className="text-foreground/40">Revenue</div>
                 </div>
                 <div>
-                  <div className="font-medium text-foreground">{store.orders}</div>
+                  <div className="font-medium text-foreground">
+                    {store.orders}
+                  </div>
                   <div className="text-foreground/40">Orders</div>
                 </div>
                 <div>
-                  <div className="font-medium text-foreground">★ {store.rating}</div>
+                  <div className="font-medium text-foreground">
+                    ★ {store.rating}
+                  </div>
                   <div className="text-foreground/40">Rating</div>
                 </div>
               </div>
@@ -240,7 +342,11 @@ function ProductCard({
   return (
     <motion.div
       className="absolute z-10"
-      style={{ left: `${pos.x}%`, top: `${pos.y}%`, transform: "translate(-50%, -50%)" }}
+      style={{
+        left: `${pos.x}%`,
+        top: `${pos.y}%`,
+        transform: "translate(-50%, -50%)",
+      }}
       initial={{ opacity: 0, scale: 0.9 }}
       animate={{
         opacity: 1,
@@ -250,7 +356,12 @@ function ProductCard({
       transition={{
         opacity: { duration: 0.7, delay: 0.7 + index * 0.1 },
         scale: { duration: 0.7, delay: 0.7 + index * 0.1 },
-        y: { duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: index * 0.4 },
+        y: {
+          duration: floatDuration,
+          repeat: Infinity,
+          ease: "easeInOut",
+          delay: index * 0.4,
+        },
       }}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
@@ -313,7 +424,11 @@ function CustomerNode({ index }: { index: number }) {
   return (
     <motion.div
       className="absolute z-10"
-      style={{ left: `${pos.x}%`, top: `${pos.y}%`, transform: "translate(-50%, -50%)" }}
+      style={{
+        left: `${pos.x}%`,
+        top: `${pos.y}%`,
+        transform: "translate(-50%, -50%)",
+      }}
       initial={{ opacity: 0, scale: 0 }}
       animate={{
         opacity: 1,
@@ -323,12 +438,19 @@ function CustomerNode({ index }: { index: number }) {
       transition={{
         opacity: { duration: 0.5, delay: 1.2 + index * 0.15 },
         scale: { duration: 0.5, delay: 1.2 + index * 0.15 },
-        y: { duration: 5 + index * 0.7, repeat: Infinity, ease: "easeInOut", delay: index * 0.5 },
+        y: {
+          duration: 5 + index * 0.7,
+          repeat: Infinity,
+          ease: "easeInOut",
+          delay: index * 0.5,
+        },
       }}
     >
       <div className="relative">
         <div className="w-7 h-7 rounded-full bg-background border border-foreground/15 flex items-center justify-center shadow-sm">
-          <span className="text-[8px] font-medium text-foreground/60">{customer.initials}</span>
+          <span className="text-[8px] font-medium text-foreground/60">
+            {customer.initials}
+          </span>
         </div>
         {/* Pulse ring */}
         <motion.div
@@ -341,14 +463,13 @@ function CustomerNode({ index }: { index: number }) {
   );
 }
 
-
 function connectNodes(
   x1: number,
   y1: number,
   r1: number,
   x2: number,
   y2: number,
-  r2: number
+  r2: number,
 ) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -373,13 +494,10 @@ function connectNodes(
   };
 }
 
-
 const HUB_RADIUS = 2;
 const STORE_RADIUS = 2;
 const PRODUCT_RADIUS = 2;
 const CUSTOMER_RADIUS = 2;
-
-
 
 function ConnectionPaths() {
   const center = { x: 50, y: 50 };
@@ -398,30 +516,40 @@ function ConnectionPaths() {
           HUB_RADIUS,
           pos.x,
           pos.y,
-          STORE_RADIUS
+          STORE_RADIUS,
         );
 
         return (
-        <g key={`hub-store-${i}`}>
-          <motion.path
-            d={quadPath(edge.startX, edge.startY, edge.endX, edge.endY, i % 2 === 0 ? 0.12 : -0.12)}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="0.18"
-            className="text-foreground/8"
-            initial={{ pathLength: 0 }}
-            animate={{ pathLength: 1 }}
-            transition={{ duration: 1.5, delay: 0.3 + i * 0.1, ease: "easeOut" }}
-          />
+          <g key={`hub-store-${i}`}>
+            <motion.path
+              d={quadPath(
+                edge.startX,
+                edge.startY,
+                edge.endX,
+                edge.endY,
+                i % 2 === 0 ? 0.12 : -0.12,
+              )}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="0.18"
+              className="text-foreground/8"
+              initial={{ pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={{
+                duration: 1.5,
+                delay: 0.3 + i * 0.1,
+                ease: "easeOut",
+              }}
+            />
 
-          <circle
-            cx={edge.endX}
-            cy={edge.endY}
-            r="0.25"
-            className="fill-foreground/20"
-          />
-        </g>
-      )
+            <circle
+              cx={edge.endX}
+              cy={edge.endY}
+              r="0.25"
+              className="fill-foreground/20"
+            />
+          </g>
+        );
       })}
 
       {/* Store → Product connections (curved, thinner) */}
@@ -435,20 +563,30 @@ function ConnectionPaths() {
           STORE_RADIUS,
           prodPos.x,
           prodPos.y,
-          PRODUCT_RADIUS
+          PRODUCT_RADIUS,
         );
 
         return (
           <g key={`store-prod-${i}`}>
             <motion.path
-              d={quadPath(edge.startX, edge.startY, edge.endX, edge.endY, i % 2 === 0 ? 0.1 : -0.1)}
+              d={quadPath(
+                edge.startX,
+                edge.startY,
+                edge.endX,
+                edge.endY,
+                i % 2 === 0 ? 0.1 : -0.1,
+              )}
               fill="none"
               stroke="currentColor"
               strokeWidth="0.12"
               className="text-foreground/8"
               initial={{ pathLength: 0 }}
               animate={{ pathLength: 1 }}
-              transition={{ duration: 1.2, delay: 0.8 + i * 0.08, ease: "easeOut" }}
+              transition={{
+                duration: 1.2,
+                delay: 0.8 + i * 0.08,
+                ease: "easeOut",
+              }}
             />
 
             <circle
@@ -471,7 +609,7 @@ function ConnectionPaths() {
           STORE_RADIUS,
           custPos.x,
           custPos.y,
-          CUSTOMER_RADIUS
+          CUSTOMER_RADIUS,
         );
 
         return (
@@ -494,7 +632,6 @@ function ConnectionPaths() {
               r="0.25"
               className="fill-foreground/20"
             />
-
           </g>
         );
       })}
@@ -504,7 +641,13 @@ function ConnectionPaths() {
 
 // Commerce flow: particles travel from hub → store → product → customer
 // showing the commerce journey as labeled chips
-function FlowParticle({ id, onComplete }: { id: number; onComplete: () => void }) {
+function FlowParticle({
+  id,
+  onComplete,
+}: {
+  id: number;
+  onComplete: () => void;
+}) {
   const storeIdx = id % storePositions.length;
   const storePos = storePositions[storeIdx];
   const productPos = productPositions[storeIdx % productPositions.length];
@@ -515,7 +658,11 @@ function FlowParticle({ id, onComplete }: { id: number; onComplete: () => void }
     { pos: storePos, label: "Processing", dur: 1.4 },
     { pos: productPos, label: "Shipped", dur: 1.4 },
     { pos: customerPos, label: "Delivered", dur: 1.4 },
-    { pos: customerPos, label: `+$${(Math.floor(Math.random() * 9) + 1) * 49}`, dur: 1.2 },
+    {
+      pos: customerPos,
+      label: `+$${(Math.floor(Math.random() * 9) + 1) * 49}`,
+      dur: 1.2,
+    },
   ];
 
   const [step, setStep] = useState(0);
@@ -607,6 +754,12 @@ export function AnimatedSphere() {
   const [hoveredStore, setHoveredStore] = useState<number | null>(null);
   const [hoveredProduct, setHoveredProduct] = useState<number | null>(null);
 
+  // Refs for AnimatedBeam connections
+  const hubRef = useRef<HTMLDivElement>(null);
+  const storeRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const productRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const customerRefs = useRef<(HTMLDivElement | null)[]>([]);
+
   // Mouse parallax
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -639,40 +792,141 @@ export function AnimatedSphere() {
         {/* Subtle ecosystem boundary */}
         <div className="absolute inset-[6%] rounded-full border border-foreground/[0.03]" />
 
-        {/* Connection paths */}
-        <ConnectionPaths />
+        {/* AnimatedBeam connections: Hub → Stores */}
+        {stores.map((_, i) => (
+          <AnimatedBeam
+            key={`hub-store-${i}`}
+            containerRef={containerRef}
+            fromRef={hubRef}
+            toRef={{ current: storeRefs.current[i] }}
+            curvature={i % 2 === 0 ? 50 : -50}
+            duration={3 + i * 0.3}
+            delay={i * 0.2}
+            pathColor="hsl(0 0% 50%)"
+            pathWidth={1.5}
+            pathOpacity={0.08}
+            gradientStartColor="hsl(0 0% 60%)"
+            gradientStopColor="hsl(0 0% 30%)"
+          />
+        ))}
+
+        {/* AnimatedBeam connections: Stores → Products */}
+        {products.map((product, i) => (
+          <AnimatedBeam
+            key={`store-prod-${i}`}
+            containerRef={containerRef}
+            fromRef={{ current: storeRefs.current[product.storeIdx] }}
+            toRef={{ current: productRefs.current[i] }}
+            curvature={i % 2 === 0 ? 30 : -30}
+            duration={2.5 + i * 0.2}
+            delay={0.8 + i * 0.15}
+            pathColor="hsl(0 0% 50%)"
+            pathWidth={1}
+            pathOpacity={0.06}
+            gradientStartColor="hsl(0 0% 55%)"
+            gradientStopColor="hsl(0 0% 25%)"
+          />
+        ))}
+
+        {/* AnimatedBeam connections: Stores → Customers */}
+        {customers.map((_, i) => (
+          <AnimatedBeam
+            key={`store-cust-${i}`}
+            containerRef={containerRef}
+            fromRef={{
+              current: storeRefs.current[i % storeRefs.current.length],
+            }}
+            toRef={{ current: customerRefs.current[i] }}
+            curvature={40}
+            reverse
+            duration={4 + i * 0.5}
+            delay={1.2 + i * 0.2}
+            pathColor="hsl(0 0% 50%)"
+            pathWidth={1}
+            pathOpacity={0.05}
+            gradientStartColor="hsl(0 0% 50%)"
+            gradientStopColor="hsl(0 0% 20%)"
+          />
+        ))}
 
         {/* Customer nodes */}
         {customers.map((_, i) => (
-          <CustomerNode key={i} index={i} />
+          <div
+            key={`cust-${i}`}
+            ref={(el) => {
+              customerRefs.current[i] = el;
+            }}
+            className="absolute"
+            style={{
+              left: `${customerPositions[i].x}%`,
+              top: `${customerPositions[i].y}%`,
+              transform: "translate(-50%, -50%)",
+            }}
+          >
+            <CustomerNode index={i} />
+          </div>
         ))}
 
         {/* Product cards */}
         {products.map((product, i) => (
-          <ProductCard
-            key={product.name}
-            product={product}
-            index={i}
-            isHovered={hoveredProduct === i}
-            onHover={() => setHoveredProduct(i)}
-            onLeave={() => setHoveredProduct(null)}
-          />
+          <div
+            key={`prod-ref-${i}`}
+            ref={(el) => {
+              productRefs.current[i] = el;
+            }}
+            className="absolute"
+            style={{
+              left: `${productPositions[i].x}%`,
+              top: `${productPositions[i].y}%`,
+              transform: "translate(-50%, -50%)",
+            }}
+          >
+            <ProductCard
+              product={product}
+              index={i}
+              isHovered={hoveredProduct === i}
+              onHover={() => setHoveredProduct(i)}
+              onLeave={() => setHoveredProduct(null)}
+            />
+          </div>
         ))}
 
         {/* Store cards */}
         {stores.map((store, i) => (
-          <StoreCard
-            key={store.name}
-            store={store}
-            index={i}
-            isHovered={hoveredStore === i}
-            onHover={() => setHoveredStore(i)}
-            onLeave={() => setHoveredStore(null)}
-          />
+          <div
+            key={`store-ref-${i}`}
+            ref={(el) => {
+              storeRefs.current[i] = el;
+            }}
+            className="absolute"
+            style={{
+              left: `${storePositions[i].x}%`,
+              top: `${storePositions[i].y}%`,
+              transform: "translate(-50%, -50%)",
+            }}
+          >
+            <StoreCard
+              store={store}
+              index={i}
+              isHovered={hoveredStore === i}
+              onHover={() => setHoveredStore(i)}
+              onLeave={() => setHoveredStore(null)}
+            />
+          </div>
         ))}
 
         {/* Central Marketly hub */}
-        <MarketlyHub />
+        <div
+          ref={hubRef}
+          className="absolute"
+          style={{
+            left: "50%",
+            top: "50%",
+            transform: "translate(-50%, -50%)",
+          }}
+        >
+          <MarketlyHub />
+        </div>
 
         {/* Commerce flow particles */}
         <CommerceFlow />
