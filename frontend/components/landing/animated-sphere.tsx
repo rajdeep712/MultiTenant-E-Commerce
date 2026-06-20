@@ -522,13 +522,6 @@ function ConnectionPaths() {
         return (
           <g key={`hub-store-${i}`}>
             <motion.path
-              d={quadPath(
-                edge.startX,
-                edge.startY,
-                edge.endX,
-                edge.endY,
-                i % 2 === 0 ? 0.12 : -0.12,
-              )}
               fill="none"
               stroke="currentColor"
               strokeWidth="0.18"
@@ -569,13 +562,6 @@ function ConnectionPaths() {
         return (
           <g key={`store-prod-${i}`}>
             <motion.path
-              d={quadPath(
-                edge.startX,
-                edge.startY,
-                edge.endX,
-                edge.endY,
-                i % 2 === 0 ? 0.1 : -0.1,
-              )}
               fill="none"
               stroke="currentColor"
               strokeWidth="0.12"
@@ -615,7 +601,6 @@ function ConnectionPaths() {
         return (
           <g key={`store-cust-${i}`}>
             <motion.path
-              d={quadPath(edge.startX, edge.startY, edge.endX, edge.endY, 0.15)}
               fill="none"
               stroke="currentColor"
               strokeWidth="0.1"

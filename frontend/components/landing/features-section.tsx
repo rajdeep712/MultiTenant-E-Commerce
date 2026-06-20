@@ -51,7 +51,7 @@ const TRANSITION_SPRING = {
   damping: 20,
   mass: 1,
 };
-const TRANSITION_SMOOTH = { duration: 0.8, ease: [0.22, 1, 0.36, 1] };
+const TRANSITION_SMOOTH = { duration: 0.8, ease: [0.22, 1, 0.36, 1] as const };
 
 // ─── Feature 01: Inventory Visualization (with AnimatedBeam) ──────────────────
 
@@ -741,8 +741,40 @@ export function FeaturesSection() {
     <section
       id="features"
       ref={sectionRef}
+      className="relative"
       style={{ height: `${NUM_FEATURES * 100}vh` }}
     >
+      {/* Marketplace silhouette strip — positioned at top, bleeds upward into white section */}
+      <div className="absolute top-0 left-0 right-0 z-20 pointer-events-none select-none translate-y-[-58%]">
+        <div className="flex w-full">
+          {/* sm: 3 images, md: 4 images, lg: 5 images, xl: 6 images */}
+          <img
+            src="/marketplace-silhouette.png"
+            alt=""
+            className="w-1/3 md:w-1/4 h-[100px] md:h-[100px] lg:h-[300px] object-fill"
+            draggable={false}
+          />
+          <img
+            src="/marketplace-silhouette.png"
+            alt=""
+            className="w-1/3 md:w-1/4  h-[100px] md:h-[100px] lg:h-[300px] object-fill"
+            draggable={false}
+          />
+          <img
+            src="/marketplace-silhouette.png"
+            alt=""
+            className="w-1/3 md:w-1/4  h-[100px] md:h-[100px] lg:h-[300px] object-fill"
+            draggable={false}
+          />
+          <img
+            src="/marketplace-silhouette.png"
+            alt=""
+            className="hidden md:block md:w-1/4  h-[100px] lg:h-[300px] object-fill"
+            draggable={false}
+          />
+        </div>
+      </div>
+
       <div
         className="sticky top-0 left-0 w-full h-screen overflow-hidden"
         style={{ background: "#0B0805" }}
