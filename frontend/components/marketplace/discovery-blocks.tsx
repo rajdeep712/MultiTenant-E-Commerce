@@ -1,5 +1,6 @@
 "use client";
 
+
 import { Star, ArrowRight, Heart, Users, Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,7 +51,7 @@ export function DiscoveryBlocks() {
                     ${product.price}
                   </span>
                   <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
-                    <Star className="w-3 h-3 fill-foreground/70 text-foreground/70" />
+                    <Star className="w-3 h-3-foreground/70 text-foreground/70" />
                     {product.rating}
                   </span>
                 </div>
@@ -152,7 +153,7 @@ function StoreCard({
           </span>
         ) : store.rating ? (
           <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-background/85 backdrop-blur-sm text-[10px] font-medium text-foreground">
-            <Star className="w-2.5 h-2.5 fill-foreground/70 text-foreground/70" />
+            <Star className="w-2.5 h-2.5-foreground/70 text-foreground/70" />
             {store.rating}
           </span>
         ) : null}

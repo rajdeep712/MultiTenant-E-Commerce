@@ -1,5 +1,7 @@
 "use client";
 
+
+import Link from "next/link";
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { useForm } from "react-hook-form";
@@ -374,19 +376,19 @@ export function AccountSetupStep({ user, onComplete }: Props) {
                 <div>
                   <FormLabel className="text-[11px] font-normal leading-relaxed cursor-pointer text-muted-foreground">
                     I agree to the{" "}
-                    <a
+                    <Link
                       href="/terms"
                       className="underline underline-offset-2 text-foreground/70 hover:text-foreground"
                     >
                       Terms of Service
-                    </a>{" "}
+                    </Link>{" "}
                     and{" "}
-                    <a
+                    <Link
                       href="/privacy"
                       className="underline underline-offset-2 text-foreground/70 hover:text-foreground"
                     >
                       Privacy Policy
-                    </a>
+                    </Link>
                     <RequiredStar />
                   </FormLabel>
                   <FormMessage />

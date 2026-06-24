@@ -1,5 +1,7 @@
 "use client";
 
+
+import Image from "next/image";
 import { useRef, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { AnimatedBeam } from "@/components/ui/animated-beam";

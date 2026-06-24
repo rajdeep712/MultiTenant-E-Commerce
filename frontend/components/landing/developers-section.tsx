@@ -1,5 +1,7 @@
 "use client";
 
+
+import Link from "next/link";
 import { useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { useInView } from "@/hooks/use-in-view";
@@ -205,13 +207,13 @@ export function DevelopersSection() {
             
             {/* Links */}
             <div className="mt-6 flex items-center gap-6 text-sm">
-              <a href="#" className="text-foreground hover:underline underline-offset-4">
+              <Link href="#" className="text-foreground hover:underline underline-offset-4">
                 Read the docs
-              </a>
+              </Link>
               <span className="text-foreground/20">|</span>
-              <a href="#" className="text-muted-foreground hover:text-foreground">
+              <Link href="#" className="text-muted-foreground hover:text-foreground">
                 View on GitHub
-              </a>
+              </Link>
             </div>
           </div>
         </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
@@ -118,7 +120,13 @@ function ActivityRow({ a }: { a: (typeof activities)[number] }) {
         className="flex items-center gap-3"
       >
         <div className="w-8 h-8 rounded-md overflow-hidden border border-background/15 shrink-0">
-          <img src={a.logo} alt="" className="w-full h-full object-cover" />
+          <Image
+            src={a.logo}
+            alt=""
+            width={32}
+            height={32}
+            className="w-full h-full object-cover"
+          />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -362,12 +370,12 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
                       Password
                       <RequiredStar />
                     </FormLabel>
-                    <a
+                    <Link
                       href="/forgot-password"
                       className="text-[11px] text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
                     >
                       Forgot password?
-                    </a>
+                    </Link>
                   </div>
                   <FormControl>
                     <div className="relative">
@@ -684,13 +692,13 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         {mounted &&
           activitySlots.map((slot, i) => <ActivityCard key={i} slot={slot} />)}
 
-        <a
+        <Link
           href="/"
           className="relative z-20 inline-flex items-center gap-2 w-fit"
         >
           <span className="font-display text-2xl tracking-tight">Marketly</span>
           <span className="text-background/50 font-mono text-xs mt-1">TM</span>
-        </a>
+        </Link>
 
         <motion.div
           key={mode}
@@ -766,21 +774,21 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         </div>
 
         <div className="relative z-10 flex items-center justify-between px-6 sm:px-10 lg:px-12 pt-8">
-          <a href="/" className="lg:hidden inline-flex items-center gap-2">
+          <Link href="/" className="lg:hidden inline-flex items-center gap-2">
             <span className="font-display text-xl tracking-tight">
               Marketly
             </span>
             <span className="text-muted-foreground font-mono text-[10px] mt-0.5">
               TM
             </span>
-          </a>
-          <a
+          </Link>
+          <Link
             href="/"
             className="ml-auto inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors group"
           >
             <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
             Back to home
-          </a>
+          </Link>
         </div>
 
         <div className="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 lg:px-12 py-12">

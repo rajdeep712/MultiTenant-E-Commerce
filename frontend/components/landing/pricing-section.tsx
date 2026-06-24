@@ -1,5 +1,7 @@
 "use client";
 
+
+import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { useInView } from "@/hooks/use-in-view";
 
@@ -132,9 +134,9 @@ export function PricingSection() {
         {/* Bottom Note */}
         <p className="mt-12 text-center text-sm text-muted-foreground">
           Selling at high volume?{" "}
-          <a href="#" className="underline underline-offset-4 hover:text-foreground transition-colors">
+          <Link href="#" className="underline underline-offset-4 hover:text-foreground transition-colors">
             Talk to us about Marketly for brands
-          </a>
+          </Link>
         </p>
       </div>
     </section>

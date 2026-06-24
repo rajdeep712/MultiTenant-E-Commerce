@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState, useRef, useCallback } from "react";
 import {
   motion,
@@ -268,6 +269,8 @@ function StoreCard({
             <img
               src={store.logo}
               alt={`${store.name} logo`}
+              width={24}
+              height={24}
               className="w-full h-full object-cover"
               loading="lazy"
             />

@@ -2,7 +2,11 @@ export type OnboardingStep =
   | "ACCOUNT_SETUP"
   | "BUSINESS_INFO"
   | "DOCUMENT_UPLOAD"
-  | "UNDER_REVIEW";
+  | "DOCUMENTS_REUPLOAD"
+  | "UNDER_REVIEW"
+  | "UNDER_MANUAL_REVIEW"
+  | "REVIEW_APPROVED"
+  | "REVIEW_REJECTED";
 
 export type BusinessType =
   | "INDIVIDUAL"
@@ -15,10 +19,31 @@ export interface OnboardingUser {
   email: string;
 }
 
+export interface SubmissionDocument {
+  id: string;
+  documentType: string;
+  cloudinaryUrl: string;
+}
+
+export interface SubmissionInfo {
+  id: string;
+  submissionNumber: number;
+  status: string;
+  riskScore: number | null;
+  extractedData: Record<string, any> | null;
+  documentIssues: Record<string, any> | null;
+  rejectionReasons: string[] | null;
+  submittedAt: string;
+  processedAt: string | null;
+  documents: SubmissionDocument[];
+}
+
 export interface SellerStatusResponse {
-  step: OnboardingStep;
-  businessType: BusinessType | null;
-  user: OnboardingUser;
+  hasApplication: boolean;
+  pageToRender: string;
+  businessType?: BusinessType;
+  noOfSubmissions?: number;
+  info?: SubmissionInfo | null;
 }
 
 export interface AccountSetupResponse {
@@ -33,4 +58,12 @@ export interface AccountSetupResponse {
 export interface BusinessInfoResponse {
   success: boolean;
   nextStep: OnboardingStep;
+}
+
+export interface DocumentUploadResponse {
+  success: boolean;
+  message: string;
+  data: {
+    status: string;
+  };
 }

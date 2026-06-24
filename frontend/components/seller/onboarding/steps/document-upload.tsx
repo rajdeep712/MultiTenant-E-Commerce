@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import ReactCrop, { type Crop, type PixelCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
-import type { BusinessType, BusinessInfoResponse } from "../types";
+import type { BusinessType } from "../types";
 
 // ─── Document Config ──────────────────────────────────────────────────────────
 
@@ -426,7 +426,7 @@ function DocumentCard({
 
 interface Props {
   businessType: BusinessType;
-  onComplete: (res: BusinessInfoResponse) => void;
+  onComplete: () => void;
 }
 
 export function DocumentUploadStep({ businessType, onComplete }: Props) {
@@ -495,8 +495,8 @@ export function DocumentUploadStep({ businessType, onComplete }: Props) {
         body: formData,
       });
       if (!res.ok) throw new Error("Upload failed");
-      const result = await res.json();
-      onComplete(result);
+      await res.json();
+      onComplete();
     } catch (err) {
       console.error(err);
     } finally {

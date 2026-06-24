@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useRef } from "react";
 import { Star, ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -130,7 +131,7 @@ export function FeaturedStores() {
 
               <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
-                  <Star className="w-3.5 h-3.5 fill-foreground/70 text-foreground/70" />
+                  <Star className="w-3.5 h-3.5-foreground/70 text-foreground/70" />
                   {store.rating}
                 </span>
                 <span>{store.products} products</span>

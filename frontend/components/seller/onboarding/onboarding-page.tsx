@@ -1,5 +1,7 @@
 "use client";
 
+
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
@@ -8,27 +10,42 @@ import type { OnboardingStep, BusinessType, OnboardingUser } from "./types";
 import { AccountSetupStep } from "./steps/account-setup";
 import { BusinessInfoStep } from "./steps/business-info";
 import { DocumentUploadStep } from "./steps/document-upload";
+import {
+  UnderReviewStep,
+  UnderManualReviewStep,
+  ReviewApprovedStep,
+  ReviewRejectedStep,
+  PreviousSubmissions,
+} from "./steps/review-states";
+import type { SubmissionInfo } from "./types";
 
-const STEPS: { key: OnboardingStep; label: string }[] = [
+// PROGRESS_STEPS for progress display
+const PROGRESS_STEPS: { key: string; label: string }[] = [
   { key: "ACCOUNT_SETUP", label: "Account Setup" },
   { key: "BUSINESS_INFO", label: "Business Info" },
-  { key: "DOCUMENT_UPLOAD", label: "Documents" },
-  { key: "UNDER_REVIEW", label: "Review" },
+  { key: "DOCUMENTS", label: "Documents" },
+  { key: "REVIEW", label: "Review" },
 ];
 
 // ─── Progress Panel (Left, Dark) ──────────────────────────────────────────────
 
-function ProgressPanel({ currentIndex }: { currentIndex: number }) {
+function ProgressPanel({
+  currentIndex,
+  reviewPending,
+}: {
+  currentIndex: number;
+  reviewPending: boolean;
+}) {
   return (
     <div className="h-full flex flex-col justify-between px-10 xl:px-14 py-10">
       {/* Top — Branding + Motivational Text */}
       <div>
-        <a href="/" className="inline-flex items-center gap-1.5 mb-12">
+        <Link href="/" className="inline-flex items-center gap-1.5 mb-12">
           <span className="font-display text-lg text-white tracking-tight">
             Marketly
           </span>
           <span className="text-white/30 font-mono text-[9px] mt-0.5">TM</span>
-        </a>
+        </Link>
 
         <div className="mb-10">
           <h2 className="text-[1.7rem] xl:text-[2rem] font-display text-white leading-[1.1] tracking-tight mb-3">
@@ -45,11 +62,14 @@ function ProgressPanel({ currentIndex }: { currentIndex: number }) {
         </div>
       </div>
 
-      {/* Middle — Steps */}
+      {/* Middle — PROGRESS_STEPS */}
       <div className="flex flex-col items-start">
-        {STEPS.map((step, i) => {
-          const isComplete = i < currentIndex;
-          const isCurrent = i === currentIndex;
+        {PROGRESS_STEPS.map((step, i) => {
+          // For the Review step (index 3): show as complete only if not pending
+          const isComplete =
+            i < currentIndex ||
+            (i === currentIndex && i === 3 && !reviewPending);
+          const isCurrent = i === currentIndex && !(i === 3 && !reviewPending);
 
           return (
             <div key={step.key} className="flex flex-col items-start">
@@ -113,7 +133,7 @@ function ProgressPanel({ currentIndex }: { currentIndex: number }) {
               </div>
 
               {/* Connector line */}
-              {i < STEPS.length - 1 && (
+              {i < PROGRESS_STEPS.length - 1 && (
                 <div className="relative w-px h-10 ml-[13px] my-1">
                   {/* Dashed background */}
                   <div className="absolute inset-0 border-l-2 border-dashed border-white/15" />
@@ -138,16 +158,16 @@ function ProgressPanel({ currentIndex }: { currentIndex: number }) {
       {/* Bottom — Info */}
       <div className="space-y-3 pt-6 border-t border-white/[0.08]">
         <p className="text-[11px] text-white/40 font-mono">
-          Step {currentIndex + 1} of {STEPS.length}
+          Step {currentIndex + 1} of {PROGRESS_STEPS.length}
         </p>
         <p className="text-[11px] text-white/25 leading-relaxed">
           Need help?{" "}
-          <a
+          <Link
             href="mailto:support@marketly.shop"
             className="underline underline-offset-2 hover:text-white/40 transition-colors"
           >
             support@marketly.shop
-          </a>
+          </Link>
         </p>
       </div>
     </div>
@@ -157,16 +177,71 @@ function ProgressPanel({ currentIndex }: { currentIndex: number }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export function SellerOnboardingPage() {
-  const [step, setStep] = useState<OnboardingStep | null>("BUSINESS_INFO");
+  const [step, setStep] = useState<OnboardingStep | null>(
+    "UNDER_MANUAL_REVIEW",
+  );
   const [businessType, setBusinessType] = useState<BusinessType | null>(
-    "COMPANY",
+    "INDIVIDUAL",
   );
   const [user, setUser] = useState<OnboardingUser | null>({
-    name: "aisd",
-    email: "ausd",
+    name: "raju",
+    email: "rajasd",
   });
+  const [submissionInfo, setSubmissionInfo] = useState<SubmissionInfo | null>(
+    null,
+  );
+  const [totalSubmissions, setTotalSubmissions] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Map backend pageToRender → frontend OnboardingStep
+  function mapPageToStep(page: string): OnboardingStep {
+    switch (page) {
+      case "account-setup":
+        return "ACCOUNT_SETUP";
+      case "business-info":
+        return "BUSINESS_INFO";
+      case "documents":
+        return "DOCUMENT_UPLOAD";
+      case "documents-reupload":
+        return "DOCUMENTS_REUPLOAD";
+      case "under-review":
+        return "UNDER_REVIEW";
+      case "under-manual-review":
+        return "UNDER_MANUAL_REVIEW";
+      case "review-approved":
+        return "REVIEW_APPROVED";
+      case "review-rejected":
+        return "REVIEW_REJECTED";
+      default:
+        return "ACCOUNT_SETUP";
+    }
+  }
+
+  // Map step to progress index
+  function getProgressIndex(s: OnboardingStep): number {
+    switch (s) {
+      case "ACCOUNT_SETUP":
+        return 0;
+      case "BUSINESS_INFO":
+        return 1;
+      case "DOCUMENT_UPLOAD":
+      case "DOCUMENTS_REUPLOAD":
+        return 2;
+      case "UNDER_REVIEW":
+      case "UNDER_MANUAL_REVIEW":
+      case "REVIEW_APPROVED":
+      case "REVIEW_REJECTED":
+        return 3;
+      default:
+        return 0;
+    }
+  }
+
+  // Whether review step should show as "in progress" (spinner) or completed (tick)
+  function isReviewPending(s: OnboardingStep): boolean {
+    return s === "UNDER_REVIEW" || s === "UNDER_MANUAL_REVIEW";
+  }
 
   // useEffect(() => {
   //   (async () => {
@@ -175,10 +250,14 @@ export function SellerOnboardingPage() {
   //         credentials: "include",
   //       });
   //       if (!res.ok) throw new Error("Failed");
-  //       const data = await res.json();
-  //       setStep(data.step);
-  //       setBusinessType(data.businessType);
-  //       setUser(data.user);
+  //       const json = await res.json();
+  //       const data = json.data;
+  //       setStep(mapPageToStep(data.pageToRender));
+  //       setBusinessType(data.businessType || null);
+  //       setSubmissionInfo(data.info || null);
+  //       setTotalSubmissions(data.noOfSubmissions || 0);
+  //       // User info from the token/session — fallback
+  //       setUser({ name: "", email: "" });
   //     } catch {
   //       setError("Unable to load. Please try again.");
   //     } finally {
@@ -187,7 +266,7 @@ export function SellerOnboardingPage() {
   //   })();
   // }, []);
 
-  const currentIndex = STEPS.findIndex((s) => s.key === step);
+  const currentIndex = step ? getProgressIndex(step) : 0;
 
   if (loading) {
     return (
@@ -197,7 +276,7 @@ export function SellerOnboardingPage() {
     );
   }
 
-  // if (error || !step || !user) {
+  // if (error || !step) {
   //   return (
   //     <main className="fixed inset-0 bg-[#f9f9f8] flex items-center justify-center">
   //       <div className="text-center space-y-3">
@@ -222,7 +301,10 @@ export function SellerOnboardingPage() {
         {/* Subtle gradient */}
         <div className="absolute inset-0 bg-gradient-to-b from-white/[0.015] via-transparent to-transparent pointer-events-none" />
         <div className="relative z-10 w-full">
-          <ProgressPanel currentIndex={currentIndex} />
+          <ProgressPanel
+            currentIndex={currentIndex}
+            reviewPending={step ? isReviewPending(step) : false}
+          />
         </div>
       </div>
 
@@ -242,26 +324,26 @@ export function SellerOnboardingPage() {
         {/* Header - fixed at top */}
         <header className="sticky top-0 z-20 bg-background flex items-center justify-between px-6 sm:px-8 h-14">
           {/* Mobile brand + back */}
-          <a
+          <Link
             href="/"
             className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors group lg:hidden"
           >
             <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
             Home
-          </a>
+          </Link>
           <div className="lg:hidden flex items-center gap-1.5">
             <span className="font-display text-base tracking-tight">
               Marketly
             </span>
           </div>
           {/* Desktop back */}
-          <a
+          <Link
             href="/"
             className="hidden lg:inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors group"
           >
             <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
             Back to home
-          </a>
+          </Link>
           <div />
         </header>
 
@@ -273,12 +355,12 @@ export function SellerOnboardingPage() {
           {/* Mobile progress */}
           <div className="lg:hidden px-6 sm:px-8 pb-4 pt-2">
             <div className="flex items-center gap-1.5">
-              {STEPS.map((s, i) => (
+              {PROGRESS_STEPS.map((s, i) => (
                 <div key={s.key} className="flex items-center gap-1.5">
                   <div
                     className={`w-2.5 h-2.5 rounded-full transition-all ${i < currentIndex ? "bg-foreground" : i === currentIndex ? "bg-foreground ring-2 ring-foreground/20" : "bg-foreground/15"}`}
                   />
-                  {i < STEPS.length - 1 && (
+                  {i < PROGRESS_STEPS.length - 1 && (
                     <div
                       className={`w-5 h-0.5 rounded-full ${i < currentIndex ? "bg-foreground/50" : "bg-foreground/10"}`}
                     />
@@ -286,7 +368,7 @@ export function SellerOnboardingPage() {
                 </div>
               ))}
               <span className="ml-3 text-[10px] font-mono text-muted-foreground">
-                Step {currentIndex + 1}/{STEPS.length}
+                Step {currentIndex + 1}/{PROGRESS_STEPS.length}
               </span>
             </div>
           </div>
@@ -342,8 +424,8 @@ export function SellerOnboardingPage() {
                 >
                   <DocumentUploadStep
                     businessType={businessType}
-                    onComplete={(res) => {
-                      setStep(res.nextStep);
+                    onComplete={() => {
+                      setStep("UNDER_REVIEW");
                     }}
                   />
                 </motion.div>
@@ -351,22 +433,79 @@ export function SellerOnboardingPage() {
 
               {step === "UNDER_REVIEW" && (
                 <motion.div
-                  key="review"
-                  className="w-full max-w-[500px] flex items-center justify-center min-h-[400px]"
+                  key="under-review"
+                  className="w-full max-w-[500px]"
+                  initial={{ opacity: 0, x: 60 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -60 }}
+                  transition={{ duration: 0.4 }}
+                >
+                  <UnderReviewStep />
+                </motion.div>
+              )}
+
+              {step === "UNDER_MANUAL_REVIEW" && (
+                <motion.div
+                  key="manual-review"
+                  className="w-full max-w-[500px]"
+                  initial={{ opacity: 0, x: 60 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -60 }}
+                  transition={{ duration: 0.4 }}
+                >
+                  <UnderManualReviewStep />
+                </motion.div>
+              )}
+
+              {step === "DOCUMENTS_REUPLOAD" && businessType && (
+                <motion.div
+                  key="docs-reupload"
+                  className="w-full max-w-[600px]"
+                  initial={{ opacity: 0, x: 60 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -60 }}
+                  transition={{ duration: 0.4 }}
+                >
+                  <PreviousSubmissions
+                    currentInfo={submissionInfo}
+                    totalSubmissions={totalSubmissions}
+                  />
+                  <DocumentUploadStep
+                    businessType={businessType}
+                    onComplete={() => {
+                      setStep("UNDER_REVIEW");
+                    }}
+                  />
+                </motion.div>
+              )}
+
+              {step === "REVIEW_APPROVED" && (
+                <motion.div
+                  key="approved"
+                  className="w-full max-w-[560px]"
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.5 }}
                 >
-                  <div className="text-center space-y-4">
-                    <div className="w-14 h-14 rounded-full bg-foreground/5 border border-foreground/10 flex items-center justify-center mx-auto">
-                      <Check className="w-5 h-5 text-foreground" />
-                    </div>
-                    <h2 className="text-xl font-display">Under Review</h2>
-                    <p className="text-muted-foreground text-sm max-w-xs mx-auto">
-                      Your application is submitted. We&apos;ll review it within
-                      2-3 business days.
-                    </p>
-                  </div>
+                  <ReviewApprovedStep
+                    info={submissionInfo}
+                    onProceed={() => {
+                      /* Navigate to store setup */
+                    }}
+                  />
+                </motion.div>
+              )}
+
+              {step === "REVIEW_REJECTED" && (
+                <motion.div
+                  key="rejected"
+                  className="w-full max-w-[560px]"
+                  initial={{ opacity: 0, x: 60 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -60 }}
+                  transition={{ duration: 0.4 }}
+                >
+                  <ReviewRejectedStep info={submissionInfo} />
                 </motion.div>
               )}
             </AnimatePresence>

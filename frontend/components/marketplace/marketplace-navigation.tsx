@@ -1,5 +1,7 @@
 "use client";
 
+
+import Link from "next/link";
 import { useState, useEffect } from "react";
 import { Search, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,7 +37,7 @@ export function MarketplaceNavigation() {
           }`}
         >
           {/* Logo */}
-          <a href="/" className="flex items-center gap-2 shrink-0">
+          <Link href="/" className="flex items-center gap-2 shrink-0">
             <span
               className={`font-display tracking-tight transition-all duration-500 ${
                 isScrolled ? "text-xl" : "text-2xl"
@@ -50,7 +52,7 @@ export function MarketplaceNavigation() {
             >
               TM
             </span>
-          </a>
+          </Link>
 
           {/* Search Bar (Desktop) */}
           <div className="hidden md:flex flex-1 max-w-xl mx-auto">
@@ -75,14 +77,14 @@ export function MarketplaceNavigation() {
 
           {/* Right Side */}
           <div className="hidden md:flex items-center gap-4 shrink-0">
-            <a
+            <Link
               href="/login"
               className={`text-foreground/70 hover:text-foreground transition-all duration-500 ${
                 isScrolled ? "text-xs" : "text-sm"
               }`}
             >
               Sign in
-            </a>
+            </Link>
             <Button
               size="sm"
               className={`bg-foreground hover:bg-foreground/90 text-background rounded-full transition-all duration-500 ${
@@ -139,7 +141,7 @@ export function MarketplaceNavigation() {
               className="flex-1 rounded-full h-14 text-base"
               asChild
             >
-              <a href="/login">Sign in</a>
+              <Link href="/login">Sign in</Link>
             </Button>
             <Button className="flex-1 bg-foreground text-background rounded-full h-14 text-base">
               Open your store

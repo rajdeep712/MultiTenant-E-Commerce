@@ -1,5 +1,6 @@
 "use client";
 
+
 import { Star, Heart, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StoreHoverCard } from "./store-hover-card";
@@ -102,7 +103,7 @@ function ProductCard({
             )}
           </div>
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <Star className="w-3.5 h-3.5 fill-foreground/70 text-foreground/70" />
+            <Star className="w-3.5 h-3.5-foreground/70 text-foreground/70" />
             {product.rating.toFixed(1)}
           </span>
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useEffect, useState, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import useEmblaCarousel from "embla-carousel-react";
@@ -108,7 +109,7 @@ function DealOfTheDay() {
                     {p.name}
                   </h3>
                   <div className="flex items-center gap-1 mt-2">
-                    <Star className="w-3.5 h-3.5 fill-foreground/70 text-foreground/70" />
+                    <Star className="w-3.5 h-3.5-foreground/70 text-foreground/70" />
                     <span className="text-xs text-muted-foreground">
                       {p.rating} ({p.reviews.toLocaleString()} reviews)
                     </span>
@@ -261,10 +262,7 @@ function StoreSpotlight() {
         >
           {/* Banner */}
           <div className="relative h-20 overflow-hidden">
-            <img
-              src={store.banner}
-              alt=""
-              className="w-full h-full object-cover"
+            <img src={store.banner} alt="" className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-card via-card/40 to-transparent" />
             <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background/80 backdrop-blur-sm text-[10px] font-mono uppercase tracking-wider">
