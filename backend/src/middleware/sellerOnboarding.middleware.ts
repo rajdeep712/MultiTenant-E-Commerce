@@ -6,6 +6,7 @@ type OnboardingStep =
   | "businessInfo"
   | "documents"
   | "reviewDone"
+  | "reviewAccept"
   | "storeSetup"
   | "customization";
 
@@ -29,20 +30,37 @@ export function requireOnboardingStep(requiredStep: GuardableStep) {
         "businessInfo",
         "documents",
         "reviewDone",
+        "reviewAccept",
         "storeSetup",
         "customization",
       ],
     },
     documents: {
       done: ["businessInfo"],
-      notDone: ["documents", "reviewDone", "storeSetup", "customization"],
+      notDone: [
+        "documents",
+        "reviewDone",
+        "reviewAccept",
+        "storeSetup",
+        "customization",
+      ],
+    },
+    reviewAccept: {
+      done: ["businessInfo", "documents", "reviewDone"],
+      notDone: ["reviewAccept", "storeSetup", "customization"],
     },
     storeSetup: {
-      done: ["businessInfo", "documents", "reviewDone"],
+      done: ["businessInfo", "documents", "reviewDone", "reviewAccept"],
       notDone: ["storeSetup", "customization"],
     },
     customization: {
-      done: ["businessInfo", "documents", "reviewDone", "storeSetup"],
+      done: [
+        "businessInfo",
+        "documents",
+        "reviewDone",
+        "reviewAccept",
+        "storeSetup",
+      ],
       notDone: ["customization"],
     },
   };

@@ -39,6 +39,8 @@ const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const PIN_REGEX = /^[1-9][0-9]{5}$/;
 const STORE_SLUG_REGEX = /^[a-z0-9-]+$/;
 const CIN_REGEX = /^[A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
+const phoneRegex = /^(\+91|\+91\-|0)?[789]\d{9}$/;
+const tradeLicenseRegex = /^[A-Za-z0-9\/\s.-]{5,35}$/;
 
 const addressSchema = z.object({
   state: z.string().trim().min(2, "State must contain at least 2 characters"),
@@ -59,7 +61,12 @@ const bankSchema = z.object({
   accountHolderName: z
     .string()
     .trim()
-    .min(3, "Account holder name must contain at least 3 characters"),
+    .min(3, "Account holder name must contain at least 3 characters")
+    .regex(/^[a-zA-Z\s'-]+$/, {
+      message:
+        "Name can only contain letters, spaces, hyphens, and apostrophes",
+    })
+    .max(100, "Name cannot exceed 100 characters"),
   accountNumber: z
     .string()
     .regex(/^\d{9,18}$/, "Account number must contain 9 to 18 digits"),
@@ -76,7 +83,12 @@ function buildExtraSchema(bt: BusinessType) {
         fullLegalName: z
           .string()
           .trim()
-          .min(3, "Full legal name must contain at least 3 characters"),
+          .min(3, "Full legal name must contain at least 3 characters")
+          .regex(/^[a-zA-Z\s'-]+$/, {
+            message:
+              "Name can only contain letters, spaces, hyphens, and apostrophes",
+          })
+          .max(100, "Name cannot exceed 100 characters"),
         panNumber: z
           .string()
           .trim()
@@ -93,11 +105,17 @@ function buildExtraSchema(bt: BusinessType) {
         businessName: z
           .string()
           .trim()
-          .min(3, "Business name must contain at least 3 characters"),
+          .min(3, "Business name must contain at least 3 characters")
+          .max(100, "Business name cannot contain more than 100 characters."),
         ownerName: z
           .string()
           .trim()
-          .min(3, "Owner name must contain at least 3 characters"),
+          .min(3, "Owner name must contain at least 3 characters")
+          .regex(/^[a-zA-Z\s'-]+$/, {
+            message:
+              "Name can only contain letters, spaces, hyphens, and apostrophes",
+          })
+          .max(100, "Name cannot exceed 100 characters"),
         panNumber: z
           .string()
           .trim()
@@ -106,6 +124,14 @@ function buildExtraSchema(bt: BusinessType) {
           .string()
           .trim()
           .regex(GST_REGEX, "Please enter a valid GST number"),
+        tradeLicenseNumber: z
+          .string()
+          .trim()
+          .regex(
+            tradeLicenseRegex,
+            "Please enter a valid trade license number.",
+          )
+          .optional(),
       });
     case "BRAND":
       return z.object({
@@ -154,6 +180,13 @@ function buildExtraSchema(bt: BusinessType) {
           .string()
           .trim()
           .regex(CIN_REGEX, "Please enter a valid CIN number"),
+        tradeLicense: z
+          .string()
+          .trim()
+          .regex(
+            tradeLicenseRegex,
+            "Please enter a valid trade license number.",
+          ),
         authorizedSignatoryName: z
           .string()
           .trim()
@@ -161,6 +194,10 @@ function buildExtraSchema(bt: BusinessType) {
             3,
             "Authorized signatory name must contain at least 3 characters",
           )
+          .regex(/^[a-zA-Z\s'-]+$/, {
+            message:
+              "Name can only contain letters, spaces, hyphens, and apostrophes",
+          })
           .max(100, "Name cannot exceed 100 characters"),
         designation: z.enum(
           [
@@ -200,13 +237,15 @@ function buildSchema(bt: BusinessType) {
       .trim()
       .min(10, "Store description must contain at least 10 characters")
       .max(70, "Store description cannot exceed 70 characters")
-      .optional()
       .or(z.literal("")),
     businessEmail: z
       .string()
       .trim()
       .email("Please enter a valid email address"),
-    businessPhone: z.string().min(1, "Business phone number is required"),
+    businessPhone: z
+      .string()
+      .trim()
+      .regex(phoneRegex, "Please enter a valid phone number"),
     businessAddress: addressSchema,
     bankDetails: bankSchema,
     extraInfo: buildExtraSchema(bt),
@@ -249,7 +288,13 @@ function getExtraDefaults(bt: BusinessType): Record<string, string> {
     case "INDIVIDUAL":
       return { fullLegalName: "", panNumber: "", gstNumber: "" };
     case "SMALL_BUSINESS":
-      return { businessName: "", ownerName: "", panNumber: "", gstNumber: "" };
+      return {
+        businessName: "",
+        ownerName: "",
+        panNumber: "",
+        gstNumber: "",
+        tradeLicenseNumber: "",
+      };
     case "BRAND":
       return {
         brandName: "",
@@ -264,6 +309,7 @@ function getExtraDefaults(bt: BusinessType): Record<string, string> {
         panNumber: "",
         gstNumber: "",
         cin: "",
+        tradeLicenseNumber: "",
         authorizedSignatoryName: "",
         designation: "",
       };
@@ -289,6 +335,7 @@ function ExtraFields({ bt, control }: { bt: BusinessType; control: any }) {
             name: "extraInfo.fullLegalName",
             label: "Full Legal Name",
             required: true,
+            hint: "Full name of owner used in pan card or back account",
           },
           {
             name: "extraInfo.panNumber",
@@ -314,6 +361,11 @@ function ExtraFields({ bt, control }: { bt: BusinessType; control: any }) {
             required: true,
           },
           { name: "extraInfo.gstNumber", label: "GST Number", required: true },
+          {
+            name: "extraInfo.tradeLicenseNumber",
+            label: "Trade License Number",
+            required: false,
+          },
         ];
       case "BRAND":
         return [
@@ -333,7 +385,7 @@ function ExtraFields({ bt, control }: { bt: BusinessType; control: any }) {
           { name: "extraInfo.gstNumber", label: "GST Number", required: true },
           {
             name: "extraInfo.trademarkNumber",
-            label: "Trademark",
+            label: "Trademark certificate number",
             hint: "The unique application or registration number assigned by the government patent/trademark office.",
           },
         ];
@@ -353,6 +405,11 @@ function ExtraFields({ bt, control }: { bt: BusinessType; control: any }) {
           },
           { name: "extraInfo.gstNumber", label: "GST Number", required: true },
           { name: "extraInfo.cin", label: "CIN", required: true },
+          {
+            name: "extraInfo.tradeLicenseNumber",
+            label: "Trade License number",
+            required: true,
+          },
           {
             name: "extraInfo.authorizedSignatoryName",
             label: "Authorized Signatory",

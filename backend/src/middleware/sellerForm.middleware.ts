@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from "express";
 import { errorResponse } from "../utils/apiResponse.js";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { formatZodErrors } from "../utils/formatZodErrors.js";
+import prisma from "../db/prisma.js";
+import { getRequiredDocuments } from "../utils/documentRequirements.js";
 
 import {
   commonSchema,
@@ -16,13 +18,6 @@ export const sellerAccountSetupValidate = (
   res: Response,
   next: NextFunction,
 ) => {
-  const userId = req.user?.userId;
-  if (!userId) {
-    return res
-      .status(401)
-      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
-  }
-
   const { phone, businessType } = req.body;
 
   if (!phone || !businessType) {
@@ -72,6 +67,16 @@ export const sellerBusinessInfoValidate = async (
     if (!req.user_businessType) {
       return res.json(
         errorResponse("Missing business type.", "VALIDATION_ERROR", 400),
+      );
+    }
+
+    if (!req.sellerApplicationID || !req.sellerOnboardingID) {
+      return res.json(
+        errorResponse(
+          "Missing seller application or onboarding ID.",
+          "MISSING_IDS",
+          400,
+        ),
       );
     }
 
@@ -186,3 +191,87 @@ export const sellerBusinessInfoValidate = async (
   }
 }
   */
+
+export const sellerDocumentValidate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    if (!req.user_businessType) {
+      return res.json(
+        errorResponse("Missing business type.", "VALIDATION_ERROR", 400),
+      );
+    }
+
+    if (!req.sellerApplicationID || !req.sellerOnboardingID) {
+      return res.json(
+        errorResponse(
+          "Missing seller application or onboarding ID.",
+          "MISSING_IDS",
+          400,
+        ),
+      );
+    }
+
+    const files = req.files as
+      | Record<string, Express.Multer.File[]>
+      | undefined;
+
+    if (!files || Object.keys(files).length === 0) {
+      return res
+        .status(400)
+        .json(errorResponse("No documents uploaded.", "NO_DOCUMENTS", 400));
+    }
+
+    const requirements = getRequiredDocuments(req.user_businessType);
+
+    const allowedDocs = requirements.map((d) => d.type);
+
+    const uploadedDocs = Object.keys(files);
+
+    const invalidDocs = uploadedDocs.filter(
+      (doc) => !allowedDocs.includes(doc as any),
+    );
+
+    if (invalidDocs.length > 0) {
+      return res
+        .status(400)
+        .json(
+          errorResponse(
+            `Invalid documents uploaded: ${invalidDocs.join(", ")}`,
+            "INVALID_DOCUMENTS",
+            400,
+          ),
+        );
+    }
+
+    const missingRequired = requirements
+      .filter((d) => d.required)
+      .filter((d) => !files[d.type] || files[d.type].length === 0);
+
+    if (missingRequired.length > 0) {
+      return res
+        .status(400)
+        .json(
+          errorResponse(
+            `Missing required documents: ${missingRequired
+              .map((d) => d.label)
+              .join(", ")}`,
+            "MISSING_DOCUMENTS",
+            400,
+          ),
+        );
+    }
+
+    next();
+  } catch (error) {
+    console.error(error);
+
+    return res
+      .status(500)
+      .json(
+        errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500),
+      );
+  }
+};

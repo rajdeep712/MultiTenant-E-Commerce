@@ -4,7 +4,6 @@ import {
   sellerAccountSetup,
   getSellerStatus,
   sellerBusinessInfo,
-  getDocumentRequirements,
   sellerDocumentUpload,
 } from "../services/seller.service.js";
 import { errorResponse } from "../utils/apiResponse.js";
@@ -76,24 +75,6 @@ export const sellerBusinessInfoController = async (
 };
 
 // ═══════════════════════════════════════════════════════════════
-// GET /api/seller/document-requirements
-// ═══════════════════════════════════════════════════════════════
-export const getDocumentRequirementsController = async (
-  req: Request,
-  res: Response,
-) => {
-  const userId = req.user?.userId;
-  if (!userId) {
-    return res
-      .status(401)
-      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
-  }
-
-  const result = await getDocumentRequirements(userId);
-  return res.status(result.statusCode).json(result);
-};
-
-// ═══════════════════════════════════════════════════════════════
 // POST /api/seller/documents — step 3 (upload + verification)
 // ═══════════════════════════════════════════════════════════════
 export const sellerDocumentUploadController = async (
@@ -101,14 +82,11 @@ export const sellerDocumentUploadController = async (
   res: Response,
 ) => {
   const userId = req.user?.userId;
-  if (!userId) {
-    return res
-      .status(401)
-      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
-  }
 
   const files = req.files as
-    | { [fieldname: string]: Express.Multer.File[] }
+    | {
+        [fieldname: string]: Express.Multer.File[];
+      }
     | undefined;
 
   if (!files || Object.keys(files).length === 0) {
@@ -117,13 +95,19 @@ export const sellerDocumentUploadController = async (
       .json(errorResponse("No documents uploaded.", "NO_DOCUMENTS", 400));
   }
 
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+  const user = await prisma.user.findUnique({
+    where: {
+      id: userId,
+    },
+  });
+
   if (!user) {
     return res
       .status(404)
       .json(errorResponse("User not found.", "USER_NOT_FOUND", 404));
   }
 
-  const result = await sellerDocumentUpload(userId, files, user.name);
+  const result = await sellerDocumentUpload(userId!, files, user.name);
+
   return res.status(result.statusCode).json(result);
 };

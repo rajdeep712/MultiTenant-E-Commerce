@@ -1,10 +1,8 @@
 import { Router } from "express";
-import multer from "multer";
 import {
   sellerStatusController,
   sellerAccountSetupController,
   sellerBusinessInfoController,
-  getDocumentRequirementsController,
   sellerDocumentUploadController,
 } from "../controllers/seller.controller.js";
 import { authenticate } from "../middleware/auth.middleware.js";
@@ -12,28 +10,11 @@ import { requireOnboardingStep } from "../middleware/sellerOnboarding.middleware
 import {
   sellerAccountSetupValidate,
   sellerBusinessInfoValidate,
+  sellerDocumentValidate,
 } from "../middleware/sellerForm.middleware.js";
+import { upload } from "../configs/multer.js";
 
 const sellerRouter = Router();
-
-// Multer config for in-memory file uploads
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB per file
-  fileFilter: (_req, file, cb) => {
-    const allowed = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "application/pdf",
-    ];
-    if (allowed.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only JPEG, PNG, WebP, and PDF files are allowed."));
-    }
-  },
-});
 
 // All routes require authentication (user must be logged in)
 sellerRouter.use(authenticate);
@@ -57,16 +38,17 @@ sellerRouter.post(
 );
 
 // Step 3: Documents
-sellerRouter.get("/document-requirements", getDocumentRequirementsController);
-
 sellerRouter.post(
   "/documents",
   requireOnboardingStep("documents"),
+  sellerDocumentValidate,
   upload.fields([
-    { name: "aadhaar", maxCount: 1 },
     { name: "pan", maxCount: 1 },
     { name: "gst", maxCount: 1 },
+    { name: "bankProof", maxCount: 1 },
     { name: "tradeLicense", maxCount: 1 },
+    { name: "tradeCertificate", maxCount: 1 },
+    { name: "COI", maxCount: 1 },
   ]),
   sellerDocumentUploadController,
 );

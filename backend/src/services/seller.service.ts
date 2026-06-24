@@ -1,14 +1,9 @@
 import prisma from "../db/prisma.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
-import { compressAndUpload } from "../utils/cloudinary.js";
-import { extractAadhaarData, extractPanData } from "../utils/ocr.js";
-import {
-  validateAadhaar,
-  validatePAN,
-  nameSimilarity,
-  calculateRiskScore,
-  getRequiredDocuments,
-} from "../utils/verification.js";
+import { enqueueDocumentVerificationJob } from "../jobs/documentVerification.job.js";
+import { deleteImages } from "../utils/cloudinary/deleteImages.js";
+import { documentTypeMap } from "../utils/documentTypeMapper.js";
+import { uploadImage } from "../utils/cloudinary/uploadImage.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // Helper: determine which page to render based on onboarding progress
@@ -18,6 +13,7 @@ const ONBOARDING_STEPS = [
   { field: "businessInfo", page: "business-info" },
   { field: "documents", page: "documents" },
   { field: "reviewDone", page: "under-review" },
+  { field: "reviewAccept", page: "review" },
   { field: "storeSetup", page: "store-setup" },
   { field: "customization", page: "customization" },
   { field: "completed", page: "completed" },
@@ -41,8 +37,32 @@ export const getSellerStatus = async (userId: string) => {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: {
-        sellerApplication: true,
         sellerOnboarding: true,
+        sellerApplication: {
+          include: {
+            currentSubmission: {
+              select: {
+                id: true,
+                submissionNumber: true,
+                status: true,
+                riskScore: true,
+                extractedData: true,
+                documentIssues: true,
+                rejectionReasons: true,
+                submittedAt: true,
+                processedAt: true,
+
+                documents: {
+                  select: {
+                    id: true,
+                    documentType: true,
+                    cloudinaryUrl: true,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -63,6 +83,47 @@ export const getSellerStatus = async (userId: string) => {
         user.sellerApplication.verificationStatus === "UNDER_MANUAL_REVIEW"
           ? "under-manual-review"
           : "under-review";
+
+      return successResponse("Seller status.", {
+        hasApplication: true,
+        pageToRender,
+        businessType: user.sellerApplication.businessType,
+        noOfSubmissions: user.sellerApplication.submissionCount,
+        info: user.sellerApplication.currentSubmission,
+      });
+    }
+
+    if (pageToRender === "documents") {
+      pageToRender =
+        user.sellerApplication.verificationStatus ===
+        "DOCUMENTS_REUPLOAD_REQUIRED"
+          ? "documents-reupload"
+          : "documents";
+
+      return successResponse("Seller status.", {
+        hasApplication: true,
+        pageToRender,
+        businessType: user.sellerApplication.businessType,
+        noOfSubmissions: user.sellerApplication.submissionCount,
+        info: user.sellerApplication.currentSubmission,
+      });
+    }
+
+    if (pageToRender === "review") {
+      pageToRender =
+        user.sellerApplication.verificationStatus === "APPROVED"
+          ? "review-approved"
+          : user.sellerApplication.verificationStatus === "REJECTED"
+            ? "review-rejected"
+            : "review";
+
+      return successResponse("Seller status.", {
+        hasApplication: true,
+        pageToRender,
+        businessType: user.sellerApplication.businessType,
+        noOfSubmissions: user.sellerApplication.submissionCount,
+        info: user.sellerApplication.currentSubmission,
+      });
     }
 
     return successResponse("Seller status.", {
@@ -124,6 +185,7 @@ export const sellerAccountSetup = async (params: {
     const onboarding = await prisma.sellerOnboarding.create({
       data: {
         userId,
+        sellerApplicationId: application.id,
       },
     });
 
@@ -229,153 +291,168 @@ export const sellerBusinessInfo = async (
 };
 
 // ═══════════════════════════════════════════════════════════════════
-// GET DOCUMENT REQUIREMENTS
-// ═══════════════════════════════════════════════════════════════════
-
-export const getDocumentRequirements = async (userId: string) => {
-  try {
-    const application = await prisma.sellerApplication.findUnique({
-      where: { userId },
-    });
-
-    if (!application) {
-      return errorResponse(
-        "Seller application not found.",
-        "NO_APPLICATION",
-        404,
-      );
-    }
-
-    const requirements = getRequiredDocuments(application.businessType);
-
-    return successResponse("Document requirements.", {
-      requirements,
-      businessType: application.businessType,
-    });
-  } catch (error) {
-    console.error(error);
-    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
-  }
-};
-
-// ═══════════════════════════════════════════════════════════════════
 // SELLER DOCUMENT UPLOAD & VERIFICATION (Step 3)
 // ═══════════════════════════════════════════════════════════════════
 
 export const sellerDocumentUpload = async (
   userId: string,
-  files: { [fieldname: string]: Express.Multer.File[] },
+  files: {
+    [fieldname: string]: Express.Multer.File[];
+  },
   sellerName: string,
 ) => {
   try {
-    const application = await prisma.sellerApplication.findUnique({
-      where: { userId },
+    const user = await prisma.user.findUnique({
+      where: {
+        id: userId,
+      },
+
+      include: {
+        sellerOnboarding: true,
+        sellerApplication: {
+          include: {
+            currentSubmission: {
+              include: {
+                documents: true,
+              },
+            },
+          },
+        },
+      },
     });
 
-    if (!application) {
-      return errorResponse(
-        "Seller application not found.",
-        "NO_APPLICATION",
-        404,
-      );
-    }
+    /**
+     * Reupload case
+     */
 
-    const requirements = getRequiredDocuments(application.businessType);
-    const requiredDocs = requirements
-      .filter((r) => r.required)
-      .map((r) => r.type);
-
-    // Check all required documents are provided
-    for (const docType of requiredDocs) {
-      if (!files[docType] || files[docType].length === 0) {
-        return errorResponse(
-          `Missing required document: ${docType}`,
-          "MISSING_DOCUMENT",
-          400,
+    if (
+      user!.sellerApplication!.verificationStatus ===
+      "DOCUMENTS_REUPLOAD_REQUIRED"
+    ) {
+      const oldPublicIds =
+        user!.sellerApplication!.currentSubmission?.documents.map(
+          (doc) => doc.cloudinaryPublicId,
         );
-      }
+
+      await deleteImages(oldPublicIds!);
+
+      // Delete Image Rows
+      await prisma.sellerDocument.deleteMany({
+        where: {
+          submissionId: user!.sellerApplication!.currentSubmissionId!,
+        },
+      });
+
+      // Make the documents empty for this submission
+      await prisma.sellerVerificationSubmission.update({
+        where: {
+          id: user!.sellerApplication!.currentSubmissionId!,
+        },
+
+        data: {
+          documents: {
+            create: [],
+          },
+        },
+      });
     }
 
-    // Process each uploaded document
-    const uploadedDocs: Record<string, { url: string; publicId: string }> = {};
-    let aadhaarNumber: string | null = null;
-    let panNumber: string | null = null;
-    let ocrNameFromAadhaar: string | null = null;
-    let ocrNameFromPan: string | null = null;
+    // Create New Verification Submission
+    const submission = await prisma.sellerVerificationSubmission.create({
+      data: {
+        sellerApplicationId: user!.sellerApplication!.id,
+
+        submissionNumber: user!.sellerApplication!.submissionCount + 1,
+
+        status: "DOCUMENTS_PROCESSING",
+      },
+    });
+
+    /**
+     * Upload all files
+     */
+
+    const documentRows = [];
 
     for (const [docType, fileArray] of Object.entries(files)) {
       const file = fileArray[0];
 
-      // Compress and upload to Cloudinary
-      const { url, publicId } = await compressAndUpload(
+      const uploadResult = await uploadImage(
         file.buffer,
-        `sellers/${userId}/documents`,
+        `seller-documents/${userId}`,
       );
-      uploadedDocs[docType] = { url, publicId };
 
-      // OCR extraction for aadhaar and pan
-      if (docType === "aadhaar") {
-        const ocrResult = await extractAadhaarData(file.buffer);
-        aadhaarNumber = ocrResult.extractedNumber;
-        ocrNameFromAadhaar = ocrResult.extractedName;
-      } else if (docType === "pan") {
-        const ocrResult = await extractPanData(file.buffer);
-        panNumber = ocrResult.extractedNumber;
-        ocrNameFromPan = ocrResult.extractedName;
-      }
+      documentRows.push({
+        submissionId: submission.id,
+
+        documentType: documentTypeMap[docType],
+
+        cloudinaryUrl: uploadResult.url,
+
+        cloudinaryPublicId: uploadResult.publicId,
+
+        mimeType: file.mimetype,
+      });
     }
 
-    // Validate extracted data
-    const aadhaarValid = aadhaarNumber ? validateAadhaar(aadhaarNumber) : true;
-    const panValid = panNumber ? validatePAN(panNumber) : true;
+    /**
+     * Save docs
+     */
 
-    // Name similarity check
-    const ocrName = ocrNameFromAadhaar || ocrNameFromPan || "";
-    const similarityScore = ocrName ? nameSimilarity(sellerName, ocrName) : 1;
-
-    // Calculate risk score
-    const verification = calculateRiskScore({
-      aadhaarValid: requiredDocs.includes("aadhaar") ? aadhaarValid : true,
-      panValid: requiredDocs.includes("pan") ? panValid : true,
-      nameSimilarityScore: similarityScore,
+    await prisma.sellerDocument.createMany({
+      data: documentRows,
     });
 
-    // Determine final status
-    const newStatus = verification.requiresManualReview
-      ? "UNDER_MANUAL_REVIEW"
-      : "APPROVED";
+    /**
+     * Reset previous results
+     */
 
-    // Update application
     await prisma.sellerApplication.update({
-      where: { userId },
+      where: {
+        id: user!.sellerApplication!.id,
+      },
+
       data: {
-        documents: uploadedDocs,
-        verificationStatus: newStatus as any,
-        riskScore: verification.riskScore,
-        approvedAt: newStatus === "APPROVED" ? new Date() : null,
+        currentSubmissionId: submission.id,
+        verificationStatus: "DOCUMENTS_PROCESSING",
+        submissionCount: {
+          increment: 1,
+        },
+        lastSubmissionAt: new Date(),
       },
     });
 
-    // Mark documents step as complete
+    //// Update sellerOnboarding too
     await prisma.sellerOnboarding.update({
-      where: { userId },
-      data: { documents: true },
+      where: {
+        id: user!.sellerOnboarding!.id,
+      },
+
+      data: {
+        documents: true,
+      },
     });
 
+    /**
+     * Queue verification
+     */
+
+    await enqueueDocumentVerificationJob(
+      submission.id,
+      user!.sellerApplication!.id,
+      userId,
+      sellerName,
+    );
+
     return successResponse(
-      newStatus === "APPROVED"
-        ? "Documents verified. Your seller account is now active!"
-        : "Documents submitted. Your application is under manual review.",
+      "Documents uploaded successfully. Verification started.",
       {
-        status: newStatus,
-        riskScore: verification.riskScore,
-        aadhaarValid: verification.aadhaarValid,
-        panValid: verification.panValid,
-        nameSimilarity: verification.nameSimilarityScore,
+        status: "DOCUMENTS_PROCESSING",
       },
     );
   } catch (error) {
     console.error(error);
+
     return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
   }
 };

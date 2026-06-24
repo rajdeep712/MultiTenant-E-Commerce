@@ -7,6 +7,7 @@ import { AnimatedSpinner } from "@/components/ui/animated-spinner";
 import type { OnboardingStep, BusinessType, OnboardingUser } from "./types";
 import { AccountSetupStep } from "./steps/account-setup";
 import { BusinessInfoStep } from "./steps/business-info";
+import { DocumentUploadStep } from "./steps/document-upload";
 
 const STEPS: { key: OnboardingStep; label: string }[] = [
   { key: "ACCOUNT_SETUP", label: "Account Setup" },
@@ -156,30 +157,35 @@ function ProgressPanel({ currentIndex }: { currentIndex: number }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export function SellerOnboardingPage() {
-  const [step, setStep] = useState<OnboardingStep | null>(null);
-  const [businessType, setBusinessType] = useState<BusinessType | null>(null);
-  const [user, setUser] = useState<OnboardingUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [step, setStep] = useState<OnboardingStep | null>("BUSINESS_INFO");
+  const [businessType, setBusinessType] = useState<BusinessType | null>(
+    "COMPANY",
+  );
+  const [user, setUser] = useState<OnboardingUser | null>({
+    name: "aisd",
+    email: "ausd",
+  });
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch("/api/seller/status", {
-          credentials: "include",
-        });
-        if (!res.ok) throw new Error("Failed");
-        const data = await res.json();
-        setStep(data.step);
-        setBusinessType(data.businessType);
-        setUser(data.user);
-      } catch {
-        setError("Unable to load. Please try again.");
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+  // useEffect(() => {
+  //   (async () => {
+  //     try {
+  //       const res = await fetch("/api/seller/status", {
+  //         credentials: "include",
+  //       });
+  //       if (!res.ok) throw new Error("Failed");
+  //       const data = await res.json();
+  //       setStep(data.step);
+  //       setBusinessType(data.businessType);
+  //       setUser(data.user);
+  //     } catch {
+  //       setError("Unable to load. Please try again.");
+  //     } finally {
+  //       setLoading(false);
+  //     }
+  //   })();
+  // }, []);
 
   const currentIndex = STEPS.findIndex((s) => s.key === step);
 
@@ -191,23 +197,23 @@ export function SellerOnboardingPage() {
     );
   }
 
-  if (error || !step || !user) {
-    return (
-      <main className="fixed inset-0 bg-[#f9f9f8] flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <p className="text-sm text-muted-foreground">
-            {error || "Something went wrong."}
-          </p>
-          <button
-            onClick={() => window.location.reload()}
-            className="text-sm underline text-foreground"
-          >
-            Retry
-          </button>
-        </div>
-      </main>
-    );
-  }
+  // if (error || !step || !user) {
+  //   return (
+  //     <main className="fixed inset-0 bg-[#f9f9f8] flex items-center justify-center">
+  //       <div className="text-center space-y-3">
+  //         <p className="text-sm text-muted-foreground">
+  //           {error || "Something went wrong."}
+  //         </p>
+  //         <button
+  //           onClick={() => window.location.reload()}
+  //           className="text-sm underline text-foreground"
+  //         >
+  //           Retry
+  //         </button>
+  //       </div>
+  //     </main>
+  //   );
+  // }
 
   return (
     <main className="fixed inset-0 flex">
@@ -325,21 +331,21 @@ export function SellerOnboardingPage() {
                 </motion.div>
               )}
 
-              {step === "DOCUMENT_UPLOAD" && (
+              {step === "DOCUMENT_UPLOAD" && businessType && (
                 <motion.div
                   key="docs"
-                  className="w-full max-w-[500px] flex items-center justify-center min-h-[400px]"
+                  className="w-full max-w-[600px]"
                   initial={{ opacity: 0, x: 60 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -60 }}
                   transition={{ duration: 0.4 }}
                 >
-                  <div className="text-center">
-                    <h2 className="text-xl font-display">Document Upload</h2>
-                    <p className="text-muted-foreground text-sm mt-2">
-                      Coming soon.
-                    </p>
-                  </div>
+                  <DocumentUploadStep
+                    businessType={businessType}
+                    onComplete={(res) => {
+                      setStep(res.nextStep);
+                    }}
+                  />
                 </motion.div>
               )}
 

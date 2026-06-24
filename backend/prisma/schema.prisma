@@ -323,7 +323,8 @@ enum BusinessType {
 
 enum SellerVerificationStatus {
   ONBORARDING
-  UNDER_REVIEW
+  DOCUMENTS_PROCESSING
+  DOCUMENTS_REUPLOAD_REQUIRED
   UNDER_MANUAL_REVIEW
   REJECTED
   APPROVED
@@ -339,18 +340,24 @@ model SellerApplication {
   businessEmail      String?
   businessPhone      String?
   businessAddress    Json?
-  documents          Json?
   extraInfo          Json?
   bankDetails        Json?
   verificationStatus SellerVerificationStatus   @default(ONBORARDING)
-  riskScore          Float?
-  approvedAt         DateTime?
-  rejectedAt         DateTime?
-  rejectionReason    String?
+
+  submissionCount    Int                        @default(0)
+  currentSubmissionId String?                   @unique
+  
+  reviewedAt         DateTime?
+  lastSubmissionAt   DateTime?
+
   createdAt          DateTime                   @default(now())
   updatedAt          DateTime                   @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  submissions SellerVerificationSubmission[]
+  currentSubmission SellerVerificationSubmission? @relation("CurrentSubmission", fields:[currentSubmissionId], references:[id])
+
 
   @@index([verificationStatus])
 }
@@ -358,9 +365,12 @@ model SellerApplication {
 model SellerOnboarding {
   id            String   @id @default(cuid())
   userId        String   @unique
+  sellerApplicationId    String    @unique
+
   businessInfo  Boolean  @default(false)
   documents     Boolean  @default(false)
   reviewDone    Boolean  @default(false)
+  reviewAccept  Boolean  @default(false)
   storeSetup    Boolean  @default(false)
   customization Boolean  @default(false)
   completed     Boolean  @default(false)
@@ -368,4 +378,72 @@ model SellerOnboarding {
   updatedAt     DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+
+enum SubmissionStatus {
+  DOCUMENTS_PROCESSING
+  DOCUMENTS_REUPLOAD_REQUIRED
+  UNDER_MANUAL_REVIEW
+  REJECTED
+  APPROVED
+}
+
+model SellerVerificationSubmission {
+  id String @id @default(cuid())
+  sellerApplicationId String
+  submissionNumber Int
+
+  status SubmissionStatus
+
+  riskScore Float?
+  extractedData Json?
+  documentIssues Json?
+  rejectionReasons Json?
+
+  submittedAt DateTime @default(now())
+
+  processedAt DateTime?
+
+  application SellerApplication @relation(fields:[sellerApplicationId], references:[id], onDelete: Cascade)
+
+  documents SellerDocument[]
+
+  currentFor SellerApplication? @relation("CurrentSubmission")
+
+  @@index([sellerApplicationId])
+
+  @@unique([sellerApplicationId, submissionNumber])
+}
+
+
+
+enum SellerDocumentType {
+  PAN
+  GST
+  BANK_PROOF
+  TRADE_LICENSE
+  TRADEMARK_CERTIFICATE
+  COI
+}
+
+model SellerDocument {
+  id String @id @default(cuid())
+
+  submissionId String
+
+  documentType SellerDocumentType
+
+  cloudinaryUrl String
+
+  cloudinaryPublicId String
+
+  uploadedAt DateTime @default(now())
+
+  mimetype String?
+
+  submission SellerVerificationSubmission @relation(fields:[submissionId], references:[id], onDelete:Cascade)
+
+  @@index([submissionId])
+  @@index([documentType])
 }

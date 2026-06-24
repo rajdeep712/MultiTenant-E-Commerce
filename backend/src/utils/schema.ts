@@ -5,6 +5,7 @@ export const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/;
 export const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 export const STORE_SLUG_REGEX = /^[a-z0-9-]+$/;
 export const PIN_REGEX = /^[1-9][0-9]{5}$/;
+const tradeLicenseRegex = /^[A-Za-z0-9\/\s.-]{5,35}$/;
 
 //===============================BUSINESS INFO - ADDRESS SCHEMA========================================
 const addressSchema = z
@@ -16,6 +17,9 @@ const addressSchema = z
       .trim()
       .min(2, {
         error: "State must contain at least 2 characters",
+      })
+      .max(50, {
+        error: "State cannot exceed 50 characters",
       }),
 
     city: z
@@ -25,6 +29,9 @@ const addressSchema = z
       .trim()
       .min(2, {
         error: "City must contain at least 2 characters",
+      })
+      .max(50, {
+        error: "City cannot exceed 50 characters",
       }),
 
     district: z
@@ -34,6 +41,9 @@ const addressSchema = z
       .trim()
       .min(2, {
         error: "District must contain at least 2 characters",
+      })
+      .max(70, {
+        error: "District cannot exceed 70 characters.",
       }),
 
     pinCode: z
@@ -84,7 +94,12 @@ const bankSchema = z
       .trim()
       .min(3, {
         error: "Account holder name must contain at least 3 characters",
-      }),
+      })
+      .regex(/^[a-zA-Z\s'-]+$/, {
+        message:
+          "Name can only contain letters, spaces, hyphens, and apostrophes",
+      })
+      .max(100, "Name cannot exceed 100 characters"),
 
     accountNumber: z
       .string({
@@ -139,8 +154,7 @@ export const commonSchema = z.object({
     })
     .max(70, {
       error: "Store description cannot exceed 70 characters",
-    })
-    .optional(),
+    }),
 
   businessEmail: z
     .string({
@@ -170,7 +184,12 @@ export const individualSchema = z
       .trim()
       .min(3, {
         error: "Full legal name must contain at least 3 characters",
-      }),
+      })
+      .regex(/^[a-zA-Z\s'-]+$/, {
+        message:
+          "Name can only contain letters, spaces, hyphens, and apostrophes",
+      })
+      .max(100, "Name cannot exceed 100 characters"),
 
     panNumber: z
       .string({
@@ -203,7 +222,8 @@ export const smallBusinessSchema = z
       .trim()
       .min(3, {
         error: "Business name must contain at least 3 characters",
-      }),
+      })
+      .max(100, "Business name cannot contain more than 100 characters."),
 
     ownerName: z
       .string({
@@ -212,7 +232,12 @@ export const smallBusinessSchema = z
       .trim()
       .min(3, {
         error: "Owner name must contain at least 3 characters",
-      }),
+      })
+      .regex(/^[a-zA-Z\s'-]+$/, {
+        message:
+          "Name can only contain letters, spaces, hyphens, and apostrophes",
+      })
+      .max(100, "Name cannot exceed 100 characters"),
 
     panNumber: z
       .string({
@@ -233,6 +258,13 @@ export const smallBusinessSchema = z
       .regex(GST_REGEX, {
         error: "Please enter a valid GST number",
       }),
+    tradeLicense: z
+      .string()
+      .trim()
+      .regex(tradeLicenseRegex, {
+        error: "Please enter a valid Trade License number",
+      })
+      .optional(),
   })
   .strict();
 
@@ -340,6 +372,15 @@ export const companySchema = z
         error: "Please enter a valid CIN number",
       }),
 
+    tradeLicenseNumber: z
+      .string({
+        error: "Trade License number is required",
+      })
+      .trim()
+      .regex(tradeLicenseRegex, {
+        error: "Please enter a valid Trade License number.",
+      }),
+
     authorizedSignatoryName: z
       .string({
         error: "Authorized signatory name is required",
@@ -348,9 +389,11 @@ export const companySchema = z
       .min(3, {
         error: "Authorized signatory name must contain at least 3 characters",
       })
-      .max(100, {
-        error: "Authorized signatory name cannot exceed 100 characters",
-      }),
+      .regex(/^[a-zA-Z\s'-]+$/, {
+        message:
+          "Name can only contain letters, spaces, hyphens, and apostrophes",
+      })
+      .max(100, "Name cannot exceed 100 characters"),
 
     designation: z.enum(
       [
