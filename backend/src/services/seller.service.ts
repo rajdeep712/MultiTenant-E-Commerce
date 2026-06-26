@@ -4,29 +4,7 @@ import { enqueueDocumentVerificationJob } from "../jobs/documentVerification.job
 import { deleteImages } from "../utils/cloudinary/deleteImages.js";
 import { documentTypeMap } from "../utils/documentTypeMapper.js";
 import { uploadImage } from "../utils/cloudinary/uploadImage.js";
-
-// ═══════════════════════════════════════════════════════════════════
-// Helper: determine which page to render based on onboarding progress
-// ═══════════════════════════════════════════════════════════════════
-
-const ONBOARDING_STEPS = [
-  { field: "businessInfo", page: "business-info" },
-  { field: "documents", page: "documents" },
-  { field: "reviewDone", page: "under-review" },
-  { field: "reviewAccept", page: "review" },
-  { field: "storeSetup", page: "store-setup" },
-  { field: "customization", page: "customization" },
-  { field: "completed", page: "completed" },
-] as const;
-
-function getNextOnboardingPage(onboarding: Record<string, any>): string {
-  for (const step of ONBOARDING_STEPS) {
-    if (!onboarding[step.field]) {
-      return step.page;
-    }
-  }
-  return "completed";
-}
+import { getNextOnboardingPage } from "../utils/helper_funs.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // GET SELLER STATUS (check if user has application + onboarding state)
@@ -96,7 +74,7 @@ export const getSellerStatus = async (userId: string) => {
     if (pageToRender === "documents") {
       pageToRender =
         user.sellerApplication.verificationStatus ===
-        "DOCUMENTS_REUPLOAD_REQUIRED"
+          "DOCUMENTS_REUPLOAD_REQUIRED"
           ? "documents-reupload"
           : "documents";
 

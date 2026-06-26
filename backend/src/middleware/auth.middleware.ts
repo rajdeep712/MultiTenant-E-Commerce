@@ -33,3 +33,123 @@ export const authenticate = (
     );
   }
 };
+
+
+export const signupFormValidate = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+.[a-zA-Z]{2,}$/;
+  const passwordRegex = /.{8,}/;
+
+  const { name, email, password } = req.body;
+
+  if (!name || !email || !password) {
+    return res.status(400).json(
+      errorResponse(
+        "All fields are required.",
+        "ALL_FIELDS_REQ",
+        400
+      )
+    );
+  }
+
+  if (!emailRegex.test(email)) {
+    return res.status(400).json(
+      errorResponse(
+        "Invalid email format.",
+        "INVALID_EMAIL_FORMAT",
+        400
+      )
+    );
+  }
+
+  if (!passwordRegex.test(password)) {
+    return res.status(400).json(
+      errorResponse(
+        "Password must be at least 8 characters long.",
+        "PASSWORD_TOO_SHORT",
+        400
+      )
+    );
+  }
+
+  next();
+}
+
+export const loginFormValidate = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+.[a-zA-Z]{2,}$/;
+
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json(
+      errorResponse(
+        "All fields are required.",
+        "ALL_FIELDS_REQ",
+        400
+      )
+    );
+  }
+
+  if (!emailRegex.test(email)) {
+    return res.status(400).json(
+      errorResponse(
+        "Invalid email format.",
+        "INVALID_EMAIL_FORMAT",
+        400
+      )
+    );
+  }
+
+  next();
+}
+
+export const resetPassValidate = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  const { email, resetToken, newPassword } = req.body;
+
+  if (!email || !resetToken || !newPassword) {
+    return res.status(400).json(
+      errorResponse(
+        "All fields are required.",
+        "ALL_FIELDS_REQ",
+        400
+      )
+    );
+  }
+
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+.[a-zA-Z]{2,}$/;
+
+  if (!emailRegex.test(email)) {
+    return res.status(400).json(
+      errorResponse(
+        "Invalid email format.",
+        "INVALID_EMAIL_FORMAT",
+        400
+      )
+    );
+  }
+
+  const passwordRegex = /.{8,}/;
+
+  if (!passwordRegex.test(newPassword)) {
+    return res.status(400).json(
+      errorResponse(
+        "Password must be at least 8 characters long.",
+        "PASSWORD_TOO_SHORT",
+        400
+      )
+    );
+  }
+
+  next();
+}

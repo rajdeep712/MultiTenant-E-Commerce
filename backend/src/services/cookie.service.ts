@@ -8,7 +8,7 @@ export const setAccessCookie = (
     httpOnly: true,
     secure:
       process.env.NODE_ENV === "production",
-    sameSite: "strict",
+    sameSite: "lax",
     maxAge: 15 * 60 * 1000
   });
 };
@@ -21,7 +21,7 @@ export const setRefreshCookie = (
     httpOnly: true,
     secure:
       process.env.NODE_ENV === "production",
-    sameSite: "strict",
+    sameSite: "lax",
     path: "/api/auth",
     maxAge:
       30 * 24 * 60 * 60 * 1000

@@ -2,17 +2,19 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
+import { z } from "zod";
 import {
   ArrowRight,
   ArrowLeft,
   Eye,
   EyeOff,
   Loader2,
+  LoaderIcon,
   Check,
 } from "lucide-react";
-import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -25,8 +27,14 @@ import {
   FormControl,
   FormMessage,
 } from "@/components/ui/form";
+import { api } from "@/lib/api";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth-store";
+import { OTPVerificationForm } from "./otp-form";
+import axios, { AxiosError } from "axios";
 
-type Mode = "login" | "signup";
+type Mode = "login" | "signup" | "otp" | "merge";
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -282,13 +290,298 @@ const copy: Record<
     panelText:
       "Claim your storefront, list products, and reach customers worldwide. Free forever — you keep every cent.",
   },
+  otp: {
+    eyebrow: "Verification",
+    title: "Verify email",
+    subtitle: "Enter the code sent to your email to activate your account.",
+    cta: "Verify account",
+    panelHeadline: (
+      <>
+        Verify your
+        <br />
+        email address
+        <span className="relative inline-block">
+          .
+          <span className="absolute -bottom-1 left-0 right-0 h-3 bg-background/15" />
+        </span>
+      </>
+    ),
+    panelText:
+      "Just one last step to set up your account and get your free storefront online.",
+  },
+  merge: {
+    eyebrow: "Account Linking",
+    title: "Link Google Account",
+    subtitle: "Verify your password to connect Google login.",
+    cta: "Link Google Account",
+    panelHeadline: (
+      <>
+        Link your
+        <br />
+        accounts
+        <span className="relative inline-block">
+          .
+          <span className="absolute -bottom-1 left-0 right-0 h-3 bg-background/15" />
+        </span>
+      </>
+    ),
+    panelText:
+      "Securely link your Google login to your existing Marketly account using your password.",
+  },
 };
 
-// ─── Login Form ───────────────────────────────────────────────────────────────
+///////=======================================Spinner Loader================================================
+function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+  return (
+    <LoaderIcon
+      role="status"
+      aria-label="Loading"
+      className={cn("size-4 animate-spin", className)}
+      {...props}
+    />
+  );
+}
 
-function LoginForm({ onSwitch }: { onSwitch: () => void }) {
+// ─── Merge Form ───────────────────────────────────────────────────────────────
+
+const mergeSchema = z.object({
+  password: z.string().min(1, "Password is required"),
+});
+type MergeData = z.infer<typeof mergeSchema>;
+
+function MergeForm({
+  mergeData,
+  onCancel,
+  setGlobalLoading,
+}: {
+  mergeData: { email: string; mergeToken: string; name: string; avatar: string } | null;
+  onCancel: () => void;
+  setGlobalLoading: (loading: boolean) => void;
+}) {
+  const { setUser } = useAuthStore();
+  const userouter = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setGlobalLoading(loading);
+  }, [loading, setGlobalLoading]);
+
+  const form = useForm<MergeData>({
+    resolver: zodResolver(mergeSchema),
+    mode: "onChange",
+    defaultValues: { password: "" },
+  });
+
+  const {
+    formState: { isValid },
+    setError,
+    setValue,
+    setFocus,
+  } = form;
+
+  const onSubmit = async (data: MergeData) => {
+    if (!mergeData) return;
+    try {
+      setLoading(true);
+      const response = await api.post("/auth/google/merge", {
+        email: mergeData.email,
+        password: data.password,
+        mergeToken: mergeData.mergeToken,
+      });
+
+      if (!response) {
+        toast.error("SERVER UNREACHABLE. Please try again later.");
+        return;
+      }
+
+      setUser({
+        id: response.data.data.id,
+        name: response.data.data.name,
+        email: response.data.data.email,
+        phone: response.data.data.phone || null,
+        avatar: response.data.data.avatar || null,
+        platformRole: response.data.data.platformRole,
+        createdAt: response.data.data.createdAt,
+        own_dashboard: response.data.data.ownDashboard,
+        onboardingStatus: response.data.data.onboardingStatus,
+      });
+
+      userouter.replace("/");
+      toast.success("Account merged successfully.");
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const errorCode = error.response?.data?.errorCode;
+
+
+        if (errorCode === "INVALID_PASSWORD") {
+          toast.error("Invalid password.");
+          setValue("password", "");
+          setError("password", {
+            type: "manual",
+            message: "Please check your password and try again.",
+          });
+          setFocus("password");
+        }
+      } else {
+        toast.error("An unexpected error occurred. Please try again.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!mergeData) return null;
+
+  const c = copy.merge;
+  return (
+    <motion.div
+      variants={container}
+      initial="hidden"
+      animate="show"
+      className={`w-full max-w-[400px] ${loading ? "pointer-events-none" : ""}`}
+    >
+      <motion.div variants={item}>
+        <span className="inline-flex items-center gap-3 text-sm font-mono text-muted-foreground mb-5">
+          <span className="w-8 h-px bg-foreground/30" />
+          {c.eyebrow}
+        </span>
+      </motion.div>
+      <motion.h2
+        variants={item}
+        className="text-4xl sm:text-5xl font-display tracking-tight"
+      >
+        {c.title}
+      </motion.h2>
+      <motion.div variants={item} className="mt-5 flex items-center gap-3 bg-foreground/[0.03] border border-foreground/10 rounded-xl p-3">
+        {mergeData.avatar && (
+          <Image
+            src={mergeData.avatar}
+            alt={mergeData.name}
+            width={40}
+            height={40}
+            className="rounded-full border border-foreground/10"
+          />
+        )}
+        <div className="min-w-0">
+          <div className="text-xs text-muted-foreground font-mono">Google Account</div>
+          <div className="text-sm font-medium truncate">{mergeData.name} ({mergeData.email})</div>
+        </div>
+      </motion.div>
+      <motion.p variants={item} className="mt-4 text-sm text-muted-foreground">
+        An account already exists with this email. Enter your password to merge your Google login with your existing account.
+      </motion.p>
+
+      <Form {...form}>
+        <form
+          onSubmit={form.handleSubmit(onSubmit)}
+          noValidate
+          className="mt-6 space-y-4"
+        >
+          <motion.div variants={item}>
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-normal text-foreground/70">
+                    Password
+                    <RequiredStar />
+                  </FormLabel>
+
+                  <FormControl>
+                    <div className="relative">
+                      <PlainInput
+                        {...field}
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        disabled={loading}
+                        placeholder="••••••••"
+                        className="h-10 pr-9 placeholder:text-muted-foreground/40 placeholder:font-light"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        disabled={loading}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </FormControl>
+
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </motion.div>
+
+          <motion.div variants={item} className="pt-2">
+            <div
+              className={`w-full ${!isValid || loading ? "cursor-not-allowed" : ""}`}
+            >
+              <Button
+                type="submit"
+                disabled={loading || !isValid}
+                className={`w-full h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!isValid || loading ? "opacity-40 pointer-events-none" : ""} cursor-pointer`}
+              >
+                {loading ? (
+                  <Spinner />
+                ) : (
+                  <>
+                    {c.cta}
+                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                  </>
+                )}
+              </Button>
+            </div>
+          </motion.div>
+        </form>
+      </Form>
+
+      <motion.p
+        variants={item}
+        className="mt-7 text-center text-sm text-muted-foreground"
+      >
+        Want to sign in differently?{" "}
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={loading}
+          className="text-foreground font-medium underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
+        >
+          Cancel
+        </button>
+      </motion.p>
+    </motion.div>
+  );
+}
+
+// ─── Main Component ───────────────────────────────────────────────────────────────
+
+function LoginForm({
+  onSwitch,
+  setGlobalLoading,
+}: {
+  onSwitch: () => void;
+  setGlobalLoading: (loading: boolean) => void;
+}) {
+  const { setUser } = useAuthStore();
+
+  const userouter = useRouter();
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setGlobalLoading(loading);
+  }, [loading, setGlobalLoading]);
+
   const form = useForm<LoginData>({
     resolver: zodResolver(loginSchema),
     mode: "onChange",
@@ -296,12 +589,72 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   });
   const {
     formState: { isValid },
+    setError,
+    setValue,
+    setFocus,
   } = form;
 
   const onSubmit = async (data: LoginData) => {
+    try {
+      setLoading(true);
+
+      const response = await api.post("/auth/login", data);
+      // Handle successful login redirect here...
+
+      if (!response) {
+        toast.error("SERVER UNREACHBLE. Please try again later.");
+      }
+
+      if (
+        !response.data.success &&
+        response.data.errorCode === "INVALID_CREDENTIALS"
+      ) {
+        throw new Error("Invalid email or password");
+      }
+
+      setUser({
+        id: response.data.data.id,
+        name: response.data.data.name,
+        email: response.data.data.email,
+        phone: response.data.data.phone || null,
+        avatar: response.data.data.avatar || null,
+        platformRole: response.data.data.platformRole,
+        createdAt: response.data.data.createdAt,
+        own_dashboard: response.data.data.ownDashboard,
+        onboardingStatus: response.data.data.onboardingStatus,
+      });
+
+      userouter.replace("/");
+      toast.success("Logged in successfully.");
+
+    } catch (error: any) {
+      if (error.response?.data.errorCode) {
+        toast.error("Invalid email or password");
+
+        setValue("password", "");
+
+        setError("password", {
+          type: "manual",
+          message: "Please check your password and try again.",
+        });
+
+        setError("email", {
+          type: "manual",
+          message: "",
+        });
+
+        setFocus("password");
+      } else {
+        toast.error("An unexpected error occurred. Please try again.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = () => {
     setLoading(true);
-    // TODO: Wire to POST /api/auth/login=================================================================
-    setTimeout(() => setLoading(false), 1600);
+    window.location.href = `${api.defaults.baseURL}/auth/google`;
   };
 
   const c = copy.login;
@@ -310,7 +663,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
       variants={container}
       initial="hidden"
       animate="show"
-      className="w-full max-w-[400px]"
+      className={`w-full max-w-[400px] ${loading ? "pointer-events-none" : ""}`}
     >
       <motion.div variants={item}>
         <span className="inline-flex items-center gap-3 text-sm font-mono text-muted-foreground mb-5">
@@ -349,6 +702,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
                       {...field}
                       type="email"
                       autoComplete="email"
+                      disabled={loading}
                       placeholder="you@yourstore.com"
                       className="h-10 placeholder:text-muted-foreground/40 placeholder:font-light"
                     />
@@ -383,13 +737,15 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
                         {...field}
                         type={showPassword ? "text" : "password"}
                         autoComplete="current-password"
+                        disabled={loading}
                         placeholder="••••••••"
                         className="h-10 pr-9 placeholder:text-muted-foreground/40 placeholder:font-light"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        disabled={loading}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground disabled:opacity-50"
                       >
                         {showPassword ? (
                           <EyeOff className="w-3.5 h-3.5" />
@@ -412,12 +768,11 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
               <Button
                 type="submit"
                 disabled={loading || !isValid}
-                className={`w-full h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!isValid ? "opacity-40 pointer-events-none" : ""}`}
+                className={`w-full h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!isValid || loading ? "opacity-40 pointer-events-none" : ""} cursor-pointer`}
               >
                 {loading ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Signing in...
+                    <Spinner />
                   </>
                 ) : (
                   <>
@@ -442,10 +797,18 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
         <Button
           type="button"
           variant="outline"
+          onClick={handleGoogleLogin}
+          disabled={loading}
           className="w-full h-10 rounded-full border-foreground/15 bg-card hover:bg-foreground/[0.03]"
         >
-          <GoogleIcon className="w-4 h-4" />
-          Continue with Google
+          {loading ? (
+            <Spinner />
+          ) : (
+            <>
+              <GoogleIcon className="w-4 h-4" />
+              Continue with Google
+            </>
+          )}
         </Button>
       </motion.div>
       <motion.p
@@ -456,7 +819,8 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
         <button
           type="button"
           onClick={onSwitch}
-          className="text-foreground font-medium underline-offset-4 hover:underline"
+          disabled={loading}
+          className="text-foreground font-medium underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
         >
           Sign up
         </button>
@@ -467,9 +831,22 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
 
 // ─── Signup Form ──────────────────────────────────────────────────────────────
 
-function SignupForm({ onSwitch }: { onSwitch: () => void }) {
+function SignupForm({
+  onSwitch,
+  onSignupSuccess,
+  setGlobalLoading,
+}: {
+  onSwitch: () => void;
+  onSignupSuccess: (email: string) => void;
+  setGlobalLoading: (loading: boolean) => void;
+}) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setGlobalLoading(loading);
+  }, [loading, setGlobalLoading]);
+
   const form = useForm<SignupData>({
     resolver: zodResolver(signupSchema),
     mode: "onChange",
@@ -477,12 +854,80 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
   });
   const {
     formState: { isValid },
+    setError,
+    setFocus,
+    setValue,
   } = form;
 
   const onSubmit = async (data: SignupData) => {
+    try {
+      setLoading(true);
+
+      const response = await api.post("/auth/register", data);
+      // Handle successful login redirect here...
+
+      if (!response) {
+        toast.error("SERVER UNREACHBLE. Please try again later.");
+        return;
+      }
+
+      if (
+        !response.data.success
+      ) {
+        throw new Error("Email already registered");
+      }
+
+      toast.success("OTP sent to email.");
+      onSignupSuccess(data.email);
+    } catch (error: any) {
+      if (error.response?.data.errorCode === "EMAIL_ALREADY_EXISTS") {
+        toast.error(error.response.data.message);
+
+        setValue("password", "");
+
+        setError("email", {
+          type: "manual",
+          message: "Email already exists",
+        });
+
+        setFocus("email");
+      } else if (error.response?.data.errorCode === "ALL_FIELDS_REQ") {
+        toast.error(error.response.data.message);
+
+        setFocus("name");
+      } else if (error.response?.data.errorCode === "INVALID_EMAIL_FORMAT") {
+        toast.error(error.response.data.message);
+
+        setValue("email", "");
+        setValue("password", "")
+
+        setError("email", {
+          type: "manual",
+          message: "Invalid email format.",
+        });
+
+        setFocus("email");
+      } else if (error.response?.data.errorCode === "PASSWORD_TOO_SHORT") {
+        toast.error(error.response.data.message);
+
+        setValue("password", "")
+        setError("password", {
+          type: "manual",
+          message: "Password must be at least 8 characters long.",
+        })
+
+        setFocus("password");
+      } else {
+        toast.error("An unexpected error occurred. Please try again.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = () => {
     setLoading(true);
-    // TODO: Wire to POST /api/auth/signup===========================
-    setTimeout(() => setLoading(false), 1600);
+    window.location.href = `${api.defaults.baseURL}/auth/google`;
   };
 
   const c = copy.signup;
@@ -491,7 +936,7 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
       variants={container}
       initial="hidden"
       animate="show"
-      className="w-full max-w-[400px]"
+      className={`w-full max-w-[400px] ${loading ? "pointer-events-none" : ""}`}
     >
       <motion.div variants={item}>
         <span className="inline-flex items-center gap-3 text-sm font-mono text-muted-foreground mb-5">
@@ -529,6 +974,7 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
                     <PlainInput
                       {...field}
                       autoComplete="name"
+                      disabled={loading}
                       placeholder="Jordan Rivera"
                       className="h-10 placeholder:text-muted-foreground/40 placeholder:font-light"
                     />
@@ -554,6 +1000,7 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
                       {...field}
                       type="email"
                       autoComplete="email"
+                      disabled={loading}
                       placeholder="you@yourstore.com"
                       className="h-10 placeholder:text-muted-foreground/40 placeholder:font-light"
                     />
@@ -580,13 +1027,15 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
                         {...field}
                         type={showPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        disabled={loading}
                         placeholder="At least 8 characters"
                         className="h-10 pr-9 placeholder:text-muted-foreground/40 placeholder:font-light"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        disabled={loading}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground disabled:opacity-50"
                       >
                         {showPassword ? (
                           <EyeOff className="w-3.5 h-3.5" />
@@ -609,12 +1058,11 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
               <Button
                 type="submit"
                 disabled={loading || !isValid}
-                className={`w-full h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!isValid ? "opacity-40 pointer-events-none" : ""}`}
+                className={`w-full h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!isValid || loading ? "opacity-40 pointer-events-none" : ""} cursor-pointer`}
               >
                 {loading ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Creating account...
+                    <Spinner />
                   </>
                 ) : (
                   <>
@@ -639,10 +1087,18 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
         <Button
           type="button"
           variant="outline"
+          onClick={handleGoogleLogin}
+          disabled={loading}
           className="w-full h-10 rounded-full border-foreground/15 bg-card hover:bg-foreground/[0.03]"
         >
-          <GoogleIcon className="w-4 h-4" />
-          Continue with Google
+          {loading ? (
+            <Spinner />
+          ) : (
+            <>
+              <GoogleIcon className="w-4 h-4" />
+              Continue with Google
+            </>
+          )}
         </Button>
       </motion.div>
       <motion.p
@@ -653,7 +1109,8 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
         <button
           type="button"
           onClick={onSwitch}
-          className="text-foreground font-medium underline-offset-4 hover:underline cursor-pointer"
+          disabled={loading}
+          className="text-foreground font-medium underline-offset-4 hover:underline cursor-pointer disabled:opacity-50"
         >
           Sign in
         </button>
@@ -662,19 +1119,62 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
   );
 }
 
-// ─── Main Component ───────────────────────────────────────────────────────────
-
 export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
   const [mode, setMode] = useState<Mode>(initialMode);
+  const [signupEmail, setSignupEmail] = useState("");
   const [mounted, setMounted] = useState(false);
+  const [globalLoading, setGlobalLoading] = useState(false);
+  const router = useRouter();
+  const { isAuthenticated, isLoading } = useAuthStore();
+
+  const searchParams = useSearchParams();
+  const [mergeData, setMergeData] = useState<{
+    email: string;
+    mergeToken: string;
+    name: string;
+    avatar: string;
+  } | null>(null);
+
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  useEffect(() => {
+    if (mounted) {
+      const error = searchParams.get("error");
+      const errorCode = searchParams.get("errorCode");
+      const message = searchParams.get("message");
+
+      if (error) {
+        if (errorCode === "ACCOUNT_MERGE_REQUIRED") {
+          const email = searchParams.get("email") || "";
+          const mergeToken = searchParams.get("mergeToken") || "";
+          const name = searchParams.get("name") || "";
+          const avatar = searchParams.get("avatar") || "";
+
+          setMergeData({ email, mergeToken, name, avatar });
+          setMode("merge");
+        } else {
+          toast.error(message || "Google authentication failed.");
+        }
+
+        // Clean up URL query parameters
+        router.replace("/login");
+      }
+    }
+  }, [mounted, searchParams, router]);
+
+  // Redirect authenticated users to home
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.replace("/");
+    }
+  }, [isLoading, isAuthenticated, router]);
+
   const c = copy[mode];
 
   return (
-    <main className="relative min-h-screen lg:grid lg:grid-cols-[45%_55%] noise-overlay">
+    <main className={`relative min-h-screen lg:grid lg:grid-cols-[45%_55%] noise-overlay transition-all duration-200 ${globalLoading ? "pointer-events-none" : ""}`}>
       {/* Left: brand panel */}
       <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-foreground text-background p-12 xl:p-16">
         <div className="absolute inset-0 opacity-[0.04] pointer-events-none">
@@ -794,9 +1294,35 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         <div className="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 lg:px-12 py-12">
           <AnimatePresence mode="wait">
             {mode === "login" ? (
-              <LoginForm key="login" onSwitch={() => setMode("signup")} />
+              <LoginForm key="login" onSwitch={() => setMode("signup")} setGlobalLoading={setGlobalLoading} />
+            ) : mode === "signup" ? (
+              <SignupForm
+                key="signup"
+                onSwitch={() => setMode("login")}
+                onSignupSuccess={(email) => {
+                  setSignupEmail(email);
+                  setMode("otp");
+                }}
+                setGlobalLoading={setGlobalLoading}
+              />
+            ) : mode === "otp" ? (
+              <OTPVerificationForm
+                key="otp"
+                email={signupEmail}
+                onBack={() => setMode("signup")}
+                onSuccess={() => setMode("login")}
+                setGlobalLoading={setGlobalLoading}
+              />
             ) : (
-              <SignupForm key="signup" onSwitch={() => setMode("login")} />
+              <MergeForm
+                key="merge"
+                mergeData={mergeData}
+                onCancel={() => {
+                  setMergeData(null);
+                  setMode("login");
+                }}
+                setGlobalLoading={setGlobalLoading}
+              />
             )}
           </AnimatePresence>
         </div>

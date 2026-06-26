@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AuthForm } from "@/components/auth/auth-form";
 
 export const metadata: Metadata = {
-  title: "Sign in",
+  title: "Sign in | Marketly",
   description:
     "Sign in to your Marketly dashboard to manage products, track orders, and grow your store — with zero platform fees.",
   alternates: {
@@ -15,5 +16,9 @@ export const metadata: Metadata = {
 };
 
 export default function LoginPage() {
-  return <AuthForm initialMode="login" />;
+  return (
+    <Suspense>
+      <AuthForm initialMode="login" />
+    </Suspense>
+  );
 }

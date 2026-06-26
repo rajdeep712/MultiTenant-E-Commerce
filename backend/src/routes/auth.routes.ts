@@ -13,19 +13,20 @@ import {
   googleAuthUrlController,
   googleCallbackController,
   mergeGoogleAccountController,
+  meController,
 } from "../controllers/auth.controller.js";
 
-import { authenticate } from "../middleware/auth.middleware.js";
+import { authenticate, loginFormValidate, resetPassValidate, signupFormValidate } from "../middleware/auth.middleware.js";
 
 const authRouter = Router();
 
-authRouter.post("/register", registerController);
+authRouter.post("/register", signupFormValidate, registerController);
 
 authRouter.post("/verify-email", verifyEmailOTPController);
 
 authRouter.post("/resend-otp", resendEmailOTPController);
 
-authRouter.post("/login", loginController);
+authRouter.post("/login", loginFormValidate, loginController);
 
 authRouter.post("/refresh", refreshController);
 
@@ -37,9 +38,11 @@ authRouter.post(
   revokeAllSessionsController,
 );
 
+authRouter.get("/me", authenticate, meController);
+
 authRouter.post("/forgot-password", forgotPasswordController);
 
-authRouter.post("/reset-password", resetPasswordController);
+authRouter.post("/reset-password", resetPassValidate, resetPasswordController);
 
 authRouter.get("/google", googleAuthUrlController);
 

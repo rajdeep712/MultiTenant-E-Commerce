@@ -8,7 +8,7 @@ import { generateRefreshToken, hashToken } from "./hash.service.js";
 import { signAccessToken, signGoogleMergeToken } from "./jwt.service.js";
 
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
-import { generateEmailToken, sanitizeUser } from "../utils/helper_funs.js";
+import { generateEmailToken, getNextOnboardingPage, sanitizeUser } from "../utils/helper_funs.js";
 import {
   sendVerificationEmail,
   sendPasswordResetEmail,
@@ -27,20 +27,33 @@ export const registerUser = async (
   userAgent?: string,
   ipAddress?: string,
 ) => {
+  process.stdout.write("REGISTER CONTROLLER CALLED")
   try {
     const existingUser = await prisma.user.findUnique({
       where: { email },
     });
 
+    console.log("ansdhaiu ouah dha")
+
+    let user = null /// For existing user , unverified but within 30 days
+
     if (existingUser) {
       // If unverified and older than 30 days, delete and allow re-registration
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      console.log("here")
 
-      if (!existingUser.isVerified && existingUser.createdAt < thirtyDaysAgo) {
-        await prisma.user.delete({
-          where: { id: existingUser.id },
-        });
+      if (!existingUser.isVerified) {
+        if (existingUser.createdAt < thirtyDaysAgo) {
+          await prisma.user.delete({
+            where: { id: existingUser.id },
+          });
+          console.log("above")
+        } else {
+          user = existingUser;
+          console.log("below")
+        }
       } else {
+        console.log("low below")
         return errorResponse(
           "Email already registered",
           "EMAIL_ALREADY_EXISTS",
@@ -53,17 +66,32 @@ export const registerUser = async (
     const verification_otp = generateEmailToken();
     const hashed_otp = await bcrypt.hash(verification_otp, 12);
 
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: passwordHash,
-        verificationToken: hashed_otp,
-        verificationTokenExpireDate: new Date(
-          new Date().setHours(new Date().getHours() + 2),
-        ),
-      },
-    });
+    if (user) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          name,
+          password: passwordHash,
+          verificationToken: hashed_otp,
+          verificationTokenExpireDate: new Date(
+            new Date().setHours(new Date().getHours() + 2),
+          ),
+        }
+      })
+    } else {
+      user = await prisma.user.create({
+        data: {
+          name,
+          email,
+          password: passwordHash,
+          verificationToken: hashed_otp,
+          verificationTokenExpireDate: new Date(
+            new Date().setHours(new Date().getHours() + 2),
+          ),
+        },
+      });
+    }
+
 
     // Send OTP via email
     const emailResult = await sendVerificationEmail(
@@ -299,7 +327,12 @@ export const refreshSession = async (
         tokenHash: incomingHash,
       },
       include: {
-        user: true,
+        user: {
+          include: {
+            sellerApplication: true,
+            sellerOnboarding: true
+          }
+        }
       },
     });
 
@@ -396,7 +429,12 @@ export const refreshSession = async (
     return successResponse("Token refreshed successfully", {
       accessToken,
       refreshToken: newRefreshToken,
-      user: sanitizeUser(storedToken.user),
+      user: {
+        refresh: true,
+        ...sanitizeUser(storedToken.user),
+        ownDashboard: storedToken.user.sellerApplication ? true : false,
+        onboardingStatus: storedToken.user.sellerOnboarding ? getNextOnboardingPage(storedToken.user.sellerOnboarding!) : null
+      },
     });
   } catch (error) {
     console.error(error);
@@ -479,7 +517,10 @@ export const forgotPassword = async (
     });
 
     // Build the reset link
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5000";
+    let frontendUrl = process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:3000";
+    if (!frontendUrl || frontendUrl === "undefined" || !frontendUrl.startsWith("http")) {
+      frontendUrl = "http://localhost:3000";
+    }
     const resetLink = `${frontendUrl}/reset-password?reset_token=${rawToken}&email=${encodeURIComponent(email)}`;
 
     // Send the email
@@ -701,7 +742,7 @@ export const mergeGoogleAccount = async (
   const passwordMatch = await bcrypt.compare(password, user.password!);
 
   if (!passwordMatch) {
-    return errorResponse("Invalid password", "INVALID_PASSWORD", 401);
+    return errorResponse("Invalid password", "INVALID_PASSWORD", 404);
   }
 
   const updatedUser = await prisma.user.update({

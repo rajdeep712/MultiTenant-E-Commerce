@@ -29,16 +29,12 @@ import {
 
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 import { googleClient } from "../configs/google.js";
+import prisma from "../db/prisma.js";
+import { getNextOnboardingPage } from "../utils/helper_funs.js";
 
 //=============================================registerController===========================================================
 export const registerController = async (req: Request, res: Response) => {
   const { name, email, password } = req.body;
-
-  if (!name || !email || !password) {
-    return res
-      .status(400)
-      .json(errorResponse("All fields are required.", "ALL_FIELDS_REQ", 400));
-  }
 
   const result = await registerUser(name, email, password);
 
@@ -247,7 +243,7 @@ export const revokeAllSessionsController = async (
 
   // Clear cookies on the current device as well
   res.clearCookie("accessToken");
-  res.clearCookie("refreshToken", { path: "/api/auth/refresh" });
+  res.clearCookie("refreshToken", { path: "/api/auth" });
 
   return res.status(result.statusCode).json(result);
 };
@@ -270,7 +266,7 @@ export const forgotPasswordController = async (req: Request, res: Response) => {
     );
 
     return res.status(result.statusCode).json(result);
-  } catch (error) {}
+  } catch (error) { }
 };
 
 //==============================================resetPasswordController==============================================
@@ -325,17 +321,34 @@ export const googleAuthUrlController = (req: Request, res: Response) => {
 
 export const googleCallbackController = async (req: Request, res: Response) => {
   const code = req.query.code as string;
+  let frontendUrl = process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:3000";
+
+  if (!frontendUrl || frontendUrl === "undefined" || !frontendUrl.startsWith("http")) {
+    frontendUrl = "http://localhost:3000";
+  }
 
   if (!code) {
-    return res
-      .status(400)
-      .json(errorResponse("Missing code", "GOOGLE_ERROR", 400));
+    return res.redirect(
+      `${frontendUrl}/login?error=true&errorCode=GOOGLE_ERROR&message=${encodeURIComponent("Missing authorization code.")}`
+    );
   }
 
   const result = await googleLogin(code, req.headers["user-agent"], req.ip);
 
   if (!result.success) {
-    return res.status(result.statusCode).json(result);
+    const errorData = result.data as any;
+    const mergeToken = errorData?.mergeToken || "";
+    const email = errorData?.email || "";
+    const name = errorData?.name || "";
+    const avatar = errorData?.avatar || "";
+
+    return res.redirect(
+      `${frontendUrl}/login?error=true&errorCode=${result.errorCode || "GOOGLE_ERROR"}&message=${encodeURIComponent(
+        result.message || ""
+      )}&mergeToken=${encodeURIComponent(mergeToken)}&email=${encodeURIComponent(
+        email
+      )}&name=${encodeURIComponent(name)}&avatar=${encodeURIComponent(avatar)}`
+    );
   }
 
   const data = result.data as { accessToken: string; refreshToken: string };
@@ -344,7 +357,7 @@ export const googleCallbackController = async (req: Request, res: Response) => {
 
   setRefreshCookie(res, data.refreshToken);
 
-  return res.redirect(process.env.FRONTEND_URL!);
+  return res.redirect(frontendUrl);
 };
 
 //======================================mergeGoogleAccountController========================================
@@ -423,4 +436,83 @@ export const mergeGoogleAccountController = async (
         errorResponse("Internal server error.", "INTERNAL_SERVER_ERROR", 500),
       );
   }
+};
+
+//=========================================meController========================================================
+export const meController = async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+
+  if (!userId) {
+    return res
+      .status(401)
+      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
+  }
+
+  const user = await prisma.user.findUnique({
+    where: {
+      id: userId,
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      avatar: true,
+      platformRole: true,
+      isActive: true,
+      isVerified: true,
+      createdAt: true,
+
+      ownedStores: true,
+      memberships: true,
+      sellerApplication: {
+        select: {
+          verificationStatus: true,
+        },
+      },
+      sellerOnboarding: true
+    },
+  });
+
+  if (!user) {
+    return res
+      .status(404)
+      .json(errorResponse("User not found.", "USER_NOT_FOUND", 404));
+  }
+
+  if (!user.isActive || !user.isVerified) {
+    return res
+      .status(401)
+      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
+  }
+
+  if (user.ownedStores.length >= 1 || user.memberships.length >= 1) {
+    return res.status(200).json(
+      successResponse("User found successfully.", {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone || null,
+        avatar: user.avatar || null,
+        platformRole: user.platformRole,
+        createdAt: user.createdAt,
+        own_dashboard: true,
+        onboardingStatus: user.sellerOnboarding ? getNextOnboardingPage(user.sellerOnboarding) : null,
+      }),
+    );
+  }
+
+  return res.status(200).json(
+    successResponse("User found successfully.", {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      avatar: user.avatar,
+      platformRole: user.platformRole,
+      createdAt: user.createdAt,
+      own_dashboard: false,
+      onboardingStatus: user.sellerOnboarding ? getNextOnboardingPage(user.sellerOnboarding) : null,
+    }),
+  );
 };

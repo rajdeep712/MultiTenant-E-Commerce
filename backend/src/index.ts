@@ -4,10 +4,17 @@ import cookieParser from "cookie-parser";
 import authRouter from "./routes/auth.routes.js";
 import sellerRouter from "./routes/seller.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import cors from "cors";
 // await connectDB();
 const PORT = process.env.PORT || 3500;
 
 const app = express();
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL || "http://localhost:3000",
+    credentials: true,
+  }),
+);
 
 app.use(cookieParser());
 app.use(express.json());
@@ -15,6 +22,8 @@ app.use(express.json());
 app.get("/", (req: Request, res: Response) => {
   res.send("Hello World 123");
 });
+
+console.log("INdex")
 
 app.use("/api/auth", authRouter);
 app.use("/api/seller", sellerRouter);

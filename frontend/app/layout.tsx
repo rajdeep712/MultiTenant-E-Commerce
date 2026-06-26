@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LenisProvider } from "@/components/providers/lenis-provider";
+import { AuthProvider } from "@/components/providers/auth-provider";
+import { Toaster } from "sonner";
 
 const siteUrl = "https://marketly.shop";
 const title = "Marketly - Free Multitenant eCommerce Platform";
@@ -100,7 +102,15 @@ export default function RootLayout({
         />
       </head>
       <body className="font-sans antialiased">
-        <LenisProvider>{children}</LenisProvider>
+        <AuthProvider>
+          <LenisProvider>{children}</LenisProvider>
+        </AuthProvider>
+        <Toaster
+          theme="light"
+          position="bottom-right"
+          closeButton
+          richColors // Ensures status icons (red for error, green for success) are vibrant
+        />
       </body>
     </html>
   );

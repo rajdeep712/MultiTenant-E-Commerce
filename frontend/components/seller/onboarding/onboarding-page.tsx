@@ -86,13 +86,12 @@ function ProgressPanel({
 
                   {/* Circle */}
                   <motion.div
-                    className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center border-2 transition-all duration-500 ${
-                      isComplete
-                        ? "bg-white border-white"
-                        : isCurrent
-                          ? "bg-white/10 border-white/70"
-                          : "bg-transparent border-white/20"
-                    }`}
+                    className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center border-2 transition-all duration-500 ${isComplete
+                      ? "bg-white border-white"
+                      : isCurrent
+                        ? "bg-white/10 border-white/70"
+                        : "bg-transparent border-white/20"
+                      }`}
                     layout
                   >
                     {isComplete && (
@@ -120,13 +119,12 @@ function ProgressPanel({
 
                 {/* Label */}
                 <span
-                  className={`text-sm font-medium transition-all duration-500 ${
-                    isCurrent
-                      ? "text-white"
-                      : isComplete
-                        ? "text-white/70"
-                        : "text-white/30"
-                  }`}
+                  className={`text-sm font-medium transition-all duration-500 ${isCurrent
+                    ? "text-white"
+                    : isComplete
+                      ? "text-white/70"
+                      : "text-white/30"
+                    }`}
                 >
                   {step.label}
                 </span>
@@ -178,20 +176,17 @@ function ProgressPanel({
 
 export function SellerOnboardingPage() {
   const [step, setStep] = useState<OnboardingStep | null>(
-    "UNDER_MANUAL_REVIEW",
+    null
   );
   const [businessType, setBusinessType] = useState<BusinessType | null>(
-    "INDIVIDUAL",
+    null
   );
-  const [user, setUser] = useState<OnboardingUser | null>({
-    name: "raju",
-    email: "rajasd",
-  });
+  const [user, setUser] = useState<OnboardingUser | null>(null);
   const [submissionInfo, setSubmissionInfo] = useState<SubmissionInfo | null>(
     null,
   );
   const [totalSubmissions, setTotalSubmissions] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Map backend pageToRender → frontend OnboardingStep
@@ -243,28 +238,28 @@ export function SellerOnboardingPage() {
     return s === "UNDER_REVIEW" || s === "UNDER_MANUAL_REVIEW";
   }
 
-  // useEffect(() => {
-  //   (async () => {
-  //     try {
-  //       const res = await fetch("/api/seller/status", {
-  //         credentials: "include",
-  //       });
-  //       if (!res.ok) throw new Error("Failed");
-  //       const json = await res.json();
-  //       const data = json.data;
-  //       setStep(mapPageToStep(data.pageToRender));
-  //       setBusinessType(data.businessType || null);
-  //       setSubmissionInfo(data.info || null);
-  //       setTotalSubmissions(data.noOfSubmissions || 0);
-  //       // User info from the token/session — fallback
-  //       setUser({ name: "", email: "" });
-  //     } catch {
-  //       setError("Unable to load. Please try again.");
-  //     } finally {
-  //       setLoading(false);
-  //     }
-  //   })();
-  // }, []);
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/seller/status", {
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error("Failed");
+        const json = await res.json();
+        const data = json.data;
+        setStep(mapPageToStep(data.pageToRender));
+        setBusinessType(data.businessType || null);
+        setSubmissionInfo(data.info || null);
+        setTotalSubmissions(data.noOfSubmissions || 0);
+        // User info from the token/session — fallback
+        setUser({ name: "", email: "" });
+      } catch {
+        setError("Unable to load. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
 
   const currentIndex = step ? getProgressIndex(step) : 0;
 
@@ -276,23 +271,23 @@ export function SellerOnboardingPage() {
     );
   }
 
-  // if (error || !step) {
-  //   return (
-  //     <main className="fixed inset-0 bg-[#f9f9f8] flex items-center justify-center">
-  //       <div className="text-center space-y-3">
-  //         <p className="text-sm text-muted-foreground">
-  //           {error || "Something went wrong."}
-  //         </p>
-  //         <button
-  //           onClick={() => window.location.reload()}
-  //           className="text-sm underline text-foreground"
-  //         >
-  //           Retry
-  //         </button>
-  //       </div>
-  //     </main>
-  //   );
-  // }
+  if (error || !step) {
+    return (
+      <main className="fixed inset-0 bg-[#f9f9f8] flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <p className="text-sm text-muted-foreground">
+            {error || "Something went wrong."}
+          </p>
+          <button
+            onClick={() => window.location.reload()}
+            className="text-sm underline text-foreground"
+          >
+            Retry
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="fixed inset-0 flex">

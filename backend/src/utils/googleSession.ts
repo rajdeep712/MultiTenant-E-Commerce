@@ -3,7 +3,7 @@ import { generateRefreshToken, hashToken } from "../services/hash.service.js";
 import { signAccessToken } from "../services/jwt.service.js";
 
 import { errorResponse, successResponse } from "./apiResponse.js";
-import { sanitizeUser } from "./helper_funs.js";
+import { getNextOnboardingPage, sanitizeUser } from "./helper_funs.js";
 import type { ServiceResponse } from "../types/api.js";
 
 const REFRESH_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 30);
@@ -24,6 +24,12 @@ export const createSession = async (
       where: {
         id: userId,
       },
+      include: {
+        sellerApplication: true,
+        sellerOnboarding: true,
+        ownedStores: true,
+        memberships: true
+      }
     });
 
     if (!user) {
@@ -54,7 +60,11 @@ export const createSession = async (
     });
 
     return successResponse("Login successful", {
-      user: sanitizeUser(user),
+      user: {
+        ...sanitizeUser(user),
+        ownDashboard: user.ownedStores.length >= 1 || user.memberships.length >= 1 ? true : false,
+        onboardingStatus: user.sellerOnboarding ? getNextOnboardingPage(user.sellerOnboarding) : null,
+      },
       accessToken,
       refreshToken,
     });
