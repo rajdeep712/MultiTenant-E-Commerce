@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { api } from "@/lib/api";
 import {
   Loader2,
   CheckCircle2,
@@ -99,11 +100,7 @@ export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
   const handleProceed = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/seller/proceed-to-store-setup", {
-        method: "POST",
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed");
+      await api.post("/seller/proceed-to-store-setup");
       onProceed();
     } catch (err) {
       console.error(err);
@@ -318,12 +315,8 @@ export function PreviousSubmissions({
   const fetchSubmission = async (submissionNumber: number) => {
     setLoadingId(submissionNumber);
     try {
-      const res = await fetch(`/api/seller/submission/${submissionNumber}`, {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed");
-      const data = await res.json();
-      setViewingSubmission(data.data);
+      const res = await api.get(`/seller/submission/${submissionNumber}`);
+      setViewingSubmission(res.data.data);
       setShowModal(true);
     } catch (err) {
       console.error(err);

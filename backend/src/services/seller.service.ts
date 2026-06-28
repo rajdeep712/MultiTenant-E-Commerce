@@ -45,13 +45,15 @@ export const getSellerStatus = async (userId: string) => {
     });
 
     if (!user) {
-      return errorResponse("User not found.", "USER_NOT_FOUND", 404);
+      return errorResponse("User not found.", "USER_NOT_FOUND", 401);
     }
 
     if (!user.sellerApplication || !user.sellerOnboarding) {
       return successResponse("Seller status.", {
         hasApplication: false,
         pageToRender: "account-setup",
+        name: user.name,
+        email: user.email,
       });
     }
 
@@ -68,6 +70,8 @@ export const getSellerStatus = async (userId: string) => {
         businessType: user.sellerApplication.businessType,
         noOfSubmissions: user.sellerApplication.submissionCount,
         info: user.sellerApplication.currentSubmission,
+        name: user.name,
+        email: user.email,
       });
     }
 
@@ -84,6 +88,8 @@ export const getSellerStatus = async (userId: string) => {
         businessType: user.sellerApplication.businessType,
         noOfSubmissions: user.sellerApplication.submissionCount,
         info: user.sellerApplication.currentSubmission,
+        name: user.name,
+        email: user.email,
       });
     }
 
@@ -101,6 +107,8 @@ export const getSellerStatus = async (userId: string) => {
         businessType: user.sellerApplication.businessType,
         noOfSubmissions: user.sellerApplication.submissionCount,
         info: user.sellerApplication.currentSubmission,
+        name: user.name,
+        email: user.email,
       });
     }
 
@@ -108,6 +116,8 @@ export const getSellerStatus = async (userId: string) => {
       hasApplication: true,
       pageToRender,
       businessType: user.sellerApplication.businessType,
+      name: user.name,
+      email: user.email,
     });
   } catch (error) {
     console.error(error);
@@ -170,9 +180,8 @@ export const sellerAccountSetup = async (params: {
     return successResponse(
       "Account setup complete.",
       {
-        applicationId: application.id,
+        nextStep: "BUSINESS_INFO",
         businessType: application.businessType,
-        onboarding: onboarding.id,
       },
       201,
     );
@@ -197,7 +206,7 @@ export const sellerBusinessInfo = async (
     businessEmail: string;
     businessPhone: string;
 
-    businessAddress: string;
+    businessAddress: object;
 
     bankDetails: object;
 
@@ -263,7 +272,7 @@ export const sellerBusinessInfo = async (
 
   return successResponse(
     "Business information saved successfully",
-    { application: updatedApplication },
+    { nextStep: "DOCUMENT_UPLOAD", businessType: updatedApplication.businessType },
     200,
   );
 };
@@ -369,7 +378,7 @@ export const sellerDocumentUpload = async (
 
         cloudinaryPublicId: uploadResult.publicId,
 
-        mimeType: file.mimetype,
+        mimetype: file.mimetype,
       });
     }
 

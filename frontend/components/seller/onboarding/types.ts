@@ -48,16 +48,22 @@ export interface SellerStatusResponse {
 
 export interface AccountSetupResponse {
   success: boolean;
-  nextStep: OnboardingStep;
-  businessType: BusinessType;
-  onboardingData: {
+  statusCode: number;
+  message: string;
+  data: {
+    nextStep: OnboardingStep;
     businessType: BusinessType;
-  };
+  }
 }
 
 export interface BusinessInfoResponse {
   success: boolean;
-  nextStep: OnboardingStep;
+  statusCode: number;
+  message: string;
+  data: {
+    nextStep: OnboardingStep;
+    businessType: BusinessType;
+  }
 }
 
 export interface DocumentUploadResponse {

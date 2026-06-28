@@ -41,7 +41,6 @@ sellerRouter.post(
 sellerRouter.post(
   "/documents",
   requireOnboardingStep("documents"),
-  sellerDocumentValidate,
   upload.fields([
     { name: "pan", maxCount: 1 },
     { name: "gst", maxCount: 1 },
@@ -50,6 +49,7 @@ sellerRouter.post(
     { name: "tradeCertificate", maxCount: 1 },
     { name: "COI", maxCount: 1 },
   ]),
+  sellerDocumentValidate,
   sellerDocumentUploadController,
 );
 

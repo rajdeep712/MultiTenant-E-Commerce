@@ -46,7 +46,7 @@ export const sellerAccountSetupValidate = (
       .json(
         errorResponse(
           "Invalid phone number. Please give a valid phone number.",
-          "INVALID_INPUT",
+          "INVALID_PHONE_NUMBER",
           400,
         ),
       );
@@ -99,7 +99,7 @@ export const sellerBusinessInfoValidate = async (
 
     if (!phone || !phone.isValid()) {
       return res.status(400).json(
-        errorResponse("Invalid phone number.", "VALIDATION_ERROR", 400, {
+        errorResponse("Invalid phone number.", "INVALID_PHONE_NUMBER", 400, {
           businessPhone: "Please enter a valid phone number.",
         }),
       );
@@ -128,7 +128,7 @@ export const sellerBusinessInfoValidate = async (
         return res
           .status(400)
           .json(
-            errorResponse("Invalid business type.", "VALIDATION_ERROR", 400),
+            errorResponse("Invalid business type.", "VALIDATION_FAILED", 400),
           );
     }
 

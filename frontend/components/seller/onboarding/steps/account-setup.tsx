@@ -1,16 +1,15 @@
 "use client";
 
 
-import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { motion } from "framer-motion";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowRight, Loader2, Check } from "lucide-react";
+import { ArrowRight, Loader2, Check, LoaderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlainInput } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
   FormField,
@@ -19,11 +18,19 @@ import {
   FormControl,
   FormMessage,
 } from "@/components/ui/form";
+import {
+  LegalAgreement,
+  LegalAgreementTrigger,
+} from "../legal-agreement/legal-agreement";
 import type {
   BusinessType,
   OnboardingUser,
   AccountSetupResponse,
 } from "../types";
+
+import axios, { AxiosError } from "axios";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 const schema = z.object({
   businessType: z.enum(["INDIVIDUAL", "SMALL_BUSINESS", "BRAND", "COMPANY"], {
@@ -35,8 +42,11 @@ const schema = z.object({
     .string()
     .min(1, "Phone number is required")
     .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit phone number"),
-  agreeTerms: z.literal(true, {
-    errorMap: () => ({ message: "You must agree to the terms" }),
+  agreeTerms: z.boolean().refine((val) => val === true, {
+    message: "You must agree to the Terms of Service",
+  }),
+  agreePrivacy: z.boolean().refine((val) => val === true, {
+    message: "You must agree to the Privacy Policy",
   }),
 });
 type FormData = z.infer<typeof schema>;
@@ -163,11 +173,26 @@ function RequiredStar() {
 interface Props {
   user: OnboardingUser;
   onComplete: (res: AccountSetupResponse) => void;
+  setGlobalLoading?: (loading: boolean) => void;
 }
 
-export function AccountSetupStep({ user, onComplete }: Props) {
+
+/////==============================SPINNER==============================
+function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+  return (
+    <LoaderIcon
+      role="status"
+      aria-label="Loading"
+      className={cn("size-4 animate-spin", className)}
+      {...props}
+    />
+  );
+}
+
+export function AccountSetupStep({ user, onComplete, setGlobalLoading }: Props) {
   const [hoveredType, setHoveredType] = useState<BusinessType | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
     mode: "onChange",
@@ -176,31 +201,52 @@ export function AccountSetupStep({ user, onComplete }: Props) {
       email: user.email,
       phone: "",
       businessType: undefined,
-      agreeTerms: undefined,
+      agreeTerms: false,
+      agreePrivacy: false,
     },
   });
   const {
-    formState: { isValid },
+    formState: { isValid, errors },
+    watch,
+    setValue,
+    setError,
+    setFocus
   } = form;
+  const agreeTerms = watch("agreeTerms");
+  const agreePrivacy = watch("agreePrivacy");
+  const legalAccepted = agreeTerms && agreePrivacy;
+
+  // Sync local loading/resending with parent globalLoading
+  useEffect(() => {
+    setGlobalLoading?.(submitting);
+  }, [submitting, setGlobalLoading]);
 
   const onSubmit = async (data: FormData) => {
     setSubmitting(true);
     try {
-      const res = await fetch("/api/seller/account-setup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          businessType: data.businessType,
-          name: data.name,
-          email: data.email,
-          phone: `+91${data.phone}`,
-        }),
+      const res = await api.post("/seller/account-setup", {
+        businessType: data.businessType,
+        phone: `+91${data.phone}`,
       });
-      if (!res.ok) throw new Error("Failed");
-      onComplete(await res.json());
-    } catch (err) {
-      console.error(err);
+      onComplete(res.data);
+    } catch (error) {
+      console.error(error);
+      if (axios.isAxiosError(error)) {
+        const errorCode = error.response?.data?.errorCode;
+
+        if (errorCode === "INVALID_PHONE_NUMBER") {
+          toast.error(error.response?.data.message);
+
+          setValue("phone", "");
+          setError("phone", {
+            type: "manual",
+            message: "Invalid phone number",
+          });
+
+          setFocus("phone");
+
+        }
+      }
     } finally {
       setSubmitting(false);
     }
@@ -360,53 +406,60 @@ export function AccountSetupStep({ user, onComplete }: Props) {
             />
           </div>
 
-          {/* Terms — outside card */}
+          {/* Legal Agreement */}
           <FormField
             control={form.control}
             name="agreeTerms"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start gap-3 space-y-0 rounded-lg border border-border px-4 py-2.5">
+            render={() => (
+              <FormItem>
+                <FormLabel className="text-xs font-normal text-muted-foreground">
+                  Legal Agreement
+                  <RequiredStar />
+                </FormLabel>
                 <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                    className="mt-0.5"
+                  <LegalAgreementTrigger
+                    accepted={legalAccepted}
+                    onOpen={() => setLegalOpen(true)}
+                    error={
+                      errors.agreeTerms?.message ||
+                      errors.agreePrivacy?.message
+                    }
                   />
                 </FormControl>
-                <div>
-                  <FormLabel className="text-[11px] font-normal leading-relaxed cursor-pointer text-muted-foreground">
-                    I agree to the{" "}
-                    <Link
-                      href="/terms"
-                      className="underline underline-offset-2 text-foreground/70 hover:text-foreground"
-                    >
-                      Terms of Service
-                    </Link>{" "}
-                    and{" "}
-                    <Link
-                      href="/privacy"
-                      className="underline underline-offset-2 text-foreground/70 hover:text-foreground"
-                    >
-                      Privacy Policy
-                    </Link>
-                    <RequiredStar />
-                  </FormLabel>
-                  <FormMessage />
-                </div>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="agreePrivacy"
+            render={() => (
+              <FormItem className="sr-only">
+                <FormMessage />
               </FormItem>
             )}
           />
 
+          <LegalAgreement
+            open={legalOpen}
+            onOpenChange={setLegalOpen}
+            accepted={legalAccepted}
+            onAccept={() => {
+              setValue("agreeTerms", true, { shouldValidate: true });
+              setValue("agreePrivacy", true, { shouldValidate: true });
+            }}
+          />
+
           {/* Submit */}
-          <div className="flex justify-end">
+          <div className={cn("pt-6 flex justify-end", submitting || !isValid ? "cursor-not-allowed" : "")}>
             <Button
               type="submit"
               disabled={submitting || !isValid}
-              size="lg"
-              className={`rounded-lg group transition-opacity ${!isValid ? "opacity-40 pointer-events-none" : ""}`}
+
+              className={`h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity cursor-pointer ${!isValid ? "opacity-40 pointer-events-none" : ""}`}
             >
               {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner />
               ) : (
                 <>
                   Continue

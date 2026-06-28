@@ -15,7 +15,9 @@ export async function enqueueDocumentVerificationJob(
       sellerName,
     },
     {
-      jobId: `verify-${sellerApplicationId}`,
+      jobId: `verify-${sellerApplicationId}-${submissionId}`,
     },
   );
+
+  console.log("Job enque done")
 }

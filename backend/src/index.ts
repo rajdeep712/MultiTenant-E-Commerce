@@ -5,6 +5,7 @@ import authRouter from "./routes/auth.routes.js";
 import sellerRouter from "./routes/seller.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import cors from "cors";
+import { serverAdapter } from "../bullBoard.js";
 // await connectDB();
 const PORT = process.env.PORT || 3500;
 
@@ -27,6 +28,8 @@ console.log("INdex")
 
 app.use("/api/auth", authRouter);
 app.use("/api/seller", sellerRouter);
+
+app.use("/admin/queues", serverAdapter.getRouter());
 
 app.use(errorHandler);
 

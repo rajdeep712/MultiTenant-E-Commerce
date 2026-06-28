@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
+import { api } from "@/lib/api";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowRight, Loader2, CheckCircle2, XCircle, Info } from "lucide-react";
+import { ArrowRight, Loader2, CheckCircle2, XCircle, Info, LoaderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlainInput } from "@/components/ui/input";
 import {
@@ -30,6 +31,24 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import type { BusinessType, BusinessInfoResponse } from "../types";
+import axios from "axios";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+
+//==========================================SPINNER COMPONENT==========================================
+function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+  return (
+    <LoaderIcon
+      role="status"
+      aria-label="Loading"
+      className={cn("size-4 animate-spin", className)}
+      {...props}
+    />
+  );
+}
+
+
 
 // ─── Schema (matching backend validations) ────────────────────────────────────
 
@@ -236,8 +255,7 @@ function buildSchema(bt: BusinessType) {
       .string()
       .trim()
       .min(10, "Store description must contain at least 10 characters")
-      .max(70, "Store description cannot exceed 70 characters")
-      .or(z.literal("")),
+      .max(70, "Store description cannot exceed 70 characters"),
     businessEmail: z
       .string()
       .trim()
@@ -479,8 +497,8 @@ function ExtraFields({ bt, control }: { bt: BusinessType; control: any }) {
                     className="h-10 placeholder:text-muted-foreground/40 placeholder:font-light"
                     style={
                       f.name.includes("pan") ||
-                      f.name.includes("gst") ||
-                      f.name.includes("cin")
+                        f.name.includes("gst") ||
+                        f.name.includes("cin")
                         ? { textTransform: "uppercase" }
                         : undefined
                     }
@@ -501,9 +519,10 @@ function ExtraFields({ bt, control }: { bt: BusinessType; control: any }) {
 interface Props {
   businessType: BusinessType;
   onComplete: (res: BusinessInfoResponse) => void;
+  setGlobalLoading?: (loading: boolean) => void;
 }
 
-export function BusinessInfoStep({ businessType, onComplete }: Props) {
+export function BusinessInfoStep({ businessType, onComplete, setGlobalLoading }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [freezeScreen, setFreezeScreen] = useState(false);
 
@@ -547,12 +566,20 @@ export function BusinessInfoStep({ businessType, onComplete }: Props) {
   const {
     watch,
     setValue,
+    setFocus,
+    setError,
     formState: { isValid },
   } = form;
   const storeName = watch("storeName");
   const pinCode = watch("businessAddress.pinCode");
   const ifscCode = watch("bankDetails.ifscCode");
   const descValue = watch("storeDescription") || "";
+
+  // Sync local loading/resending with parent globalLoading
+  useEffect(() => {
+    setGlobalLoading?.(submitting);
+  }, [submitting, setGlobalLoading]);
+
 
   // Auto-fill slug from store name
   useEffect(() => {
@@ -635,17 +662,78 @@ export function BusinessInfoStep({ businessType, onComplete }: Props) {
   const onSubmit = async (data: FD) => {
     setSubmitting(true);
     try {
-      const res = await fetch("/api/seller/business-info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed");
-      const result: BusinessInfoResponse = await res.json();
+      console.log(data)
+      const res = await api.post("/seller/business-info", data);
+      const result: BusinessInfoResponse = res.data;
+      toast.success("Successfully submitted.")
       onComplete(result);
-    } catch (err) {
-      console.error(err);
+    } catch (error) {
+      console.error(error);
+      if (axios.isAxiosError(error)) {
+        const errorCode = error.response?.data?.errorCode;
+        if (errorCode === "INVALID_PHONE_NUMBER") {
+          toast.error(error.response?.data.message);
+          setValue("businessPhone", "");
+          setFocus("businessPhone");
+          setError("businessPhone", {
+            type: "manual",
+            message: "Invalid phone number",
+          });
+        }
+        else if (errorCode === "SLUG_EXISTS") {
+          toast.error(error.response?.data.message);
+          setValue("storeSlug", "");
+          setFocus("storeSlug");
+          setError("storeSlug", {
+            type: "manual",
+            message: "Store URL already exists",
+          });
+        }
+        else {
+          toast.error(error.response?.data.message);
+
+          setValue("storeName", "");
+          setValue("storeSlug", "");
+          setValue("storeDescription", "");
+          setValue("businessEmail", "");
+          setValue("businessPhone", "");
+          setValue("businessAddress", {
+            state: "",
+            district: "",
+            city: "",
+            pinCode: "",
+            fullAddress: "",
+          });
+          setValue("bankDetails", {
+            accountHolderName: "",
+            accountNumber: "",
+            ifscCode: "",
+          });
+          setValue("extraInfo", getExtraDefaults(businessType) as any);
+          setFocus("storeName");
+        }
+      } else {
+        toast.error("An unexpected error occurred. Please try again.");
+        setValue("storeName", "");
+        setValue("storeSlug", "");
+        setValue("storeDescription", "");
+        setValue("businessEmail", "");
+        setValue("businessPhone", "");
+        setValue("businessAddress", {
+          state: "",
+          district: "",
+          city: "",
+          pinCode: "",
+          fullAddress: "",
+        });
+        setValue("bankDetails", {
+          accountHolderName: "",
+          accountNumber: "",
+          ifscCode: "",
+        });
+        setValue("extraInfo", getExtraDefaults(businessType) as any);
+        setFocus("storeName");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1023,15 +1111,14 @@ export function BusinessInfoStep({ businessType, onComplete }: Props) {
           </Section>
 
           {/* Submit */}
-          <div className="pt-3 flex justify-end cursor-not-allowed">
+          <div className={cn("pt-6 flex justify-end", submitting || !isValid ? "cursor-not-allowed" : "")}>
             <Button
               type="submit"
               disabled={submitting || !isValid}
-              size="lg"
-              className={`rounded-lg group transition-opacity ${!isValid ? "opacity-40 pointer-events-none" : ""}`}
+              className={`h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!isValid ? "opacity-40 pointer-events-none" : ""} cursor-pointer`}
             >
               {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner />
               ) : (
                 <>
                   Submit & Continue

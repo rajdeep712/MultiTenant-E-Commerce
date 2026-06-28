@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
+import { api } from "@/lib/api";
 import {
   ArrowRight,
   Loader2,
@@ -9,11 +10,15 @@ import {
   X,
   CheckCircle2,
   Crop as CropIcon,
+  LoaderIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ReactCrop, { type Crop, type PixelCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 import type { BusinessType } from "../types";
+import axios, { AxiosError } from "axios";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 // ─── Document Config ──────────────────────────────────────────────────────────
 
@@ -87,9 +92,20 @@ const ACCEPTED_TYPES = [
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/gif",
-  "image/bmp",
 ];
+
+
+function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+  return (
+    <LoaderIcon
+      role="status"
+      aria-label="Loading"
+      className={cn("size-4 animate-spin", className)}
+      {...props}
+    />
+  );
+}
+
 
 // ─── Crop Helper ──────────────────────────────────────────────────────────────
 
@@ -427,9 +443,10 @@ function DocumentCard({
 interface Props {
   businessType: BusinessType;
   onComplete: () => void;
+  setGlobalLoading: (loading: boolean) => void;
 }
 
-export function DocumentUploadStep({ businessType, onComplete }: Props) {
+export function DocumentUploadStep({ businessType, onComplete, setGlobalLoading }: Props) {
   const docs = getRequiredDocs(businessType);
   const [states, setStates] = useState<Record<string, UploadState>>(() => {
     const init: Record<string, UploadState> = {};
@@ -444,6 +461,13 @@ export function DocumentUploadStep({ businessType, onComplete }: Props) {
     return init;
   });
   const [submitting, setSubmitting] = useState(false);
+
+
+  // Sync local loading/resending with parent globalLoading
+  useEffect(() => {
+    setGlobalLoading?.(submitting);
+  }, [submitting, setGlobalLoading]);
+
 
   const handleFileChange = (
     docType: string,
@@ -489,16 +513,23 @@ export function DocumentUploadStep({ businessType, onComplete }: Props) {
         }
       });
 
-      const res = await fetch("/api/seller/documents", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      await res.json();
+      const res = await api.post("/seller/documents", formData);
+      toast.info("You will receive an email upon confirmation.")
       onComplete();
-    } catch (err) {
-      console.error(err);
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const errorCode = error.response?.data?.errorCode;
+
+        if (errorCode === 'NO_DOCUMENTS') {
+          toast.error(error.response?.data?.message)
+        } else if (errorCode === "INVALID_DOCUMENTS" || "MISSING_DOCUMENTS") {
+          toast.error("Some documents are missing or invalid.")
+        } else {
+          toast.error(error.response?.data?.message)
+        }
+      }
+
+      console.error(error);
     } finally {
       setSubmitting(false);
     }
@@ -555,16 +586,16 @@ export function DocumentUploadStep({ businessType, onComplete }: Props) {
       </div>
 
       {/* Submit */}
-      <div className="pt-6 flex justify-end">
+      <div className={`w-full mt-4 ${submitting || !allRequiredUploaded ? "cursor-not-allowed" : ""}`}>
         <Button
           type="button"
           onClick={handleSubmit}
           disabled={submitting || !allRequiredUploaded}
           size="lg"
-          className={`rounded-lg group transition-opacity ${!allRequiredUploaded ? "opacity-40 pointer-events-none" : ""}`}
+          className={`w-full h-10 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm group transition-opacity ${!allRequiredUploaded ? "opacity-40 pointer-events-none" : ""} cursor-pointer`}
         >
           {submitting ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Spinner />
           ) : (
             <>
               Submit Documents
@@ -573,6 +604,6 @@ export function DocumentUploadStep({ businessType, onComplete }: Props) {
           )}
         </Button>
       </div>
-    </div>
+    </div >
   );
 }

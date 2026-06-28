@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { AnimatedSpinner } from "@/components/ui/animated-spinner";
@@ -189,6 +190,8 @@ export function SellerOnboardingPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [globalLoading, setGlobalLoading] = useState(false);
+
   // Map backend pageToRender → frontend OnboardingStep
   function mapPageToStep(page: string): OnboardingStep {
     switch (page) {
@@ -241,18 +244,14 @@ export function SellerOnboardingPage() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch("/api/seller/status", {
-          credentials: "include",
-        });
-        if (!res.ok) throw new Error("Failed");
-        const json = await res.json();
-        const data = json.data;
+        const res = await api.get("/seller/status");
+        const data = res.data.data;
         setStep(mapPageToStep(data.pageToRender));
         setBusinessType(data.businessType || null);
         setSubmissionInfo(data.info || null);
         setTotalSubmissions(data.noOfSubmissions || 0);
         // User info from the token/session — fallback
-        setUser({ name: "", email: "" });
+        setUser({ name: data.name || "", email: data.email || "" });
       } catch {
         setError("Unable to load. Please try again.");
       } finally {
@@ -290,7 +289,7 @@ export function SellerOnboardingPage() {
   }
 
   return (
-    <main className="fixed inset-0 flex">
+    <main className={`fixed inset-0 flex ${globalLoading && "pointer-events-none"}`}>
       {/* LEFT — Dark Progress Panel (30%) */}
       <div className="hidden lg:flex lg:w-[30%] shrink-0 bg-[#0b0805] relative overflow-hidden">
         {/* Subtle gradient */}
@@ -383,8 +382,8 @@ export function SellerOnboardingPage() {
                   <AccountSetupStep
                     user={user!}
                     onComplete={(res) => {
-                      setStep(res.nextStep);
-                      setBusinessType(res.businessType);
+                      setStep(res.data.nextStep);
+                      setBusinessType(res.data.businessType);
                     }}
                   />
                 </motion.div>
@@ -402,8 +401,10 @@ export function SellerOnboardingPage() {
                   <BusinessInfoStep
                     businessType={businessType}
                     onComplete={(res) => {
-                      setStep(res.nextStep);
+                      setStep(res.data.nextStep);
+                      setBusinessType(res.data.businessType);
                     }}
+                    setGlobalLoading={setGlobalLoading}
                   />
                 </motion.div>
               )}
@@ -422,6 +423,7 @@ export function SellerOnboardingPage() {
                     onComplete={() => {
                       setStep("UNDER_REVIEW");
                     }}
+                    setGlobalLoading={setGlobalLoading}
                   />
                 </motion.div>
               )}
@@ -470,6 +472,7 @@ export function SellerOnboardingPage() {
                     onComplete={() => {
                       setStep("UNDER_REVIEW");
                     }}
+                    setGlobalLoading={setGlobalLoading}
                   />
                 </motion.div>
               )}

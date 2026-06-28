@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export function middleware(req: NextRequest) {
-    const refreshToken = req.cookies.get("refreshToken");
+    const { pathname } = req.nextUrl;
 
-    const pathname = req.nextUrl.pathname;
+    // Only protect auth pages
+    if (pathname !== "/login" && pathname !== "/signup") {
+        return NextResponse.next();
+    }
 
-    if (
-        (pathname === "/login" || pathname === "/signup") &&
-        refreshToken
-    ) {
+    const accessToken = req.cookies.get("accessToken");
+
+    // Already authenticated → never render login/signup
+    if (accessToken) {
         return NextResponse.redirect(new URL("/", req.url));
     }
 

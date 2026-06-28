@@ -403,7 +403,7 @@ function MergeForm({
         avatar: response.data.data.avatar || null,
         platformRole: response.data.data.platformRole,
         createdAt: response.data.data.createdAt,
-        own_dashboard: response.data.data.ownDashboard,
+        own_dashboard: response.data.data.own_dashboard,
         onboardingStatus: response.data.data.onboardingStatus,
       });
 
@@ -620,7 +620,7 @@ function LoginForm({
         avatar: response.data.data.avatar || null,
         platformRole: response.data.data.platformRole,
         createdAt: response.data.data.createdAt,
-        own_dashboard: response.data.data.ownDashboard,
+        own_dashboard: response.data.data.own_dashboard,
         onboardingStatus: response.data.data.onboardingStatus,
       });
 
