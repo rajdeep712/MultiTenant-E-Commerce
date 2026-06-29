@@ -74,10 +74,10 @@ export async function verifySmallBusiness(
     );
   }
 
-  if (compareNames(gst?.legalName, extraInfo.businessName) < 0.8) {
+  if (compareNames(gst?.tradeName, extraInfo.businessName) < 0.8) {
     riskEngine.add(
       25,
-      `GST legal name mismatch. You entered ${extraInfo.businessName} as business name during form filling and our system finds ${gst?.legalName} in your GST Certificate.`,
+      `GST legal name mismatch. You entered ${extraInfo.businessName} as business name during form filling and our system finds ${gst?.tradeName} in your GST Certificate.`,
     );
   }
 
@@ -95,62 +95,62 @@ export async function verifySmallBusiness(
 
 
   // Check GSTIN from API
-  const response = await axios.get(`http://sheet.gstincheck.co.in/check/${process.env.GSTIN_API_KEY}/${extraInfo.gstNumber}`).catch((error) => null);
+  // const response = await axios.get(`http://sheet.gstincheck.co.in/check/${process.env.GSTIN_API_KEY}/${extraInfo.gstNumber}`).catch((error) => null);
 
-  if (response && response?.data) {
-    if (!response.data.flag) {
-      riskEngine.add(
-        80,
-        "GSTIN was not found in Government records.",
-      );
+  // if (response && response?.data) {
+  //   if (!response.data.flag) {
+  //     riskEngine.add(
+  //       80,
+  //       "GSTIN was not found in Government records.",
+  //     );
 
-      return;
-    }
+  //     return;
+  //   }
 
-    const govt = response.data;
+  //   const govt = response.data;
 
-    // --------------------------
-    // GST Status
-    // --------------------------
-    switch (govt.sts?.toLowerCase()) {
-      case "active":
-        riskEngine.add(-10, "GST is active.");
-        break;
+  //   // --------------------------
+  //   // GST Status
+  //   // --------------------------
+  //   switch (govt.sts?.toLowerCase()) {
+  //     case "active":
+  //       riskEngine.add(-10, "GST is active.");
+  //       break;
 
-      case "cancelled":
-        riskEngine.add(
-          60,
-          "GST registration is cancelled.",
-        );
-        break;
+  //     case "cancelled":
+  //       riskEngine.add(
+  //         60,
+  //         "GST registration is cancelled.",
+  //       );
+  //       break;
 
-      case "suspended":
-        riskEngine.add(
-          80,
-          "GST registration is suspended.",
-        );
-        break;
+  //     case "suspended":
+  //       riskEngine.add(
+  //         80,
+  //         "GST registration is suspended.",
+  //       );
+  //       break;
 
-      default:
-        riskEngine.add(
-          25,
-          `GST status is ${govt.sts}.`,
-        );
-    }
+  //     default:
+  //       riskEngine.add(
+  //         25,
+  //         `GST status is ${govt.sts}.`,
+  //       );
+  //   }
 
-    if (govt.data.lgnm && compareNames(govt.data.lgnm, extraInfo.ownerName) < 0.8) {
-      riskEngine.add(
-        50,
-        `GST Legal Name mismatch. You entered ${extraInfo.ownerName} as your name during form filling and GST records shows ${govt.data.lgnm} as your name.`,
-      );
-    }
+  //   if (govt.data.lgnm && compareNames(govt.data.lgnm, extraInfo.ownerName) < 0.8) {
+  //     riskEngine.add(
+  //       50,
+  //       `GST Legal Name mismatch. You entered ${extraInfo.ownerName} as your name during form filling and GST records shows ${govt.data.lgnm} as your name.`,
+  //     );
+  //   }
 
 
-    if (govt.data.tradeName && compareNames(govt.data.tradeName, extraInfo.businessName) < 0.8) {
-      riskEngine.add(
-        30,
-        `GST trade Name mismatch. You entered ${extraInfo.businessName} as your business name during form filling and GST records shows ${govt.data.tradeName} as your business name.`,
-      );
-    }
-  }
+  //   if (govt.data.tradeNam && compareNames(govt.data.tradeNam, extraInfo.businessName) < 0.8) {
+  //     riskEngine.add(
+  //       30,
+  //       `GST trade Name mismatch. You entered ${extraInfo.businessName} as your business name during form filling and GST records shows ${govt.data.tradeNam} as your business name.`,
+  //     );
+  //   }
+  // }
 }

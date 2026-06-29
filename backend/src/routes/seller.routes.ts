@@ -4,6 +4,7 @@ import {
   sellerAccountSetupController,
   sellerBusinessInfoController,
   sellerDocumentUploadController,
+  sellerPreviousSubmissionDetailsController,
 } from "../controllers/seller.controller.js";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { requireOnboardingStep } from "../middleware/sellerOnboarding.middleware.js";
@@ -18,6 +19,10 @@ const sellerRouter = Router();
 
 // All routes require authentication (user must be logged in)
 sellerRouter.use(authenticate);
+
+
+// Get previous submission detail
+sellerRouter.get("/previous-submission-details/:submissionNumber", sellerPreviousSubmissionDetailsController);
 
 // Step 0: Check seller status / onboarding progress
 sellerRouter.get("/status", sellerStatusController);

@@ -150,7 +150,8 @@ function buildExtraSchema(bt: BusinessType) {
             tradeLicenseRegex,
             "Please enter a valid trade license number.",
           )
-          .optional(),
+          .optional()
+          .or(z.literal("")),
       });
     case "BRAND":
       return z.object({

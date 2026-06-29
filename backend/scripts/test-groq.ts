@@ -13,7 +13,7 @@ async function main() {
   try {
     const imagePath = path.resolve(
       process.cwd(),
-      "pan.jpg", // put any image here
+      "bank_proof.jpg", // put any image here
     );
 
     const imageBuffer = fs.readFileSync(imagePath);
@@ -35,7 +35,13 @@ async function main() {
               text: `
 You are an OCR extraction system.
 
-Analyze the PAN Card image.
+Analyze the bank proof document.
+
+The document may be:
+- cancelled cheque
+- passbook page
+- bank statement
+
 
 First determine if the image is readable.
 
@@ -43,9 +49,14 @@ Mark image unreadable if:
 - blurry
 - cropped
 - glare hides important information
-- PAN number cannot be confidently extracted
+- Bank Account number cannot be confidently extracted
 - card is partially visible
-- image is not a PAN card
+- image is not a Valid document to get bank Account number
+
+Extract:
+- accountNumber
+
+Do not guess values.
 
 Return ONLY valid JSON.
 
@@ -56,24 +67,23 @@ Readable response:
   "quality": "GOOD",
   "qualityReason": null,
   "data": {
-    "panNumber": "ABCDE1234F",
-    "holderName": "JOHN DOE"
+    "accountNumber": "923408192749243439"
   }
 }
 
-Unreadable response:
+unreadable response: 
 
 {
   "isReadable": false,
   "quality": "BLUR",
-  "qualityReason": "PAN number is unreadable due to blur",
+  "qualityReason": "Account number not readable",
   "data": null
 }
 
 "quality" can take 3 values 
 - GOOD  , if document is correct and readable
-- BLUR  , if document is correct but panNumber and holderName is not visible clearly
-- WRONG_DOC  , if the document is not a pan Card
+- BLUR  , if document is correct but Account number is not visible clearly
+- WRONG_DOC  , if the document is not a Valid document to extract bank account number
 `,
             },
             {

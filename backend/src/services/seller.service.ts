@@ -125,6 +125,68 @@ export const getSellerStatus = async (userId: string) => {
   }
 };
 
+
+
+// ═══════════════════════════════════════════════════════════════════
+// GET SELLER PREVIOUS SUBMISSION DETAILS
+// ═══════════════════════════════════════════════════════════════════
+
+export const getSellerPreviousSubmissionDetail = async (userId: string, submissionNumber: number) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        sellerApplication: {
+          select: {
+            id: true,
+           submissionCount: true
+          }
+        },
+      },
+    });
+
+
+    if (!user) {
+      return errorResponse("User not found.", "USER_NOT_FOUND", 401);
+    }
+
+    if (!user.sellerApplication) {
+      return errorResponse("Seller application not found.", "APPLICATION_NOT_FOUND", 401);
+    }
+
+    if (user.sellerApplication.submissionCount == 0 || submissionNumber > user.sellerApplication.submissionCount) {
+      return errorResponse("Submission number is invalid.", "INVALID_SUBMISSION_NUMBER", 400);
+    }
+
+    const submission = await prisma.sellerVerificationSubmission.findUnique({
+      where: {
+        sellerApplicationId_submissionNumber: {
+          sellerApplicationId: user.sellerApplication.id,
+          submissionNumber: submissionNumber
+        }
+      },
+      select: {
+        documentIssues: true,
+        submittedAt: true,
+        processedAt: true
+      }
+    });
+
+    if (!submission) {
+      return errorResponse("Submission not found.", "SUBMISSION_NOT_FOUND", 404);
+    }
+
+    return successResponse("Submission details fetched successfully.", {
+      documentIssues: submission.documentIssues,
+      submittedAt: submission.submittedAt,
+      processedAt: submission.processedAt
+    });
+  } catch (error) {
+    console.error(error);
+    return errorResponse("Internal server error", "INTERNAL_SERVER_ERROR", 500);
+  }
+};
+
 // ═══════════════════════════════════════════════════════════════════
 // SELLER ACCOUNT SETUP (Step 1 — requires logged-in user)
 // Creates SellerApplication + SellerOnboarding, updates phone

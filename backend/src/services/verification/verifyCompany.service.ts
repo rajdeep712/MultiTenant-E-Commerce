@@ -128,10 +128,10 @@ export async function verifyCompany(
     );
   }
 
-  if (compareNames(gst?.legalName, extraInfo.companyLegalName) < 0.8) {
+  if (compareNames(gst?.tradeName, extraInfo.companyLegalName) < 0.8) {
     riskEngine.add(
       25,
-      `GST legal name mismatch. You entered ${extraInfo.businessName} as business name during form filling and our system finds ${gst?.legalName} in your GST Certificate.`,
+      `GST legal name mismatch. You entered ${extraInfo.businessName} as business name during form filling and our system finds ${gst?.tradeName} in your GST Certificate.`,
     );
   }
 
@@ -214,10 +214,10 @@ export async function verifyCompany(
     }
 
 
-    if (govt.data.tradeName && compareNames(govt.data.tradeName, extraInfo.companyLegalName) < 0.8) {
+    if (govt.data.tradeNam && compareNames(govt.data.tradeNam, extraInfo.companyLegalName) < 0.8) {
       riskEngine.add(
         30,
-        `GST trade Name mismatch. You entered ${extraInfo.companyLegalName} as your business name during form filling and GST records shows ${govt.data.tradeName} as your business name.`,
+        `GST trade Name mismatch. You entered ${extraInfo.companyLegalName} as your business name during form filling and GST records shows ${govt.data.tradeNam} as your business name.`,
       );
     }
   }

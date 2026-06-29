@@ -259,13 +259,14 @@ export const smallBusinessSchema = z
       .regex(GST_REGEX, {
         error: "Please enter a valid GST number",
       }),
-    tradeLicense: z
+    tradeLicenseNumber: z
       .string()
       .trim()
       .regex(tradeLicenseRegex, {
         error: "Please enter a valid Trade License number",
       })
-      .optional(),
+      .optional()
+      .or(z.literal("")),
   })
   .strict();
 
@@ -325,7 +326,8 @@ export const brandSchema = z
       .max(100, {
         error: "Trademark number cannot exceed 100 characters",
       })
-      .optional(),
+      .optional()
+      .or(z.literal("")),
   })
   .strict();
 

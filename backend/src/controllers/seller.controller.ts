@@ -5,6 +5,7 @@ import {
   getSellerStatus,
   sellerBusinessInfo,
   sellerDocumentUpload,
+  getSellerPreviousSubmissionDetail,
 } from "../services/seller.service.js";
 import { errorResponse } from "../utils/apiResponse.js";
 
@@ -22,6 +23,39 @@ export const sellerStatusController = async (req: Request, res: Response) => {
   const result = await getSellerStatus(userId);
   return res.status(result.statusCode).json(result);
 };
+
+
+// ═══════════════════════════════════════════════════════════════
+// GET /api/seller/previous-submission-details — get previous submission details
+// ═══════════════════════════════════════════════════════════════
+export const sellerPreviousSubmissionDetailsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const userId = req.user?.userId;
+
+
+  if (!userId) {
+    return res
+      .status(401)
+      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
+  }
+
+  const submissionNumber = req.params.submissionNumber;
+  if (!submissionNumber) {
+    return res
+      .status(400)
+      .json(errorResponse("Submission number is required.", "BAD_REQUEST", 400));
+  }
+  const result = await getSellerPreviousSubmissionDetail(userId, Number(submissionNumber));
+  
+  
+  if (!result.success) {
+    return res.status(400).json(result);
+  }
+  return res.status(result.statusCode).json(result);
+};
+
 
 // ═══════════════════════════════════════════════════════════════
 // POST /api/seller/account-setup — step 1 (business type + phone)

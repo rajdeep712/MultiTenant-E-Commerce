@@ -143,7 +143,12 @@ export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
                 <p className="text-[10px] text-muted-foreground capitalize">
                   {key.replace(/_/g, " ")}
                 </p>
-                <p className="text-xs text-foreground">{String(value)}</p>
+
+                {Object.entries(value).map(([k, v]) => (
+                  <p key={k} className="text-xs text-foreground">
+                    {k}: {String(v)}
+                  </p>
+                ))}
               </div>
             ))}
           </div>
@@ -315,7 +320,7 @@ export function PreviousSubmissions({
   const fetchSubmission = async (submissionNumber: number) => {
     setLoadingId(submissionNumber);
     try {
-      const res = await api.get(`/seller/submission/${submissionNumber}`);
+      const res = await api.get(`/seller/previous-submission-details/${submissionNumber.toString()}`);
       setViewingSubmission(res.data.data);
       setShowModal(true);
     } catch (err) {

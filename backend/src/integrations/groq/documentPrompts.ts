@@ -53,7 +53,7 @@ Mark image unreadable if:
 - blurry
 - cropped
 - glare hides important information
-- PAN number cannot be confidently extracted
+- GSTIN cannot be confidently extracted
 - card is partially visible
 - image is not a GST certificate
 
@@ -61,7 +61,7 @@ Return ONLY JSON.
 
 Extract:
 - GST Number
-- Legal Name of Business
+- Trade name of Business
 
 Readable response:
 
@@ -71,7 +71,7 @@ Readable response:
   "qualityReason": null,
   "data": {
     "gstNumber": "22AAAAA0000A1Z5",
-    "legalName": "ABC ENTERPRISES"
+    "tradeName": "ABC ENTERPRISES"
   }
 }
 
@@ -107,7 +107,7 @@ Mark image unreadable if:
 - blurry
 - cropped
 - glare hides important information
-- PAN number cannot be confidently extracted
+- Bank Account number cannot be confidently extracted
 - card is partially visible
 - image is not a Valid document to get bank Account number
 

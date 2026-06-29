@@ -41,6 +41,8 @@ export async function extractSubmissionDocuments(
     }
 
     extracted[document.documentType] = result.data;
+
+    await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
 
