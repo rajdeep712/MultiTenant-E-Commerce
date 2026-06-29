@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { api } from "@/lib/api";
 import {
@@ -13,6 +13,7 @@ import {
   Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { SubmissionInfo } from "../types";
 
 // ─── Under Review ─────────────────────────────────────────────────────────────
@@ -144,7 +145,7 @@ export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
                   {key.replace(/_/g, " ")}
                 </p>
 
-                {Object.entries(value).map(([k, v]) => (
+                {value && typeof value === "object" && Object.entries(value).map(([k, v]) => (
                   <p key={k} className="text-xs text-foreground">
                     {k}: {String(v)}
                   </p>
@@ -314,19 +315,52 @@ export function PreviousSubmissions({
 }: PreviousSubmissionsProps) {
   const [viewingSubmission, setViewingSubmission] =
     useState<SubmissionInfo | null>(null);
+  const [viewingNum, setViewingNum] = useState<number | null>(null);
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [modalLoading, setModalLoading] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const closeModal = () => {
+    abortRef.current?.abort();
+    setShowModal(false);
+    setViewingSubmission(null);
+    setViewingNum(null);
+    setModalLoading(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const fetchSubmission = async (submissionNumber: number) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoadingId(submissionNumber);
+    setViewingSubmission(null);
+    setViewingNum(submissionNumber);
+    setModalLoading(true);
+    setShowModal(true);
+
     try {
-      const res = await api.get(`/seller/previous-submission-details/${submissionNumber.toString()}`);
-      setViewingSubmission(res.data.data);
-      setShowModal(true);
-    } catch (err) {
+      const res = await api.get(`/seller/previous-submission-details/${submissionNumber.toString()}`, {
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setViewingSubmission(res.data.data);
+      }
+    } catch (err: any) {
+      if (err?.name === "CanceledError" || err?.name === "AbortError") return;
       console.error(err);
     } finally {
-      setLoadingId(null);
+      if (!controller.signal.aborted) {
+        setLoadingId(null);
+        setModalLoading(false);
+      }
     }
   };
 
@@ -359,13 +393,23 @@ export function PreviousSubmissions({
             (num) => (
               <button
                 key={num}
-                onClick={() =>
-                  num === currentInfo?.submissionNumber
-                    ? (setViewingSubmission(currentInfo), setShowModal(true))
-                    : fetchSubmission(num)
-                }
+                onClick={() => {
+                  abortRef.current?.abort();
+                  setModalLoading(false);
+                  if (num === currentInfo?.submissionNumber) {
+                    setViewingNum(num);
+                    setViewingSubmission(currentInfo);
+                    setShowModal(true);
+                  } else {
+                    fetchSubmission(num);
+                  }
+                }}
                 disabled={loadingId === num}
-                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md border border-amber-300 bg-white hover:bg-amber-50 text-amber-700 transition-colors"
+                className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md border transition-colors ${
+                  num === currentInfo?.submissionNumber
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                    : "border-amber-300 bg-white hover:bg-amber-50 text-amber-700"
+                }`}
               >
                 {loadingId === num ? (
                   <Loader2 className="w-2.5 h-2.5 animate-spin" />
@@ -373,6 +417,11 @@ export function PreviousSubmissions({
                   <Eye className="w-2.5 h-2.5" />
                 )}
                 #{num}
+                {num === currentInfo?.submissionNumber && (
+                  <span className="text-[8px] font-mono px-1 py-0.5 rounded bg-emerald-200 text-emerald-800">
+                    Current
+                  </span>
+                )}
               </button>
             ),
           )}
@@ -380,10 +429,10 @@ export function PreviousSubmissions({
       )}
 
       {/* Submission detail modal */}
-      {showModal && viewingSubmission && (
+      {showModal && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => setShowModal(false)}
+          onClick={closeModal}
         >
           <div
             className="bg-background rounded-xl border border-border shadow-2xl max-w-lg w-full max-h-[80vh] overflow-auto p-5"
@@ -391,63 +440,142 @@ export function PreviousSubmissions({
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-medium">
-                Submission #{viewingSubmission.submissionNumber}
+                Submission #
+                {modalLoading ? (
+                  <Skeleton className="inline-block w-6 h-3.5 align-middle" />
+                ) : (
+                  viewingNum
+                )}
               </h3>
               <button
-                onClick={() => setShowModal(false)}
+                onClick={closeModal}
                 className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-muted"
               >
                 <XCircle className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-3 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-muted-foreground">Status:</span>
-                <span
-                  className={`font-medium ${viewingSubmission.status === "APPROVED" ? "text-emerald-600" : "text-red-600"}`}
-                >
-                  {viewingSubmission.status}
-                </span>
-              </div>
-              {viewingSubmission.riskScore !== null && (
+
+            {modalLoading ? (
+              <div className="space-y-4">
                 <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground">Risk Score:</span>
-                  <span>{viewingSubmission.riskScore}</span>
+                  <Skeleton className="w-12 h-3.5" />
+                  <Skeleton className="w-16 h-3.5" />
                 </div>
-              )}
-              {viewingSubmission.rejectionReasons &&
-                viewingSubmission.rejectionReasons.length > 0 && (
-                  <div>
-                    <p className="text-muted-foreground mb-1">Issues:</p>
-                    <ul className="space-y-1 pl-3">
-                      {viewingSubmission.rejectionReasons.map((r, i) => (
-                        <li key={i} className="text-red-600 list-disc">
-                          {r}
-                        </li>
-                      ))}
-                    </ul>
+                <div className="flex items-center gap-2">
+                  <Skeleton className="w-20 h-3.5" />
+                  <Skeleton className="w-24 h-3.5" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Skeleton className="w-16 h-3.5" />
+                  <Skeleton className="w-24 h-3.5" />
+                </div>
+              </div>
+            ) : viewingSubmission && (
+              <div className="space-y-3 text-xs">
+                {/* Status — only present for current submission */}
+                {viewingSubmission.status && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Status:</span>
+                    <span
+                      className={`font-medium ${viewingSubmission.status === "APPROVED" ? "text-emerald-600" : "text-red-600"}`}
+                    >
+                      {viewingSubmission.status}
+                    </span>
                   </div>
                 )}
-              {viewingSubmission.documents.length > 0 && (
-                <div>
-                  <p className="text-muted-foreground mb-2">Documents:</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {viewingSubmission.documents.map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="aspect-square rounded-md overflow-hidden border border-border"
-                      >
-                        <img
-                          src={doc.cloudinaryUrl}
-                          alt={doc.documentType}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    ))}
+                {viewingSubmission.riskScore != null && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Risk Score:</span>
+                    <span>{viewingSubmission.riskScore}</span>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+
+                {/* Submitted on date */}
+                {viewingSubmission.submittedAt && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Submitted on:</span>
+                    <span>{new Date(viewingSubmission.submittedAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</span>
+                  </div>
+                )}
+
+                {/* Verified at date */}
+                {viewingSubmission.processedAt && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Verified at:</span>
+                    <span>{new Date(viewingSubmission.processedAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</span>
+                  </div>
+                )}
+
+                {/* Document issues — key = doc type, defect value in red */}
+                {viewingSubmission.documentIssues &&
+                  Object.keys(viewingSubmission.documentIssues).length > 0 && (
+                    <div>
+                      <p className="text-muted-foreground mb-1">Document Issues:</p>
+                      <div className="space-y-1.5 pl-2">
+                        {Object.entries(viewingSubmission.documentIssues)
+                          .filter(([, val]) => val && typeof val === "object" && "reason" in val)
+                          .map(([docType, issue]) => {
+                            const i = issue as { quality?: string; reason?: string };
+                            return (
+                              <div key={docType} className="flex items-start gap-2 text-xs">
+                                <ShieldAlert className="w-3 h-3 text-red-500 shrink-0 mt-0.5" />
+                                <div className="flex-1 min-w-0">
+                                  <span className="text-foreground capitalize">
+                                    {docType.replace(/_/g, " ")}:{" "}
+                                  </span>
+                                  <span className="text-red-600">{i.reason}</span>
+                                  {i.quality && (
+                                    <span className="ml-1.5 text-[10px] font-mono px-1 py-0.5 rounded bg-red-100 text-red-700 uppercase">
+                                      {i.quality.replace(/_/g, " ")}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                {/* Rejection reasons — only present for current submission */}
+                {viewingSubmission.rejectionReasons &&
+                  viewingSubmission.rejectionReasons.length > 0 && (
+                    <div>
+                      <p className="text-muted-foreground mb-1">Issues:</p>
+                      <ul className="space-y-1 pl-3">
+                        {viewingSubmission.rejectionReasons.map((r, i) => (
+                          <li key={i} className="text-red-600 list-disc">
+                            {r}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {/* Documents with images — only present for current submission */}
+                {viewingSubmission.documents && viewingSubmission.documents.length > 0 && (
+                  <div>
+                    <p className="text-muted-foreground mb-2">Documents:</p>
+                    <div className="grid grid-cols-3 gap-3">
+                      {viewingSubmission.documents.map((doc) => (
+                        <div key={doc.id} className="space-y-1">
+                          <p className="text-[10px] text-muted-foreground capitalize">
+                            {doc.documentType.replace(/_/g, " ")}
+                          </p>
+                          <div className="aspect-square rounded-md overflow-hidden border border-border">
+                            <img
+                              src={doc.cloudinaryUrl}
+                              alt={doc.documentType}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
