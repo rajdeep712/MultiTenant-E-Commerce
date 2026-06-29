@@ -22,7 +22,7 @@ export async function verifySubmission(submissionId: string) {
     include: {
       documents: true,
 
-      application: true,
+      application: true
     },
   });
 
@@ -53,15 +53,15 @@ export async function verifySubmission(submissionId: string) {
       break;
 
     case "SMALL_BUSINESS":
-      verifySmallBusiness(submission.application, extracted, riskEngine);
+      await verifySmallBusiness(submission.application, extracted, riskEngine);
       break;
 
     case "BRAND":
-      verifyBrand(submission.application, extracted, riskEngine);
+      await verifyBrand(submission.application, extracted, riskEngine);
       break;
 
     case "COMPANY":
-      verifyCompany(submission.application, extracted, riskEngine);
+      await verifyCompany(submission.application, extracted, riskEngine);
       break;
   }
 

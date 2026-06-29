@@ -60,6 +60,7 @@ export function verifyIndividual(
     riskEngine.add(-25, `GST Certificate is valid.`);
   }
   if (gst && gst.gstNumber.substring(2, 12) === extraInfo.panNumber) {
-    riskEngine.add(-25, "GST is registred with the given PAN card.");
+    riskEngine.add(-20, "GST is registred with the given PAN card.");
   }
+
 }

@@ -1,7 +1,9 @@
+import axios from "axios";
+import { verifyGSTIN } from "../../utils/verifyGSTIN.js";
 import { compareNames } from "./comparison.service.js";
 import { RiskEngine } from "./riskEngine.service.js";
 
-export function verifySmallBusiness(
+export async function verifySmallBusiness(
   application: any,
   extracted: Record<string, any>,
   riskEngine: RiskEngine,
@@ -89,5 +91,66 @@ export function verifySmallBusiness(
   // check trade license number
   if (tl && tl.tradeLicenseNumber === extraInfo.tradeLicenseNumber) {
     riskEngine.add(-25, `Trade license is valid.`);
+  }
+
+
+  // Check GSTIN from API
+  const response = await axios.get(`http://sheet.gstincheck.co.in/check/${process.env.GSTIN_API_KEY}/${extraInfo.gstNumber}`).catch((error) => null);
+
+  if (response && response?.data) {
+    if (!response.data.flag) {
+      riskEngine.add(
+        80,
+        "GSTIN was not found in Government records.",
+      );
+
+      return;
+    }
+
+    const govt = response.data;
+
+    // --------------------------
+    // GST Status
+    // --------------------------
+    switch (govt.sts?.toLowerCase()) {
+      case "active":
+        riskEngine.add(-10, "GST is active.");
+        break;
+
+      case "cancelled":
+        riskEngine.add(
+          60,
+          "GST registration is cancelled.",
+        );
+        break;
+
+      case "suspended":
+        riskEngine.add(
+          80,
+          "GST registration is suspended.",
+        );
+        break;
+
+      default:
+        riskEngine.add(
+          25,
+          `GST status is ${govt.sts}.`,
+        );
+    }
+
+    if (govt.data.lgnm && compareNames(govt.data.lgnm, extraInfo.ownerName) < 0.8) {
+      riskEngine.add(
+        50,
+        `GST Legal Name mismatch. You entered ${extraInfo.ownerName} as your name during form filling and GST records shows ${govt.data.lgnm} as your name.`,
+      );
+    }
+
+
+    if (govt.data.tradeName && compareNames(govt.data.tradeName, extraInfo.businessName) < 0.8) {
+      riskEngine.add(
+        30,
+        `GST trade Name mismatch. You entered ${extraInfo.businessName} as your business name during form filling and GST records shows ${govt.data.tradeName} as your business name.`,
+      );
+    }
   }
 }

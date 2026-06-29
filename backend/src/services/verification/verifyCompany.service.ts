@@ -1,3 +1,4 @@
+import axios from "axios";
 import { compareNames } from "./comparison.service.js";
 import { RiskEngine } from "./riskEngine.service.js";
 
@@ -40,7 +41,7 @@ const cinStateMap: Record<string, string> = {
   WB: "West Bengal",
 };
 
-export function verifyCompany(
+export async function verifyCompany(
   application: any,
   extracted: Record<string, any>,
   riskEngine: RiskEngine,
@@ -162,5 +163,62 @@ export function verifyCompany(
       30,
       `Trade License number mismatch. You entered ${extraInfo.tradeLicenseNumber} during form filling and our system finds ${tl.tradeLicenseNumber} in the Trade License.`,
     );
+  }
+
+
+
+
+  // GST Fetch API
+  // Check GSTIN from API
+  const response = await axios.get(`http://sheet.gstincheck.co.in/check/${process.env.GSTIN_API_KEY}/${extraInfo.gstNumber}`).catch((error) => null);
+
+  if (response && response?.data) {
+    if (!response.data.flag) {
+      riskEngine.add(
+        80,
+        "GSTIN was not found in Government records.",
+      );
+
+      return;
+    }
+
+    const govt = response.data;
+
+    // --------------------------
+    // GST Status
+    // --------------------------
+    switch (govt.sts?.toLowerCase()) {
+      case "active":
+        riskEngine.add(-10, "GST is active.");
+        break;
+
+      case "cancelled":
+        riskEngine.add(
+          60,
+          "GST registration is cancelled.",
+        );
+        break;
+
+      case "suspended":
+        riskEngine.add(
+          80,
+          "GST registration is suspended.",
+        );
+        break;
+
+      default:
+        riskEngine.add(
+          25,
+          `GST status is ${govt.sts}.`,
+        );
+    }
+
+
+    if (govt.data.tradeName && compareNames(govt.data.tradeName, extraInfo.companyLegalName) < 0.8) {
+      riskEngine.add(
+        30,
+        `GST trade Name mismatch. You entered ${extraInfo.companyLegalName} as your business name during form filling and GST records shows ${govt.data.tradeName} as your business name.`,
+      );
+    }
   }
 }

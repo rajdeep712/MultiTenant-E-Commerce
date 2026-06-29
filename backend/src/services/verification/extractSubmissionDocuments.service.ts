@@ -43,6 +43,8 @@ export async function extractSubmissionDocuments(
     extracted[document.documentType] = result.data;
   }
 
+
+
   return {
     extracted,
     issues,

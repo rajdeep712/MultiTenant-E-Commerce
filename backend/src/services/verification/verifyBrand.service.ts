@@ -1,7 +1,8 @@
+import axios from "axios";
 import { compareNames } from "./comparison.service.js";
 import { RiskEngine } from "./riskEngine.service.js";
 
-export function verifyBrand(
+export async function verifyBrand(
   application: any,
   extracted: Record<string, any>,
   riskEngine: RiskEngine,
@@ -91,5 +92,63 @@ export function verifyBrand(
   //Trademark Certificate
   if (tc && tc.tcNumber !== extraInfo.trademarkNumber) {
     riskEngine.add(-25, `Trademark Certificate is valid.`);
+  }
+
+
+
+
+  // GST fetch from API
+  // Check GSTIN from API
+  const response = await axios.get(`http://sheet.gstincheck.co.in/check/${process.env.GSTIN_API_KEY}/${extraInfo.gstNumber}`).catch((error) => null);
+
+  if (response && response?.data) {
+    if (!response.data.flag) {
+      riskEngine.add(
+        80,
+        "GSTIN was not found in Government records.",
+      );
+
+      return;
+    }
+
+    const govt = response.data;
+
+    // --------------------------
+    // GST Status
+    // --------------------------
+    switch (govt.sts?.toLowerCase()) {
+      case "active":
+        riskEngine.add(-10, "GST is active.");
+        break;
+
+      case "cancelled":
+        riskEngine.add(
+          60,
+          "GST registration is cancelled.",
+        );
+        break;
+
+      case "suspended":
+        riskEngine.add(
+          80,
+          "GST registration is suspended.",
+        );
+        break;
+
+      default:
+        riskEngine.add(
+          25,
+          `GST status is ${govt.sts}.`,
+        );
+    }
+
+
+
+    if (govt.data.tradeName && compareNames(govt.data.tradeName, extraInfo.legalEntityName) < 0.8) {
+      riskEngine.add(
+        30,
+        `GST trade Name mismatch. You entered ${extraInfo.legalEntityName} as your business name during form filling and GST records shows ${govt.data.tradeName} as your business name.`,
+      );
+    }
   }
 }
