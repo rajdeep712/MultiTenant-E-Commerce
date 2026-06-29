@@ -1,5 +1,5 @@
-import { ThemeStudio } from '@/components/seller/theme-studio/theme-studio';
+import StoreCustomization from '@/components/seller/store-customization/store-customization';
 
 export default function Page() {
-  return <ThemeStudio />;
+  return <StoreCustomization />;
 }
