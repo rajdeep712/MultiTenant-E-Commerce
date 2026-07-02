@@ -2,20 +2,23 @@ import { Mail, Instagram, Twitter, Compass } from 'lucide-react';
 
 interface FooterProps {
   setActivePage: (page: 'home' | 'shop' | 'details' | 'checkout' | 'orders') => void;
+  logo?: string | null;
 }
 
-export default function Footer({ setActivePage }: FooterProps) {
+export default function Footer({ setActivePage, logo }: FooterProps) {
   return (
     <footer id="storefront-footer" className="bg-[#0B0805] text-white pt-24 pb-12 select-none border-t border-[#ECE8E3]/10">
       <div id="footer-inner" className="max-w-7xl mx-auto px-6 md:px-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-12 lg:gap-16 pb-16 border-b border-[#ECE8E3]/10">
         
         {/* Column 1: Brand & Bio */}
         <div id="footer-col-brand" className="col-span-1 lg:col-span-4 space-y-6 text-left">
-          <span
-            className="text-xl font-bold tracking-[0.25em] font-['Space_Grotesk'] block"
-          >
-            AETHER
-          </span>
+          {logo ? (
+            <img src={logo} alt="Store" className="h-10 w-auto" />
+          ) : (
+            <span className="text-xl font-bold tracking-[0.25em] font-['Space_Grotesk'] block">
+              AETHER
+            </span>
+          )}
           <p className="text-xs text-white/50 leading-relaxed font-sans max-w-sm">
             Aether is a premium boutique design storefront, optimized for the Marketly e-commerce multitenancy system. Hand-crafted in Scandinavia to embody absolute structural restraint and material honesty.
           </p>

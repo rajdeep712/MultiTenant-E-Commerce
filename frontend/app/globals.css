@@ -255,3 +255,34 @@ html.lenis body {
     background-size: 100% 100%, 8px 8px;
   }
 }
+
+.input-field {
+  @apply w-full rounded-xl border border-[#e0ebe4] px-3 py-2.5 text-sm text-[#224c44] outline-none transition;
+}
+
+.input-field:focus {
+  @apply border-[#2dc088] ring-1 ring-[#2dc088]/30;
+}
+
+.input-field::placeholder {
+  @apply text-[#6d9d87]/60;
+}
+
+/* Sidebar scrollbar */
+[data-sidebar="content"] {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--sidebar-foreground) / 0.15) transparent;
+}
+[data-sidebar="content"]::-webkit-scrollbar {
+  width: 4px;
+}
+[data-sidebar="content"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+[data-sidebar="content"]::-webkit-scrollbar-thumb {
+  background: hsl(var(--sidebar-foreground) / 0.15);
+  border-radius: 999px;
+}
+[data-sidebar="content"]::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--sidebar-foreground) / 0.3);
+}

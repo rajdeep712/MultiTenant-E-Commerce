@@ -6,6 +6,13 @@ import {
   sellerDocumentUploadController,
   sellerPreviousSubmissionDetailsController,
 } from "../controllers/seller.controller.js";
+import {
+  getCategoriesController,
+  proceedToStoreSetupController,
+  generateLogosController,
+  setupStoreController,
+  saveCustomizationController,
+} from "../controllers/storeSetup.controller.js";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { requireOnboardingStep } from "../middleware/sellerOnboarding.middleware.js";
 import {
@@ -56,6 +63,38 @@ sellerRouter.post(
   ]),
   sellerDocumentValidate,
   sellerDocumentUploadController,
+);
+
+// Step 4: Review accept — sets reviewAccept = true
+sellerRouter.post(
+  "/proceed-to-store-setup",
+  requireOnboardingStep("reviewAccept"),
+  proceedToStoreSetupController,
+);
+
+// Categories
+sellerRouter.get("/categories", getCategoriesController);
+
+// AI logo generation
+sellerRouter.post(
+  "/generate-logos",
+  requireOnboardingStep("storeSetup"),
+  generateLogosController,
+);
+
+// Step 5: Store setup — create the store
+sellerRouter.post(
+  "/store-setup",
+  requireOnboardingStep("storeSetup"),
+  upload.single("logo"),
+  setupStoreController,
+);
+
+// Step 6: Save store customization (template, preset, editor state)
+sellerRouter.post(
+  "/save-customization",
+  requireOnboardingStep("customization"),
+  saveCustomizationController,
 );
 
 export default sellerRouter;

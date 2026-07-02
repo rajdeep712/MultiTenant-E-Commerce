@@ -91,7 +91,7 @@ export function UnderManualReviewStep() {
 
 interface ApprovedProps {
   info: SubmissionInfo | null;
-  onProceed: () => void;
+  onProceed: (storeData: { storeName: string; storeSlug: string; storeDescription: string | null }) => void;
 }
 
 export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
@@ -101,8 +101,10 @@ export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
   const handleProceed = async () => {
     setLoading(true);
     try {
-      await api.post("/seller/proceed-to-store-setup");
-      onProceed();
+      const res = await api.post("/seller/proceed-to-store-setup");
+      if (res.data.success) {
+        onProceed(res.data.data);
+      }
     } catch (err) {
       console.error(err);
     } finally {

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Monitor, ShoppingBag, Home, Sparkles, Sofa } from 'lucide-react';
 import { PRESETS as PULSE_PRESETS } from '@/templates/pulse/data';
 import { PRESETS as AETHER_PRESETS } from '@/templates/aether/data';
 
@@ -35,6 +36,14 @@ export const TEMPLATE_META = {
       { key: 'beauty', label: 'Beauty', description: 'Luxury skincare, cosmetics' },
     ] as PresetOption[],
   },
+};
+
+export const PRESET_ICONS: Record<string, React.ReactNode> = {
+  electronics: React.createElement(Monitor, { className: 'w-4 h-4' }),
+  fashion: React.createElement(ShoppingBag, { className: 'w-4 h-4' }),
+  home: React.createElement(Home, { className: 'w-4 h-4' }),
+  beauty: React.createElement(Sparkles, { className: 'w-4 h-4' }),
+  furniture: React.createElement(Sofa, { className: 'w-4 h-4' }),
 };
 
 export function getPresetData(template: TemplateName, presetKey: string) {

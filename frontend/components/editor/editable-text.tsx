@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useContext, useEffect } from 'react';
 import { useNode } from '@craftjs/core';
 import { EditorEnabledContext } from './editor-context';
+import { useActiveEdit } from './active-edit-context';
 
 interface EditableTextProps {
   propKey: string;
@@ -49,10 +50,12 @@ function EditableTextInner({
   placeholder,
   multiline,
 }: Required<Pick<EditableTextProps, 'propKey' | 'tagName' | 'className' | 'placeholder' | 'multiline'>> & { children: React.ReactNode }) {
-  const { actions: { setProp }, props: nodeProps, selected } = useNode((node) => ({
+  const { actions: { setProp }, props: nodeProps, nodeId } = useNode((node) => ({
     props: node.data.props,
     selected: node.events.selected,
+    nodeId: node.id,
   }));
+  const { setActive } = useActiveEdit();
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -66,7 +69,8 @@ function EditableTextInner({
     e.stopPropagation();
     setDraft(String(displayValue));
     setEditing(true);
-  }, [displayValue]);
+    setActive({ nodeId, propKey });
+  }, [displayValue, nodeId, propKey, setActive]);
 
   useEffect(() => {
     if (editing) {
@@ -74,13 +78,24 @@ function EditableTextInner({
     }
   }, [editing]);
 
+  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const value = e.target.value;
+    setDraft(value);
+    setProp((p: any) => { p[propKey] = value; });
+  }, [propKey, setProp]);
+
+  const stopEditing = useCallback(() => {
+    setEditing(false);
+    setActive(null);
+  }, [setActive]);
+
   const save = useCallback(() => {
     const trimmed = draft.trim();
     if (trimmed !== String(displayValue)) {
       setProp((p: any) => { p[propKey] = trimmed; });
     }
-    setEditing(false);
-  }, [draft, displayValue, propKey, setProp]);
+    stopEditing();
+  }, [draft, displayValue, propKey, setProp, stopEditing]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !multiline) {
@@ -89,9 +104,9 @@ function EditableTextInner({
     }
     if (e.key === 'Escape') {
       setDraft(String(displayValue));
-      setEditing(false);
+      stopEditing();
     }
-  }, [save, multiline, displayValue]);
+  }, [save, multiline, displayValue, stopEditing]);
 
   if (editing) {
     const inputClass = `${className || ''} border-0 border-b-2 border-blue-400 bg-transparent outline-none px-0 py-0 w-full`;
@@ -100,7 +115,7 @@ function EditableTextInner({
         <textarea
           ref={inputRef as any}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={handleChange}
           onBlur={save}
           onKeyDown={handleKeyDown}
           className={`${inputClass} resize-none`}
@@ -114,7 +129,7 @@ function EditableTextInner({
         ref={inputRef as any}
         type="text"
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={handleChange}
         onBlur={save}
         onKeyDown={handleKeyDown}
         className={inputClass}

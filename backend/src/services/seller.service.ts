@@ -112,10 +112,34 @@ export const getSellerStatus = async (userId: string) => {
       });
     }
 
+    let store: { logo: string | null; name: string; slug: string; template: string | null; preset: string | null; editorState: string | null } | null = null;
+    if (user.sellerOnboarding.storeSetup) {
+      const storeRecord = await prisma.store.findFirst({
+        where: { ownerId: userId },
+        select: { logo: true, name: true, slug: true, template: true, preset: true, editorState: true },
+      });
+      if (storeRecord) {
+        store = {
+          logo: storeRecord.logo,
+          name: storeRecord.name,
+          slug: storeRecord.slug,
+          template: storeRecord.template,
+          preset: storeRecord.preset,
+          editorState: storeRecord.editorState,
+        };
+      }
+    }
+
     return successResponse("Seller status.", {
       hasApplication: true,
       pageToRender,
       businessType: user.sellerApplication.businessType,
+      sellerApplication: {
+        storeName: user.sellerApplication.storeName,
+        storeSlug: user.sellerApplication.storeSlug,
+        storeDescription: user.sellerApplication.storeDescription,
+      },
+      store,
       name: user.name,
       email: user.email,
     });

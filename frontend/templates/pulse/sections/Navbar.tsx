@@ -13,6 +13,7 @@ interface NavbarProps {
   onOpenWishlist: () => void;
   onOpenSearch: () => void;
   announcementVisible?: boolean;
+  logo?: string | null;
 }
 
 export default function Navbar({
@@ -24,6 +25,7 @@ export default function Navbar({
   onOpenWishlist,
   onOpenSearch,
   announcementVisible = true,
+  logo,
 }: NavbarProps) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -55,8 +57,12 @@ export default function Navbar({
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between">
-            <button onClick={() => handleNavigate('home')} className="text-2xl font-bold tracking-tighter text-gray-900">
-              PULSE<span className="text-blue-600">.</span>
+            <button onClick={() => handleNavigate('home')} className="flex items-center">
+              {logo ? (
+                <img src={logo} alt="Store" className="h-8 w-auto" />
+              ) : (
+                <span className="text-2xl font-bold tracking-tighter text-gray-900">PULSE<span className="text-blue-600">.</span></span>
+              )}
             </button>
 
             <nav className="hidden md:flex items-center gap-8">
@@ -130,7 +136,11 @@ export default function Navbar({
               className="fixed top-0 right-0 h-full w-4/5 max-w-sm bg-white border-l z-50 p-6 shadow-xl flex flex-col md:hidden"
             >
               <div className="flex items-center justify-between mb-8">
-                <span className="text-2xl font-bold tracking-tighter text-gray-900">PULSE<span className="text-blue-600">.</span></span>
+                {logo ? (
+                  <img src={logo} alt="Store" className="h-8 w-auto" />
+                ) : (
+                  <span className="text-2xl font-bold tracking-tighter text-gray-900">PULSE<span className="text-blue-600">.</span></span>
+                )}
                 <button onClick={() => setMobileMenuOpen(false)} className="p-2 hover:bg-gray-100 rounded-full">
                   <X className="w-5 h-5" />
                 </button>

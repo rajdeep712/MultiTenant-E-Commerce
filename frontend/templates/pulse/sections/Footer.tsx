@@ -5,17 +5,22 @@ import { Instagram, Twitter, Facebook, Youtube } from 'lucide-react';
 
 interface FooterProps {
   setActivePage: (page: string) => void;
+  logo?: string | null;
 }
 
-export default function Footer({ setActivePage }: FooterProps) {
+export default function Footer({ setActivePage, logo }: FooterProps) {
   return (
     <footer className="bg-white border-t border-gray-200 mt-20 relative overflow-hidden">
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[1px] bg-gradient-to-r from-transparent via-blue-500/50 to-transparent" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-12">
           <div className="space-y-6">
-            <button onClick={() => setActivePage('home')} className="text-3xl font-bold tracking-tighter text-gray-900">
-              PULSE<span className="text-blue-600">.</span>
+            <button onClick={() => setActivePage('home')} className="flex items-center">
+              {logo ? (
+                <img src={logo} alt="Store" className="h-10 w-auto" />
+              ) : (
+                <span className="text-3xl font-bold tracking-tighter text-gray-900">PULSE<span className="text-blue-600">.</span></span>
+              )}
             </button>
             <p className="text-gray-500 max-w-xs text-sm leading-relaxed">
               The future of shopping is here. Experience premium products with lightning-fast delivery and unparalleled customer service.

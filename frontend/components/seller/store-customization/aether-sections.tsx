@@ -45,15 +45,14 @@ function SectionWrap({ children, label }: { children: React.ReactNode; label: st
             x="2" y="2"
             width="calc(100% - 4px)" height="calc(100% - 4px)"
             fill="none"
-            stroke={selected ? '#6b7280' : '#9ca3af'}
             strokeWidth={selected ? 2 : 1.5}
             strokeDasharray={selected ? 'none' : '6 6'}
             rx="4"
-            className={selected ? '' : 'animate-dash-rotate'}
+            className={`${selected ? 'stroke-foreground/60' : 'stroke-foreground/35'} ${selected ? '' : 'animate-dash-rotate'}`}
           />
         </svg>
       )}
-      <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity bg-white/90 backdrop-blur-sm rounded-full px-2 py-1 shadow-sm border border-gray-200 text-[10px] font-medium text-gray-500">
+      <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity bg-background/90 backdrop-blur-sm rounded-full px-2 py-1 shadow-sm border border-border text-[10px] font-medium text-muted-foreground">
         <GripVertical className="w-3 h-3" />
         {label}
       </div>
@@ -95,13 +94,13 @@ function NavbarSettings() {
   );
 }
 
-export const AetherNavbarComponent = ({ visible = true }: { visible?: boolean }) => {
+export const AetherNavbarComponent = ({ visible = true, logo }: { visible?: boolean; logo?: string | null }) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Navbar">
       <div>
         <style>{'#storefront-header { position: relative !important; top: auto !important; left: auto !important; right: auto !important; z-index: auto !important; }'}</style>
-        <AetherNavbar activePage="home" setActivePage={() => {}} cartCount={0} wishlistCount={0} onOpenCart={() => {}} onOpenWishlist={() => {}} onOpenSearch={() => {}} />
+        <AetherNavbar activePage="home" setActivePage={() => {}} cartCount={0} wishlistCount={0} onOpenCart={() => {}} onOpenWishlist={() => {}} onOpenSearch={() => {}} logo={logo} />
       </div>
     </SectionWrap>
   );
@@ -114,8 +113,8 @@ function HeroSettings() {
   return (
     <SettingsPanel title="Hero Section" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Headings">
-        <TextField label="Tagline" value={props.tagline} onChange={(v) => setProp((p: any) => { p.tagline = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Tagline" rows={2} value={props.tagline} onChange={(v) => setProp((p: any) => { p.tagline = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Description" value={props.description} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Buttons">
@@ -154,7 +153,7 @@ function FeaturedCategoriesSettings() {
     <SettingsPanel title="Featured Categories" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Header">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Description" value={props.description} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Category 1">
@@ -196,7 +195,7 @@ function CollectionBannerSettings() {
     <SettingsPanel title="Collection Banner" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Content">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Text" value={props.text} onChange={(v) => setProp((p: any) => { p.text = v; })} rows={2} />
         <TextField label="Button Text" value={props.buttonText} onChange={(v) => setProp((p: any) => { p.buttonText = v; })} />
       </SettingsSection>
@@ -224,7 +223,7 @@ function FeaturedProductsSettings() {
     <SettingsPanel title="Featured Products" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Header">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Description" value={props.description} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={2} />
       </SettingsSection>
       <div className="bg-gray-50/80 rounded-xl px-3.5 py-3 border border-gray-100">
@@ -251,7 +250,7 @@ function BrandStorySettings() {
     <SettingsPanel title="Brand Story" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Header">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Story Text" value={props.storyText} onChange={(v) => setProp((p: any) => { p.storyText = v; })} rows={3} />
       </SettingsSection>
       <SettingsSection title="Statistics">
@@ -321,7 +320,7 @@ function TestimonialsSettings() {
     <SettingsPanel title="Testimonials" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Header">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
       </SettingsSection>
       <SettingsSection title="Review 1">
         <TextAreaField label="Review Text" value={props.rev1Text} onChange={(v) => setProp((p: any) => { p.rev1Text = v; })} rows={2} />
@@ -359,23 +358,23 @@ function FAQSettings() {
     <SettingsPanel title="FAQ" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Header">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Description" value={props.description} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Question 1">
-        <TextField label="Question" value={props.faq1Q} onChange={(v) => setProp((p: any) => { p.faq1Q = v; })} />
+        <TextAreaField label="Question" rows={2} value={props.faq1Q} onChange={(v) => setProp((p: any) => { p.faq1Q = v; })} />
         <TextAreaField label="Answer" value={props.faq1A} onChange={(v) => setProp((p: any) => { p.faq1A = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Question 2">
-        <TextField label="Question" value={props.faq2Q} onChange={(v) => setProp((p: any) => { p.faq2Q = v; })} />
+        <TextAreaField label="Question" rows={2} value={props.faq2Q} onChange={(v) => setProp((p: any) => { p.faq2Q = v; })} />
         <TextAreaField label="Answer" value={props.faq2A} onChange={(v) => setProp((p: any) => { p.faq2A = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Question 3">
-        <TextField label="Question" value={props.faq3Q} onChange={(v) => setProp((p: any) => { p.faq3Q = v; })} />
+        <TextAreaField label="Question" rows={2} value={props.faq3Q} onChange={(v) => setProp((p: any) => { p.faq3Q = v; })} />
         <TextAreaField label="Answer" value={props.faq3A} onChange={(v) => setProp((p: any) => { p.faq3A = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Question 4">
-        <TextField label="Question" value={props.faq4Q} onChange={(v) => setProp((p: any) => { p.faq4Q = v; })} />
+        <TextAreaField label="Question" rows={2} value={props.faq4Q} onChange={(v) => setProp((p: any) => { p.faq4Q = v; })} />
         <TextAreaField label="Answer" value={props.faq4A} onChange={(v) => setProp((p: any) => { p.faq4A = v; })} rows={2} />
       </SettingsSection>
     </SettingsPanel>
@@ -399,7 +398,7 @@ function ContactSettings() {
     <SettingsPanel title="Contact" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
       <SettingsSection title="Header">
         <TextField label="Badge" value={props.badgeText} onChange={(v) => setProp((p: any) => { p.badgeText = v; })} />
-        <TextField label="Heading" value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
+        <TextAreaField label="Heading" rows={2} value={props.heading} onChange={(v) => setProp((p: any) => { p.heading = v; })} />
         <TextAreaField label="Description" value={props.description} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={2} />
       </SettingsSection>
       <SettingsSection title="Address">
@@ -476,11 +475,11 @@ function FooterSettings() {
   );
 }
 
-export const AetherFooterComponent = ({ visible = true }: { visible?: boolean }) => {
+export const AetherFooterComponent = ({ visible = true, logo }: { visible?: boolean; logo?: string | null }) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Footer">
-      <AetherFooter setActivePage={() => {}} />
+      <AetherFooter setActivePage={() => {}} logo={logo} />
     </SectionWrap>
   );
 };

@@ -2,10 +2,11 @@
 
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 import { AnimatedSpinner } from "@/components/ui/animated-spinner";
 import type { OnboardingStep, BusinessType, OnboardingUser } from "./types";
 import { AccountSetupStep } from "./steps/account-setup";
@@ -176,6 +177,7 @@ function ProgressPanel({
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export function SellerOnboardingPage() {
+  const router = useRouter();
   const [step, setStep] = useState<OnboardingStep | null>(
     null
   );
@@ -246,15 +248,30 @@ export function SellerOnboardingPage() {
       try {
         const res = await api.get("/seller/status");
         const data = res.data.data;
+
+        if (data.pageToRender === "store-setup") {
+          router.replace("/seller/store-setup");
+          return;
+        }
+
+        if (data.pageToRender === "customization") {
+          router.replace("/seller/store-customization");
+          return;
+        }
+
+        if (data.pageToRender === "completed") {
+          router.replace("/seller/dashboard");
+          return;
+        }
+
         setStep(mapPageToStep(data.pageToRender));
         setBusinessType(data.businessType || null);
         setSubmissionInfo(data.info || null);
         setTotalSubmissions(data.noOfSubmissions || 0);
-        // User info from the token/session — fallback
         setUser({ name: data.name || "", email: data.email || "" });
+        setLoading(false);
       } catch {
         setError("Unable to load. Please try again.");
-      } finally {
         setLoading(false);
       }
     })();
@@ -265,7 +282,7 @@ export function SellerOnboardingPage() {
   if (loading) {
     return (
       <main className="fixed inset-0 bg-[#f9f9f8] flex items-center justify-center">
-        <Loader2 className="w-5 h-5 animate-spin text-foreground/30" />
+        <div className="w-5 h-5 rounded-full border-2 border-foreground/30 border-t-foreground animate-spin" />
       </main>
     );
   }
@@ -487,8 +504,9 @@ export function SellerOnboardingPage() {
                 >
                   <ReviewApprovedStep
                     info={submissionInfo}
-                    onProceed={() => {
-                      /* Navigate to store setup */
+                    onProceed={(storeData) => {
+                      sessionStorage.setItem("store-setup", JSON.stringify(storeData));
+                      router.push("/seller/store-setup");
                     }}
                   />
                 </motion.div>

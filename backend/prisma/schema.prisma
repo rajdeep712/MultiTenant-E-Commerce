@@ -104,6 +104,10 @@ model Store {
   logo        String?
   banner      String?
   domain      String?
+  categories  String[]
+  template    String?
+  preset      String?
+  editorState String?
   isActive    Boolean  @default(true)
   ownerId     String
   createdAt   DateTime @default(now())
