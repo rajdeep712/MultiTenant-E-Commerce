@@ -22,11 +22,11 @@ export function LoadingSplash({ onComplete }: { onComplete: () => void }) {
         }
         @keyframes glow-pulse {
           0%, 100% {
-            filter: drop-shadow(0 0 6px rgba(45,192,136,0.3));
+            filter: drop-shadow(0 0 6px var(--glow-color));
             opacity: 0.8;
           }
           50% {
-            filter: drop-shadow(0 0 28px rgba(45,192,136,0.7));
+            filter: drop-shadow(0 0 28px var(--glow-color));
             opacity: 1;
           }
         }
@@ -43,12 +43,13 @@ export function LoadingSplash({ onComplete }: { onComplete: () => void }) {
         className={`${phase === 'glow' ? 'animate-[glow-pulse_1.2s_ease-in-out_infinite]' : ''}`}
         style={{
           animation: phase === 'draw' ? 'draw-m 1.4s ease-out forwards' : undefined,
-        }}
+          '--glow-color': 'var(--accent, rgba(45,192,136,0.3))',
+        } as React.CSSProperties}
       >
         <path
           d={M_PATH}
           fill="none"
-          stroke="#2dc088"
+          stroke="var(--accent, #2dc088)"
           strokeWidth="16"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -63,11 +64,14 @@ export function LoadingSplash({ onComplete }: { onComplete: () => void }) {
       {phase === 'glow' && (
         <div
           className="mt-6 flex items-center gap-1.5"
-          style={{ animation: 'glow-pulse 1.2s ease-in-out infinite' }}
+          style={{
+            animation: 'glow-pulse 1.2s ease-in-out infinite',
+            '--glow-color': 'var(--accent, rgba(45,192,136,0.3))',
+          } as React.CSSProperties}
         >
-          <span className="h-2 w-2 rounded-full bg-[#2dc088]" />
-          <span className="h-2 w-2 rounded-full bg-[#2dc088] opacity-60" />
-          <span className="h-2 w-2 rounded-full bg-[#2dc088] opacity-30" />
+          <span className="h-2 w-2 rounded-full bg-[var(--accent,#2dc088)]" />
+          <span className="h-2 w-2 rounded-full bg-[var(--accent,#2dc088)] opacity-60" />
+          <span className="h-2 w-2 rounded-full bg-[var(--accent,#2dc088)] opacity-30" />
         </div>
       )}
     </div>

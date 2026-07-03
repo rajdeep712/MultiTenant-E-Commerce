@@ -86,7 +86,7 @@ export function AppSidebar() {
               const isActive = pathname === item.path;
               return (
                 <SidebarMenuItem key={item.path}>
-                  <SidebarMenuButton asChild isActive={isActive} tooltip={item.label}>
+                  <SidebarMenuButton asChild isActive={isActive} tooltip={item.label} className={isActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
                     <Link href={item.path}>
                       <item.icon />
                       <span>{item.label}</span>
@@ -135,7 +135,7 @@ export function AppSidebar() {
                 <Collapsible asChild key={group.label} defaultOpen={isGroupActive} className="group/collapsible">
                   <SidebarMenuItem>
                     <CollapsibleTrigger asChild>
-                      <SidebarMenuButton tooltip={group.label}>
+                      <SidebarMenuButton tooltip={group.label} className={isGroupActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
                         <group.icon />
                         <span>{group.label}</span>
                         <ChevronRight className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
@@ -147,7 +147,7 @@ export function AppSidebar() {
                           const isSubActive = pathname === sub.path;
                           return (
                             <SidebarMenuSubItem key={sub.path}>
-                              <SidebarMenuSubButton asChild isActive={isSubActive}>
+                              <SidebarMenuSubButton asChild isActive={isSubActive} className={isSubActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
                                 <Link href={sub.path}>
                                   <span>{sub.label}</span>
                                 </Link>
@@ -172,7 +172,7 @@ export function AppSidebar() {
               const isActive = pathname === link.path;
               return (
                 <SidebarMenuItem key={link.path}>
-                  <SidebarMenuButton asChild isActive={isActive} tooltip={link.label}>
+                  <SidebarMenuButton asChild isActive={isActive} tooltip={link.label} className={isActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
                     <Link href={link.path}>
                       <link.icon />
                       <span>{link.label}</span>

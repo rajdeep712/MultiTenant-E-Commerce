@@ -66,7 +66,6 @@ export function ProductsPage() {
   const [selectedStatus, setSelectedStatus] = useState<ProductStatus>("Published");
   const [selectedCategory, setSelectedCategory] = useState("Electronics");
   const [targetProductId, setTargetProductId] = useState<string | null>(null);
-
   const actionTargets = targetProductId ? [targetProductId] : selected;
   const actionCount = actionTargets.length;
   const targetProduct = targetProductId ? PRODUCTS.find((p) => p.id === targetProductId) : null;
@@ -95,36 +94,36 @@ export function ProductsPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-[#043b3b]">Products</h1>
-          <p className="text-sm text-[#6d9d87]">{PRODUCTS.length} products in catalog</p>
+          <h1 className="text-xl font-bold text-foreground">Products</h1>
+          <p className="text-sm text-muted-foreground">{PRODUCTS.length} products in catalog</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
             <FileSpreadsheet className="h-3.5 w-3.5" /> Bulk Upload
           </button>
-          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
             <Upload className="h-3.5 w-3.5" /> Import CSV
           </button>
-          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
             <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
-          <Link href="/seller/dashboard/products/new" className="flex items-center gap-1.5 rounded-lg bg-[#2dc088] px-3.5 py-2 text-xs font-semibold text-[#043b3b] hover:bg-[#24a375]">
+          <Link href="/seller/dashboard/products/new" className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90">
             <Plus className="h-3.5 w-3.5" /> Add Product
           </Link>
         </div>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="flex flex-1 items-center gap-2 rounded-xl border border-border bg-white px-3 py-2">
-          <Search className="h-4 w-4 text-[#6d9d87]" />
+        <div className="flex flex-1 items-center gap-2 rounded-xl border border-border bg-background px-3 py-2">
+          <Search className="h-4 w-4 text-muted-foreground" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, SKU, or tags..."
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-[#6d9d87]/60"
+            className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
           />
           {search && (
-            <button onClick={() => setSearch("")} className="text-[#6d9d87] hover:text-[#224c44]">
+            <button onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
               <X className="h-3.5 w-3.5" />
             </button>
           )}
@@ -132,12 +131,12 @@ export function ProductsPage() {
         <button
           onClick={() => setShowFilters(!showFilters)}
           className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-            showFilters ? "border-[#2dc088] bg-[#ccfbc3]/20 text-[#043b3b]" : "border-border text-[#224c44] hover:bg-[#f0f7f0]"
+            showFilters ? "border-accent bg-accent/15 text-accent-foreground" : "border-border text-foreground hover:bg-muted"
           }`}
         >
           <Filter className="h-3.5 w-3.5" /> Filters
           {(filterCategory !== "All" || filterBrand !== "All" || filterMinPrice || filterMaxPrice) && (
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#2dc088] text-[9px] font-bold text-[#043b3b]">!</span>
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground">!</span>
           )}
         </button>
       </div>
@@ -151,29 +150,29 @@ export function ProductsPage() {
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="grid gap-3 rounded-xl border border-border bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 rounded-xl border border-border bg-background p-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="text-[10px] font-medium text-[#6d9d87] uppercase tracking-wide">Category</label>
+                <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Category</label>
                 <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="input-field mt-1 text-xs">
                   {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-medium text-[#6d9d87] uppercase tracking-wide">Brand</label>
+                <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Brand</label>
                 <select value={filterBrand} onChange={(e) => setFilterBrand(e.target.value)} className="input-field mt-1 text-xs">
                   {BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-medium text-[#6d9d87] uppercase tracking-wide">Min Price (₹)</label>
+                <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Min Price (₹)</label>
                 <input type="number" value={filterMinPrice} onChange={(e) => setFilterMinPrice(e.target.value)} placeholder="0" className="input-field mt-1 text-xs" />
               </div>
               <div>
-                <label className="text-[10px] font-medium text-[#6d9d87] uppercase tracking-wide">Max Price (₹)</label>
+                <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Max Price (₹)</label>
                 <input type="number" value={filterMaxPrice} onChange={(e) => setFilterMaxPrice(e.target.value)} placeholder="99999" className="input-field mt-1 text-xs" />
               </div>
               <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
-                <button onClick={clearFilters} className="text-xs font-medium text-[#6d9d87] hover:text-[#224c44]">Clear filters</button>
+                <button onClick={clearFilters} className="text-xs font-medium text-muted-foreground hover:text-foreground">Clear filters</button>
               </div>
             </div>
           </motion.div>
@@ -181,7 +180,7 @@ export function ProductsPage() {
       </AnimatePresence>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="bg-[#f0f7f0] p-0.5 flex-wrap h-auto">
+        <TabsList className="bg-muted p-0.5 flex-wrap h-auto">
           {STATUS_TABS.map((t) => {
             const count = t.value === "all" ? PRODUCTS.length : PRODUCTS.filter((p) => p.status === t.value).length;
             return (
@@ -201,25 +200,25 @@ export function ProductsPage() {
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden"
           >
-            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#043b3b] px-4 py-2.5">
-              <span className="text-xs font-medium text-white">{selected.length} selected</span>
-              <div className="h-4 w-px bg-white/20" />
-              <button onClick={() => setModal("status")} className="rounded-lg px-2.5 py-1 text-xs text-white/80 hover:text-white hover:bg-white/10 transition">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-primary px-4 py-2.5">
+              <span className="text-xs font-medium text-primary-foreground">{selected.length} selected</span>
+              <div className="h-4 w-px bg-primary-foreground/20" />
+              <button onClick={() => setModal("status")} className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 transition">
                 Change Status
               </button>
-              <button onClick={() => setModal("category")} className="rounded-lg px-2.5 py-1 text-xs text-white/80 hover:text-white hover:bg-white/10 transition">
+              <button onClick={() => setModal("category")} className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 transition">
                 Change Category
               </button>
-              <button className="rounded-lg px-2.5 py-1 text-xs text-white/80 hover:text-white hover:bg-white/10 transition">
+              <button className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 transition">
                 <Download className="h-3 w-3 inline mr-1" />Export
               </button>
               <button onClick={() => setModal("archive")} className="rounded-lg px-2.5 py-1 text-xs text-amber-300 hover:text-amber-200 hover:bg-white/10 transition">
                 Archive
               </button>
-              <button onClick={() => setModal("delete")} className="rounded-lg px-2.5 py-1 text-xs text-red-300 hover:text-red-200 hover:bg-white/10 transition">
+              <button onClick={() => setModal("delete")} className="rounded-lg px-2.5 py-1 text-xs text-destructive hover:text-destructive/80 hover:bg-white/10 transition">
                 Delete
               </button>
-              <button onClick={() => setSelected([])} className="ml-auto text-xs text-white/60 hover:text-white">
+              <button onClick={() => setSelected([])} className="ml-auto text-xs text-primary-foreground/60 hover:text-primary-foreground">
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -232,8 +231,8 @@ export function ProductsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100">
-                <Trash2 className="h-5 w-5 text-red-600" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive/15">
+                <Trash2 className="h-5 w-5 text-destructive" />
               </div>
               <div>
                 <DialogTitle className="text-base">
@@ -246,8 +245,8 @@ export function ProductsPage() {
             </div>
           </DialogHeader>
           <div className="mt-4 space-y-2">
-            <label className="text-xs font-medium text-[#224c44]">
-              Type <span className="font-bold text-red-600">DELETE</span> to confirm
+            <label className="text-xs font-medium text-foreground">
+              Type <span className="font-bold text-destructive">DELETE</span> to confirm
             </label>
             <input
               type="text"
@@ -258,13 +257,13 @@ export function ProductsPage() {
             />
           </div>
           <DialogFooter className="mt-4 gap-2">
-            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-foreground hover:bg-muted">
               Cancel
             </button>
             <button
               onClick={handleConfirmAction}
               disabled={confirmText !== "DELETE"}
-              className="flex-1 rounded-lg bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex-1 rounded-lg bg-destructive text-destructive-foreground px-4 py-2.5 text-xs font-semibold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Delete {targetProductName ? "Product" : "Products"}
             </button>
@@ -277,8 +276,8 @@ export function ProductsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100">
-                <Archive className="h-5 w-5 text-amber-600" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                <Archive className="h-5 w-5 text-foreground" />
               </div>
               <div>
                 <DialogTitle className="text-base">
@@ -293,8 +292,8 @@ export function ProductsPage() {
             </div>
           </DialogHeader>
           <div className="mt-4 space-y-2">
-            <label className="text-xs font-medium text-[#224c44]">
-              Type <span className="font-bold text-amber-600">{isUnarchive ? "UNARCHIVE" : "ARCHIVE"}</span> to confirm
+            <label className="text-xs font-medium text-foreground">
+              Type <span className="font-bold text-foreground">{isUnarchive ? "UNARCHIVE" : "ARCHIVE"}</span> to confirm
             </label>
             <input
               type="text"
@@ -305,13 +304,13 @@ export function ProductsPage() {
             />
           </div>
           <DialogFooter className="mt-4 gap-2">
-            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-foreground hover:bg-muted">
               Cancel
             </button>
             <button
               onClick={handleConfirmAction}
               disabled={confirmText !== (isUnarchive ? "UNARCHIVE" : "ARCHIVE")}
-              className="flex-1 rounded-lg bg-amber-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex-1 rounded-lg bg-foreground text-background px-4 py-2.5 text-xs font-semibold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {isUnarchive ? "Unarchive" : "Archive"} {targetProductName ? "Product" : "Products"}
             </button>
@@ -324,8 +323,8 @@ export function ProductsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ccfbc3]">
-                <AlertTriangle className="h-5 w-5 text-[#043b3b]" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/15">
+                <AlertTriangle className="h-5 w-5 text-accent-foreground" />
               </div>
               <div>
                 <DialogTitle className="text-base">Change Status</DialogTitle>
@@ -336,7 +335,7 @@ export function ProductsPage() {
             </div>
           </DialogHeader>
           <div className="mt-4 space-y-2">
-            <label className="text-xs font-medium text-[#6d9d87]">Select new status</label>
+            <label className="text-xs font-medium text-muted-foreground">Select new status</label>
             <div className="grid grid-cols-2 gap-2">
               {(["Published", "Draft", "Out of Stock", "Archived"] as ProductStatus[]).map((s) => (
                 <button
@@ -344,8 +343,8 @@ export function ProductsPage() {
                   onClick={() => setSelectedStatus(s)}
                   className={`rounded-xl px-3 py-2.5 text-xs font-medium transition ${
                     selectedStatus === s
-                      ? "bg-[#043b3b] text-white ring-2 ring-[#2dc088]"
-                      : "bg-[#f0f7f0] text-[#224c44] hover:bg-[#e0ebe4]"
+                      ? "bg-primary text-primary-foreground ring-2 ring-accent"
+                      : "bg-muted text-foreground hover:bg-accent"
                   }`}
                 >
                   {s}
@@ -353,16 +352,16 @@ export function ProductsPage() {
               ))}
             </div>
           </div>
-          <div className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-700">
-            ⚠️ This will change the status of <strong>{targetProductName || `${actionCount} product${actionCount > 1 ? "s" : ""}`}</strong> to <strong>{selectedStatus}</strong>.
+          <div className="mt-3 rounded-xl bg-muted p-3 text-xs text-muted-foreground">
+            ⚠️ This will change the status of <strong className="text-foreground">{targetProductName || `${actionCount} product${actionCount > 1 ? "s" : ""}`}</strong> to <strong className="text-foreground">{selectedStatus}</strong>.
           </div>
           <DialogFooter className="mt-4 gap-2">
-            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-foreground hover:bg-muted">
               Cancel
             </button>
             <button
               onClick={handleConfirmAction}
-              className="flex-1 rounded-lg bg-[#2dc088] px-4 py-2.5 text-xs font-semibold text-[#043b3b] hover:bg-[#24a375]"
+              className="flex-1 rounded-lg bg-accent text-accent-foreground px-4 py-2.5 text-xs font-semibold hover:opacity-90"
             >
               Proceed
             </button>
@@ -375,8 +374,8 @@ export function ProductsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ccfbc3]">
-                <AlertTriangle className="h-5 w-5 text-[#043b3b]" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/15">
+                <AlertTriangle className="h-5 w-5 text-accent-foreground" />
               </div>
               <div>
                 <DialogTitle className="text-base">Change Category</DialogTitle>
@@ -387,7 +386,7 @@ export function ProductsPage() {
             </div>
           </DialogHeader>
           <div className="mt-4 space-y-2">
-            <label className="text-xs font-medium text-[#6d9d87]">Select new category</label>
+            <label className="text-xs font-medium text-muted-foreground">Select new category</label>
             <div className="grid grid-cols-2 gap-2">
               {CATEGORIES.filter((c) => c !== "All").map((c) => (
                 <button
@@ -395,8 +394,8 @@ export function ProductsPage() {
                   onClick={() => setSelectedCategory(c)}
                   className={`rounded-xl px-3 py-2.5 text-xs font-medium transition ${
                     selectedCategory === c
-                      ? "bg-[#043b3b] text-white ring-2 ring-[#2dc088]"
-                      : "bg-[#f0f7f0] text-[#224c44] hover:bg-[#e0ebe4]"
+                      ? "bg-primary text-primary-foreground ring-2 ring-accent"
+                      : "bg-muted text-foreground hover:bg-accent"
                   }`}
                 >
                   {c}
@@ -404,16 +403,16 @@ export function ProductsPage() {
               ))}
             </div>
           </div>
-          <div className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-700">
-            ⚠️ This will move <strong>{targetProductName || `${actionCount} product${actionCount > 1 ? "s" : ""}`}</strong> to <strong>{selectedCategory}</strong>.
+          <div className="mt-3 rounded-xl bg-muted p-3 text-xs text-muted-foreground">
+            ⚠️ This will move <strong className="text-foreground">{targetProductName || `${actionCount} product${actionCount > 1 ? "s" : ""}`}</strong> to <strong className="text-foreground">{selectedCategory}</strong>.
           </div>
           <DialogFooter className="mt-4 gap-2">
-            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">
+            <button onClick={closeModal} className="flex-1 rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-foreground hover:bg-muted">
               Cancel
             </button>
             <button
               onClick={handleConfirmAction}
-              className="flex-1 rounded-lg bg-[#2dc088] px-4 py-2.5 text-xs font-semibold text-[#043b3b] hover:bg-[#24a375]"
+              className="flex-1 rounded-lg bg-accent text-accent-foreground px-4 py-2.5 text-xs font-semibold hover:opacity-90"
             >
               Proceed
             </button>
@@ -426,66 +425,66 @@ export function ProductsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border bg-[#f0f7f0]/50">
+                <tr className="border-b border-border bg-muted/50">
                   <th className="p-3 w-8">
                     <input
                       type="checkbox"
                       checked={selected.length === filtered.length && filtered.length > 0}
                       onChange={toggleAll}
-                      className="h-3.5 w-3.5 rounded accent-[#2dc088]"
+                      className="h-3.5 w-3.5 rounded accent-accent"
                     />
                   </th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider">Product</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider hidden md:table-cell">SKU</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider hidden lg:table-cell">Category</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider">Price</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider hidden sm:table-cell">Inventory</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider hidden lg:table-cell">Sales</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider">Status</th>
-                  <th className="p-3 text-right text-[11px] font-medium text-[#6d9d87] uppercase tracking-wider">Actions</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Product</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden md:table-cell">SKU</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Category</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Price</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Inventory</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Sales</th>
+                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Status</th>
+                  <th className="p-3 text-right text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((p) => (
-                  <tr key={p.id} className="border-b border-border/50 last:border-0 hover:bg-[#f0f7f0]/30 transition group">
+                  <tr key={p.id} className="border-b border-border/50 last:border-0 hover:bg-muted/30 transition group">
                     <td className="p-3">
                       <input
                         type="checkbox"
                         checked={selected.includes(p.id)}
                         onChange={() => toggleOne(p.id)}
-                        className="h-3.5 w-3.5 rounded accent-[#2dc088]"
+                        className="h-3.5 w-3.5 rounded accent-accent"
                       />
                     </td>
                     <td className="p-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f0f7f0] text-lg flex-shrink-0">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-lg flex-shrink-0">
                           {p.image}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-medium text-[#043b3b] truncate max-w-[180px]">{p.name}</p>
-                          <p className="text-[10px] text-[#6d9d87]">{p.brand}</p>
+                          <p className="text-xs font-medium text-foreground truncate max-w-[180px]">{p.name}</p>
+                          <p className="text-[10px] text-muted-foreground">{p.brand}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="p-3 text-xs text-[#6d9d87] font-mono hidden md:table-cell">{p.sku}</td>
+                    <td className="p-3 text-xs text-muted-foreground font-mono hidden md:table-cell">{p.sku}</td>
                     <td className="p-3 hidden lg:table-cell">
-                      <span className="text-xs text-[#224c44]">{p.category}</span>
+                      <span className="text-xs text-foreground">{p.category}</span>
                     </td>
                     <td className="p-3">
                       <div>
-                        <span className="text-xs font-semibold text-[#043b3b]">₹{p.price.toLocaleString()}</span>
+                        <span className="text-xs font-semibold text-foreground">₹{p.price.toLocaleString()}</span>
                         {p.salePrice && (
-                          <span className="block text-[10px] text-[#2dc088]">Sale: ₹{p.salePrice.toLocaleString()}</span>
+                          <span className="block text-[10px] text-accent">Sale: ₹{p.salePrice.toLocaleString()}</span>
                         )}
                       </div>
                     </td>
                     <td className="p-3 hidden sm:table-cell">
-                      <span className={`text-xs font-medium ${p.stock === 0 ? "text-red-500" : p.stock <= 5 ? "text-amber-600" : "text-[#224c44]"}`}>
+                      <span className={`text-xs font-medium ${p.stock === 0 ? "text-destructive" : p.stock <= 5 ? "text-foreground" : "text-foreground"}`}>
                         {p.stock === 0 ? "Out of stock" : `${p.stock} units`}
                       </span>
                     </td>
                     <td className="p-3 hidden lg:table-cell">
-                      <span className="text-xs text-[#224c44]">{p.sales}</span>
+                      <span className="text-xs text-foreground">{p.sales}</span>
                     </td>
                     <td className="p-3">
                       <StatusBadge status={p.status} />
@@ -493,7 +492,7 @@ export function ProductsPage() {
                     <td className="p-3 text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <button className="flex h-7 w-7 items-center justify-center rounded-lg text-[#6d9d87] opacity-0 group-hover:opacity-100 hover:bg-[#f0f7f0] transition">
+                          <button className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-muted transition">
                             <MoreHorizontal className="h-4 w-4" />
                           </button>
                         </DropdownMenuTrigger>
@@ -510,7 +509,7 @@ export function ProductsPage() {
                           ) : (
                             <DropdownMenuItem onClick={() => openRowModal("archive", p.id)} className="text-xs gap-2"><Archive className="h-3 w-3" /> Archive</DropdownMenuItem>
                           )}
-                          <DropdownMenuItem onClick={() => openRowModal("delete", p.id)} className="text-xs gap-2 text-red-600"><Trash2 className="h-3 w-3" /> Delete</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => openRowModal("delete", p.id)} className="text-xs gap-2 text-destructive"><Trash2 className="h-3 w-3" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </td>
@@ -522,14 +521,14 @@ export function ProductsPage() {
 
           {filtered.length === 0 && (
             <div className="py-12 text-center">
-              <p className="text-sm text-[#6d9d87]">No products match your filters</p>
-              <button onClick={clearFilters} className="mt-2 text-xs font-medium text-[#2dc088] hover:underline">Clear filters</button>
+              <p className="text-sm text-muted-foreground">No products match your filters</p>
+              <button onClick={clearFilters} className="mt-2 text-xs font-medium text-accent hover:underline">Clear filters</button>
             </div>
           )}
 
           {filtered.length > 0 && (
             <div className="flex items-center justify-between border-t border-border px-4 py-3">
-              <span className="text-xs text-[#6d9d87]">Showing {filtered.length} of {PRODUCTS.length} products</span>
+              <span className="text-xs text-muted-foreground">Showing {filtered.length} of {PRODUCTS.length} products</span>
             </div>
           )}
         </CardContent>

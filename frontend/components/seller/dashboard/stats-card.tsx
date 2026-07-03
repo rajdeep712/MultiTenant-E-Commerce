@@ -13,31 +13,31 @@ interface StatsCardProps {
   iconBg?: string;
 }
 
-export function StatsCard({ label, value, change, changeType = "up", icon: Icon, iconBg = "bg-[#ccfbc3]" }: StatsCardProps) {
+export function StatsCard({ label, value, change, changeType = "up", icon: Icon, iconBg = "bg-muted" }: StatsCardProps) {
   return (
     <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
       <Card className="border-border shadow-sm hover:shadow-md transition-shadow">
         <CardContent className="p-4">
           <div className="flex items-start justify-between">
             <div className="space-y-1">
-              <p className="text-xs text-[#6d9d87] font-medium">{label}</p>
-              <p className="text-xl font-bold text-[#043b3b]">{value}</p>
+              <p className="text-xs text-muted-foreground font-medium">{label}</p>
+              <p className="text-xl font-bold text-foreground">{value}</p>
               {change && (
                 <div className="flex items-center gap-1">
                   {changeType === "up" ? (
-                    <TrendingUp className="h-3 w-3 text-[#2dc088]" />
+                    <TrendingUp className="h-3 w-3 text-foreground" />
                   ) : (
-                    <TrendingDown className="h-3 w-3 text-red-500" />
+                    <TrendingDown className="h-3 w-3 text-foreground" />
                   )}
-                  <span className={`text-[10px] font-semibold ${changeType === "up" ? "text-[#2dc088]" : "text-red-500"}`}>
+                  <span className={`text-[10px] font-semibold ${changeType === "up" ? "text-foreground" : "text-foreground"}`}>
                     {change}
                   </span>
-                  <span className="text-[10px] text-[#6d9d87]">vs last month</span>
+                  <span className="text-[10px] text-muted-foreground">vs last month</span>
                 </div>
               )}
             </div>
             <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${iconBg}`}>
-              <Icon className="h-4 w-4 text-[#043b3b]" />
+              <Icon className="h-4 w-4 text-foreground" />
             </div>
           </div>
         </CardContent>

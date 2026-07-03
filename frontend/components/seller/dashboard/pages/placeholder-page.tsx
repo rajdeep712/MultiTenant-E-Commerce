@@ -12,11 +12,11 @@ export function PlaceholderPage() {
     <div className="flex items-center justify-center py-20">
       <Card className="border-border shadow-sm max-w-sm w-full">
         <CardContent className="p-8 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f0f7f0] mb-4">
-            <Construction className="h-6 w-6 text-[#6d9d87]" />
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-muted mb-4">
+            <Construction className="h-6 w-6 text-muted-foreground" />
           </div>
-          <h2 className="text-base font-semibold text-[#043b3b] capitalize">{pageName}</h2>
-          <p className="mt-1.5 text-xs text-[#6d9d87]">
+          <h2 className="text-base font-semibold text-foreground capitalize">{pageName}</h2>
+          <p className="mt-1.5 text-xs text-muted-foreground">
             This page is coming soon. We're building something great here.
           </p>
         </CardContent>

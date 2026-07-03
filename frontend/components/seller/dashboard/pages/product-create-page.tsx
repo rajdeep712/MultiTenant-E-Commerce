@@ -104,17 +104,17 @@ export function ProductCreatePage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <Link href="/seller/dashboard/products" className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-[#6d9d87] hover:bg-[#f0f7f0]">
+          <Link href="/seller/dashboard/products" className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted">
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-[#043b3b]">{isEditing ? "Edit Product" : "Add New Product"}</h1>
-            <p className="text-xs text-[#6d9d87]">{isEditing ? `Editing: ${form.name}` : "Fill in all details"}</p>
+            <h1 className="text-xl font-bold text-foreground">{isEditing ? "Edit Product" : "Add New Product"}</h1>
+            <p className="text-xs text-muted-foreground">{isEditing ? `Editing: ${form.name}` : "Fill in all details"}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={handleSave} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]"><Save className="h-3.5 w-3.5" /> Save Draft</button>
-          <button onClick={handleSave} disabled={saving} className="flex items-center gap-1.5 rounded-lg bg-[#2dc088] px-4 py-2 text-xs font-semibold text-[#043b3b] hover:bg-[#24a375] disabled:opacity-60">
+          <button onClick={handleSave} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"><Save className="h-3.5 w-3.5" /> Save Draft</button>
+          <button onClick={handleSave} disabled={saving} className="flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-60">
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
             {saving ? "Saving..." : isEditing ? "Update" : "Publish"}
           </button>
@@ -132,7 +132,7 @@ export function ProductCreatePage() {
             </Field>
             <Field label="Short Description">
               <textarea value={form.shortDescription} onChange={(e) => update({ shortDescription: e.target.value })} placeholder="Brief summary (max 120)" rows={2} className="input-field resize-none" maxLength={120} />
-              <p className="mt-1 text-[10px] text-[#6d9d87]">{form.shortDescription.length}/120</p>
+              <p className="mt-1 text-[10px] text-muted-foreground">{form.shortDescription.length}/120</p>
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Brand"><input type="text" value={form.brand} onChange={(e) => update({ brand: e.target.value })} placeholder="Brand" className="input-field" /></Field>
@@ -146,12 +146,12 @@ export function ProductCreatePage() {
             <Field label="Tags">
               <div className="flex gap-2">
                 <input type="text" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addTag())} placeholder="Press Enter to add" className="input-field flex-1" />
-                <button onClick={addTag} className="rounded-lg border border-border px-3 text-xs font-medium text-[#224c44] hover:bg-[#f0f7f0]">Add</button>
+                <button onClick={addTag} className="rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-muted">Add</button>
               </div>
               {form.tags.length > 0 && (
                 <div className="flex gap-1.5 mt-2 flex-wrap">
                   {form.tags.map((t) => (
-                    <Badge key={t} variant="secondary" className="text-[10px] bg-[#f0f7f0] text-[#224c44] gap-1 pr-1">
+                    <Badge key={t} variant="secondary" className="text-[10px] bg-muted text-foreground gap-1 pr-1">
                       {t} <button onClick={() => update({ tags: form.tags.filter((x) => x !== t) })}><X className="h-2.5 w-2.5" /></button>
                     </Badge>
                   ))}
@@ -164,8 +164,8 @@ export function ProductCreatePage() {
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-[#043b3b]">Product Variants</p>
-                  <p className="text-xs text-[#6d9d87] mt-0.5">Multiple colors, sizes, etc.?</p>
+                  <p className="text-sm font-semibold text-foreground">Product Variants</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Multiple colors, sizes, etc.?</p>
                 </div>
                 <Switch checked={form.hasVariants} onCheckedChange={(v) => update({ hasVariants: v })} />
               </div>
@@ -173,16 +173,16 @@ export function ProductCreatePage() {
                 {form.hasVariants && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
                     <Separator className="my-4" />
-                    <p className="text-xs font-medium text-[#6d9d87] mb-2">Click to add a variant:</p>
+                    <p className="text-xs font-medium text-muted-foreground mb-2">Click to add a variant:</p>
                     <div className="flex flex-wrap gap-2">
                       {VARIANT_TYPES.map((type) => (
-                        <button key={type} onClick={() => addVariantOfType(type)} className="rounded-full border border-[#2dc088] bg-[#ccfbc3]/20 px-3 py-1.5 text-xs font-medium text-[#043b3b] hover:bg-[#ccfbc3]/50 transition">
+                        <button key={type} onClick={() => addVariantOfType(type)} className="rounded-full border border-accent bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent/30 transition">
                           + {type}
                         </button>
                       ))}
                       <div className="flex items-center gap-1">
-                        <input type="text" value={customVariantInput} onChange={(e) => setCustomVariantInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCustomVariant()} placeholder="Custom type" className="rounded-full border border-border px-3 py-1.5 text-xs outline-none w-28 focus:border-[#2dc088]" />
-                        <button onClick={addCustomVariant} className="rounded-full bg-[#043b3b] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#224c44]">Create</button>
+                        <input type="text" value={customVariantInput} onChange={(e) => setCustomVariantInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCustomVariant()} placeholder="Custom type" className="rounded-full border border-border px-3 py-1.5 text-xs outline-none w-28 text-foreground bg-background focus:border-accent" />
+                        <button onClick={addCustomVariant} className="rounded-full bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90">Create</button>
                       </div>
                     </div>
                   </motion.div>
@@ -207,13 +207,13 @@ export function ProductCreatePage() {
           {form.hasVariants && (
             <div className="space-y-4">
               {form.variants.length === 0 ? (
-                <Card className="border-border shadow-sm"><CardContent className="p-8 text-center"><p className="text-xs text-[#6d9d87]">Click a variant type above to add your first variant.</p></CardContent></Card>
+                <Card className="border-border shadow-sm"><CardContent className="p-8 text-center"><p className="text-xs text-muted-foreground">Click a variant type above to add your first variant.</p></CardContent></Card>
               ) : (
                 <>
                   <div className="flex gap-2 overflow-x-auto pb-1">
                     {form.variants.map((v, i) => (
-                      <button key={v.id} onClick={() => setActiveVariantIdx(i)} className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium whitespace-nowrap transition ${activeVariantIdx === i ? "bg-[#043b3b] text-white" : "bg-white border border-border text-[#224c44] hover:bg-[#f0f7f0]"}`}>
-                        <span className="rounded-full bg-[#ccfbc3] px-1.5 py-0.5 text-[9px] font-bold text-[#043b3b]">{v.variantType.substring(0, 3)}</span>
+                      <button key={v.id} onClick={() => setActiveVariantIdx(i)} className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium whitespace-nowrap transition ${activeVariantIdx === i ? "bg-primary text-primary-foreground" : "bg-background border border-border text-foreground hover:bg-muted"}`}>
+                        <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-bold text-accent-foreground">{v.variantType.substring(0, 3)}</span>
                         {v.variantValue || `Variant ${i + 1}`}
                       </button>
                     ))}
@@ -223,12 +223,12 @@ export function ProductCreatePage() {
                     <div className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <Badge className="bg-[#ccfbc3] text-[#043b3b] text-[10px]">{form.variants[activeVariantIdx].variantType}</Badge>
+                          <Badge className="bg-accent/15 text-accent-foreground text-[10px]">{form.variants[activeVariantIdx].variantType}</Badge>
                           <input type="text" value={form.variants[activeVariantIdx].variantValue} onChange={(e) => updateVariant(activeVariantIdx, { variantValue: e.target.value })} placeholder="Name (e.g. Space Gray, Large)" className="input-field max-w-[200px]" />
                         </div>
                         <div className="flex items-center gap-1">
-                          <button onClick={() => duplicateVariant(activeVariantIdx)} className="flex h-7 w-7 items-center justify-center rounded-lg text-[#6d9d87] hover:bg-[#f0f7f0]" title="Duplicate"><Copy className="h-3.5 w-3.5" /></button>
-                          {form.variants.length > 1 && <button onClick={() => removeVariant(activeVariantIdx)} className="flex h-7 w-7 items-center justify-center rounded-lg text-red-400 hover:bg-red-50" title="Remove"><Trash2 className="h-3.5 w-3.5" /></button>}
+                          <button onClick={() => duplicateVariant(activeVariantIdx)} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" title="Duplicate"><Copy className="h-3.5 w-3.5" /></button>
+                          {form.variants.length > 1 && <button onClick={() => removeVariant(activeVariantIdx)} className="flex h-7 w-7 items-center justify-center rounded-lg text-destructive hover:bg-destructive/10" title="Remove"><Trash2 className="h-3.5 w-3.5" /></button>}
                         </div>
                       </div>
                       <VariantEditor
@@ -252,23 +252,23 @@ export function ProductCreatePage() {
         <div className="hidden lg:block">
           <div className="sticky top-20 space-y-4">
             <Card className="border-border shadow-sm">
-              <CardHeader className="pb-2"><CardTitle className="text-xs font-semibold text-[#043b3b] flex items-center gap-1.5"><Eye className="h-3 w-3 text-[#2dc088]" /> Preview</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-xs font-semibold text-foreground flex items-center gap-1.5"><Eye className="h-3 w-3 text-accent" /> Preview</CardTitle></CardHeader>
               <CardContent>
                 <div className="rounded-xl border border-border overflow-hidden">
-                  <div className="aspect-[4/3] bg-[#f0f7f0] flex items-center justify-center">
+                  <div className="aspect-[4/3] bg-muted flex items-center justify-center">
                     {previewData?.images?.length ? (
                       <img src={previewData.images[0]} alt="" className="h-full w-full object-cover" />
                     ) : (
-                      <ImageIcon className="h-8 w-8 text-[#e0ebe4]" />
+                      <ImageIcon className="h-8 w-8 text-muted" />
                     )}
                   </div>
                   <div className="p-3 space-y-1.5">
-                    <p className="text-[10px] text-[#6d9d87]">{form.brand || "Brand"}</p>
-                    <p className="text-xs font-medium text-[#043b3b] line-clamp-2">{form.name || "Product Name"}</p>
-                    {previewData?.variantValue && <Badge variant="secondary" className="text-[9px] bg-[#f0f7f0]">{previewData.variantValue}</Badge>}
+                    <p className="text-[10px] text-muted-foreground">{form.brand || "Brand"}</p>
+                    <p className="text-xs font-medium text-foreground line-clamp-2">{form.name || "Product Name"}</p>
+                    {previewData?.variantValue && <Badge variant="secondary" className="text-[9px] bg-muted">{previewData.variantValue}</Badge>}
                     <div className="flex items-baseline gap-2 pt-1">
-                      <span className="text-sm font-bold text-[#043b3b]">₹{((previewData?.salePrice ?? previewData?.price) || 0).toLocaleString()}</span>
-                      {previewData?.salePrice && previewData.price > 0 && <span className="text-[10px] text-[#6d9d87] line-through">₹{previewData.price.toLocaleString()}</span>}
+                      <span className="text-sm font-bold text-foreground">₹{((previewData?.salePrice ?? previewData?.price) || 0).toLocaleString()}</span>
+                      {previewData?.salePrice && previewData.price > 0 && <span className="text-[10px] text-muted-foreground line-through">₹{previewData.price.toLocaleString()}</span>}
                     </div>
                   </div>
                 </div>
@@ -276,22 +276,22 @@ export function ProductCreatePage() {
             </Card>
 
             <Card className="border-border shadow-sm">
-              <CardHeader className="pb-2"><CardTitle className="text-xs font-semibold text-[#043b3b]">SEO Preview</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-xs font-semibold text-foreground">SEO Preview</CardTitle></CardHeader>
               <CardContent>
                 <div className="rounded-xl border border-border p-3 space-y-1">
-                  <p className="text-xs font-medium text-blue-700 truncate">{metaTitle || "Product | Store"}</p>
-                  <p className="text-[10px] text-green-700 truncate">marketly.com/products/{productSlug || "..."}</p>
-                  <p className="text-[10px] text-[#6d9d87] line-clamp-2">{metaDesc || "No description"}</p>
+                  <p className="text-xs font-medium text-foreground truncate">{metaTitle || "Product | Store"}</p>
+                  <p className="text-[10px] text-accent truncate">marketly.com/products/{productSlug || "..."}</p>
+                  <p className="text-[10px] text-muted-foreground line-clamp-2">{metaDesc || "No description"}</p>
                 </div>
               </CardContent>
             </Card>
 
             <Card className="border-border shadow-sm">
               <CardContent className="p-4 space-y-2 text-[10px]">
-                <div className="flex justify-between"><span className="text-[#6d9d87]">Status</span><Badge className={`text-[9px] ${form.status === "Published" ? "bg-[#ccfbc3] text-[#043b3b]" : "bg-amber-50 text-amber-700"}`}>{form.status}</Badge></div>
-                <div className="flex justify-between"><span className="text-[#6d9d87]">Variants</span><span className="font-medium text-[#224c44]">{form.hasVariants ? form.variants.length : "None"}</span></div>
-                <div className="flex justify-between"><span className="text-[#6d9d87]">Images</span><span className="font-medium text-[#224c44]">{previewData?.images?.length || 0}/5</span></div>
-                {previewData?.sku && <div className="flex justify-between"><span className="text-[#6d9d87]">SKU</span><span className="font-medium text-[#224c44] font-mono">{previewData.sku}</span></div>}
+                <div className="flex justify-between"><span className="text-muted-foreground">Status</span><Badge className={`text-[9px] ${form.status === "Published" ? "bg-accent/15 text-accent-foreground" : "bg-muted text-foreground"}`}>{form.status}</Badge></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Variants</span><span className="font-medium text-foreground">{form.hasVariants ? form.variants.length : "None"}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Images</span><span className="font-medium text-foreground">{previewData?.images?.length || 0}/5</span></div>
+                {previewData?.sku && <div className="flex justify-between"><span className="text-muted-foreground">SKU</span><span className="font-medium text-foreground font-mono">{previewData.sku}</span></div>}
               </CardContent>
             </Card>
           </div>
@@ -361,22 +361,22 @@ function VariantEditor({ data, onChange, productName, commonDesc, commonShortDes
       </Section>
 
       <Section icon={ImageIcon} title="Images (max 5)">
-        <p className="text-xs text-[#6d9d87] -mt-1">First image = cover. Click &quot;Set cover&quot; to change.</p>
+        <p className="text-xs text-muted-foreground -mt-1">First image = cover. Click &quot;Set cover&quot; to change.</p>
         <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
           {data.images.map((img, i) => (
-            <div key={i} className="relative aspect-square rounded-xl border-2 border-[#e0ebe4] bg-[#f0f7f0] overflow-hidden group">
+            <div key={i} className="relative aspect-square rounded-xl border-2 border-border bg-muted overflow-hidden group">
               <img src={img} alt="" className="h-full w-full object-cover" />
               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition flex items-center justify-center opacity-0 group-hover:opacity-100">
-                <button onClick={() => removeImage(i)} className="flex h-6 w-6 items-center justify-center rounded-full bg-red-500 text-white"><X className="h-3 w-3" /></button>
+                <button onClick={() => removeImage(i)} className="flex h-6 w-6 items-center justify-center rounded-full bg-destructive text-destructive-foreground"><X className="h-3 w-3" /></button>
               </div>
-              {i === 0 && <Badge className="absolute bottom-1 left-1 text-[7px] bg-[#043b3b] text-white px-1 py-0">Cover</Badge>}
-              {i > 0 && <button onClick={() => setCover(i)} className="absolute bottom-1 right-1 text-[7px] bg-white/90 text-[#043b3b] px-1.5 py-0.5 rounded font-medium opacity-0 group-hover:opacity-100">Set cover</button>}
+              {i === 0 && <Badge className="absolute bottom-1 left-1 text-[7px] bg-foreground text-background px-1 py-0">Cover</Badge>}
+              {i > 0 && <button onClick={() => setCover(i)} className="absolute bottom-1 right-1 text-[7px] bg-background/90 text-foreground px-1.5 py-0.5 rounded font-medium opacity-0 group-hover:opacity-100">Set cover</button>}
             </div>
           ))}
           {data.images.length < 5 && (
-            <label onClick={() => fileInputRef.current?.click()} className="aspect-square rounded-xl border-2 border-dashed border-[#e0ebe4] bg-white flex flex-col items-center justify-center gap-1 cursor-pointer hover:border-[#2dc088] hover:bg-[#f0f7f0] transition">
-              <Upload className="h-4 w-4 text-[#6d9d87]" />
-              <span className="text-[9px] text-[#6d9d87]">Upload</span>
+            <label onClick={() => fileInputRef.current?.click()} className="aspect-square rounded-xl border-2 border-dashed border-border bg-background flex flex-col items-center justify-center gap-1 cursor-pointer hover:border-accent hover:bg-muted transition">
+              <Upload className="h-4 w-4 text-muted-foreground" />
+              <span className="text-[9px] text-muted-foreground">Upload</span>
             </label>
           )}
         </div>
@@ -386,7 +386,7 @@ function VariantEditor({ data, onChange, productName, commonDesc, commonShortDes
       <Card className="border-border shadow-sm">
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2"><Palette className="h-4 w-4 text-[#2dc088]" /><span className="text-sm font-semibold text-[#043b3b]">Color</span></div>
+            <div className="flex items-center gap-2"><Palette className="h-4 w-4 text-accent" /><span className="text-sm font-semibold text-foreground">Color</span></div>
             {canToggleColor && <Switch checked={data.colorEnabled} onCheckedChange={(v) => onChange({ colorEnabled: v })} />}
           </div>
           {data.colorEnabled && (
@@ -404,10 +404,10 @@ function VariantEditor({ data, onChange, productName, commonDesc, commonShortDes
           <Field label="Tax Class"><select value={data.taxClass} onChange={(e) => onChange({ taxClass: e.target.value })} className="input-field"><option>Standard (18% GST)</option><option>Reduced (12% GST)</option><option>Zero-rated</option></select></Field>
         </div>
         {data.price > 0 && data.salePrice && (
-          <div className="rounded-xl bg-[#ccfbc3]/20 p-3 flex items-center gap-4 text-center">
-            <div><p className="text-[10px] text-[#6d9d87]">Discount</p><p className="text-sm font-bold text-[#2dc088]">{discountPct}%</p></div>
+          <div className="rounded-xl bg-accent/15 p-3 flex items-center gap-4 text-center">
+            <div><p className="text-[10px] text-muted-foreground">Discount</p><p className="text-sm font-bold text-accent">{discountPct}%</p></div>
             <Separator orientation="vertical" className="h-8" />
-            <div><p className="text-[10px] text-[#6d9d87]">Savings</p><p className="text-sm font-bold text-[#043b3b]">₹{margin.toLocaleString()}</p></div>
+            <div><p className="text-[10px] text-muted-foreground">Savings</p><p className="text-sm font-bold text-foreground">₹{margin.toLocaleString()}</p></div>
           </div>
         )}
       </Section>
@@ -427,15 +427,15 @@ function VariantEditor({ data, onChange, productName, commonDesc, commonShortDes
 
       <Section icon={Globe} title="SEO (Auto-generated)">
         <Field label="Meta Title">
-          <div className="input-field bg-[#f0f7f0] cursor-not-allowed text-xs text-[#224c44]">{metaTitle}</div>
+          <div className="input-field bg-muted cursor-not-allowed text-xs text-foreground">{metaTitle}</div>
         </Field>
         <Field label="Meta Description">
-          <div className="input-field bg-[#f0f7f0] cursor-not-allowed text-xs text-[#224c44] min-h-[40px]">{data.shortDescription || "—"}</div>
+          <div className="input-field bg-muted cursor-not-allowed text-xs text-foreground min-h-[40px]">{data.shortDescription || "—"}</div>
         </Field>
         <Field label="URL Slug">
-          <div className="flex items-center rounded-xl border border-[#e0ebe4] overflow-hidden bg-[#f0f7f0]">
-            <span className="px-3 py-2.5 text-xs text-[#6d9d87] whitespace-nowrap">/products/</span>
-            <span className="flex-1 px-3 py-2.5 text-xs text-[#224c44]">{data.variantValue ? generateSlug(productName, data.variantValue) : generateSlug(productName) || "..."}</span>
+          <div className="flex items-center rounded-xl border border-border overflow-hidden bg-muted">
+            <span className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">/products/</span>
+            <span className="flex-1 px-3 py-2.5 text-xs text-foreground">{data.variantValue ? generateSlug(productName, data.variantValue) : generateSlug(productName) || "..."}</span>
           </div>
         </Field>
       </Section>
@@ -458,12 +458,12 @@ function VariantEditor({ data, onChange, productName, commonDesc, commonShortDes
 function Section({ icon: Icon, title, children }: { icon: typeof Tag; title: string; children: React.ReactNode }) {
   return (
     <Card className="border-border shadow-sm">
-      <CardHeader className="pb-3"><div className="flex items-center gap-2"><Icon className="h-4 w-4 text-[#2dc088]" /><CardTitle className="text-sm font-semibold text-[#043b3b]">{title}</CardTitle></div></CardHeader>
+      <CardHeader className="pb-3"><div className="flex items-center gap-2"><Icon className="h-4 w-4 text-accent" /><CardTitle className="text-sm font-semibold text-foreground">{title}</CardTitle></div></CardHeader>
       <CardContent className="space-y-4">{children}</CardContent>
     </Card>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><label className="text-[10px] font-medium text-[#6d9d87] uppercase tracking-wide">{label}</label><div className="mt-1">{children}</div></div>;
+  return <div><label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">{label}</label><div className="mt-1">{children}</div></div>;
 }

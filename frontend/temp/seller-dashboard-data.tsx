@@ -231,31 +231,31 @@ export const ACCENT_COLORS = [
 // ─── Status / Badge Helpers ───
 
 export function OrderBadge({ status }: { status: string }) {
-  const cls = status === "Delivered" ? "bg-[#ccfbc3] text-[#043b3b]" :
-    status === "Shipped" ? "bg-blue-50 text-blue-700" :
-    status === "Processing" ? "bg-amber-50 text-amber-700" :
-    "bg-gray-100 text-gray-600";
+  const cls = status === "Delivered" ? "bg-accent/15 text-accent" :
+    status === "Shipped" ? "bg-muted text-muted-foreground" :
+    status === "Processing" ? "bg-muted text-foreground" :
+    "bg-muted text-muted-foreground";
   return <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${cls}`}>{status}</span>;
 }
 
 export function StatusBadge({ status }: { status: ProductStatus }) {
   const styles: Record<ProductStatus, string> = {
-    Published: "bg-[#ccfbc3] text-[#043b3b]",
-    Draft: "bg-amber-50 text-amber-700",
-    "Out of Stock": "bg-red-50 text-red-600",
-    Archived: "bg-blue-50 text-blue-600",
+    Published: "bg-emerald-500/15 text-emerald-400",
+    Draft: "bg-zinc-700 text-zinc-300",
+    "Out of Stock": "bg-red-500/15 text-red-400",
+    Archived: "bg-zinc-700/50 text-zinc-400",
   };
   return <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${styles[status]}`}>{status}</span>;
 }
 
 export function OrderStatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    Delivered: "bg-[#ccfbc3] text-[#043b3b]",
-    Shipped: "bg-blue-50 text-blue-700",
-    Processing: "bg-amber-50 text-amber-700",
-    Pending: "bg-gray-100 text-gray-600",
-    Cancelled: "bg-red-50 text-red-600",
-    Returned: "bg-orange-50 text-orange-600",
+    Delivered: "bg-emerald-500/15 text-emerald-400",
+    Shipped: "bg-sky-500/15 text-sky-400",
+    Processing: "bg-amber-500/15 text-amber-400",
+    Pending: "bg-zinc-700 text-zinc-300",
+    Cancelled: "bg-red-500/15 text-red-400",
+    Returned: "bg-sky-500/15 text-sky-400",
   };
-  return <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${styles[status] || "bg-gray-100 text-gray-500"}`}>{status}</span>;
+  return <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${styles[status] || "bg-zinc-700 text-zinc-300"}`}>{status}</span>;
 }
