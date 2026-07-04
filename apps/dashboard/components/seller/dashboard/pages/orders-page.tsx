@@ -85,7 +85,7 @@ export function OrdersPage() {
                     <td className="p-3 text-xs text-muted-foreground hidden sm:table-cell">{o.date}</td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Link href={`/seller/dashboard/orders/${o.id}`} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
+                        <Link href={`/orders/${o.id}`} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
                           <Eye className="h-3.5 w-3.5" />
                         </Link>
                         <button className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">

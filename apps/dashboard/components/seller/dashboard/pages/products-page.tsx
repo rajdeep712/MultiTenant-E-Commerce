@@ -107,7 +107,7 @@ export function ProductsPage() {
           <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
             <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
-          <Link href="/seller/dashboard/products/new" className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90">
+          <Link href="/products/new" className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90">
             <Plus className="h-3.5 w-3.5" /> Add Product
           </Link>
         </div>
@@ -498,7 +498,7 @@ export function ProductsPage() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-40">
                           <DropdownMenuItem asChild className="text-xs gap-2">
-                            <Link href={`/seller/dashboard/products/${p.id}/edit`}><Pencil className="h-3 w-3" /> Edit</Link>
+                            <Link href={`/products/${p.id}/edit`}><Pencil className="h-3 w-3" /> Edit</Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem className="text-xs gap-2"><Copy className="h-3 w-3" /> Duplicate</DropdownMenuItem>
                           <DropdownMenuItem className="text-xs gap-2"><Eye className="h-3 w-3" /> Preview</DropdownMenuItem>

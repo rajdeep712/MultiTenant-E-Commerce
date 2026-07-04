@@ -104,7 +104,7 @@ export function ProductCreatePage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <Link href="/seller/dashboard/products" className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted">
+          <Link href="/products" className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted">
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>

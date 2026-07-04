@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
+import { DashboardLayout } from "@/components/seller/dashboard/dashboard-layout";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,7 +16,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="antialiased">
-        {children}
+        <DashboardLayout>{children}</DashboardLayout>
         <Toaster richColors position="top-right" />
       </body>
     </html>

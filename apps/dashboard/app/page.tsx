@@ -1,5 +1,21 @@
-import { redirect } from "next/navigation";
+import { DashboardPageComponent } from "@/components/seller/dashboard/pages/dashboard-page";
+import { Metadata } from "next";
 
-export default function RootPage() {
-  redirect("/seller/dashboard");
+
+export const metadata: Metadata = {
+  title: "Dashboard | Marketly",
+  description:
+    "Sign in to your Marketly dashboard to manage products, track orders, and grow your store — with zero platform fees.",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: false,
+    follow: true,
+  },
+};
+
+
+export default function Page() {
+  return <DashboardPageComponent />;
 }

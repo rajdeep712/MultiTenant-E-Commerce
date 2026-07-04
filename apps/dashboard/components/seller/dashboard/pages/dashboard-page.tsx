@@ -47,10 +47,10 @@ export function DashboardPageComponent() {
           <p className="text-sm text-muted-foreground">Here's what's happening with your store today.</p>
         </div>
         <div className="flex gap-2">
-          <Link href="/seller/dashboard/products/new" className="flex items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-xs font-semibold text-background transition hover:opacity-90">
+          <Link href="/products/new" className="flex items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-xs font-semibold text-background transition hover:opacity-90">
             <Plus className="h-3.5 w-3.5" /> Add Product
           </Link>
-          <Link href="/seller/dashboard/storefront" className="flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-medium text-foreground transition hover:bg-muted">
+          <Link href="/storefront" className="flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-medium text-foreground transition hover:bg-muted">
             <ExternalLink className="h-3.5 w-3.5" /> View Store
           </Link>
         </div>
@@ -116,7 +116,7 @@ export function DashboardPageComponent() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold text-foreground">Recent Orders</CardTitle>
-              <Link href="/seller/dashboard/orders" className="text-[11px] font-medium text-foreground hover:underline">View all</Link>
+              <Link href="/orders" className="text-[11px] font-medium text-foreground hover:underline">View all</Link>
             </div>
           </CardHeader>
           <CardContent>

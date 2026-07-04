@@ -8,22 +8,22 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useDashboard } from "@/stores/dashboard-store";
 
 const BREADCRUMB_MAP: Record<string, string> = {
-  "/seller/dashboard": "Dashboard",
-  "/seller/dashboard/products": "Products",
-  "/seller/dashboard/products/new": "New Product",
-  "/seller/dashboard/orders": "Orders",
-  "/seller/dashboard/customers": "Customers",
-  "/seller/dashboard/inventory": "Inventory",
-  "/seller/dashboard/storefront": "Storefront",
-  "/seller/dashboard/analytics": "Analytics",
-  "/seller/dashboard/marketing": "Marketing",
-  "/seller/dashboard/reviews": "Reviews",
-  "/seller/dashboard/payouts": "Payouts",
-  "/seller/dashboard/shipping": "Shipping",
-  "/seller/dashboard/messages": "Messages",
-  "/seller/dashboard/reports": "Reports",
-  "/seller/dashboard/settings": "Settings",
-  "/seller/dashboard/support": "Support",
+  "/": "Dashboard",
+  "/products": "Products",
+  "/products/new": "New Product",
+  "/orders": "Orders",
+  "/customers": "Customers",
+  "/inventory": "Inventory",
+  "/storefront": "Storefront",
+  "/analytics": "Analytics",
+  "/marketing": "Marketing",
+  "/reviews": "Reviews",
+  "/payouts": "Payouts",
+  "/shipping": "Shipping",
+  "/messages": "Messages",
+  "/reports": "Reports",
+  "/settings": "Settings",
+  "/support": "Support",
 };
 
 export function DashboardTopbar() {
@@ -31,7 +31,7 @@ export function DashboardTopbar() {
   const { theme, setTheme } = useDashboard();
 
   const pageTitle = BREADCRUMB_MAP[pathname] || "Dashboard";
-  const isNested = pathname.split("/").length > 3;
+  const isNested = pathname.split("/").length > 2;
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-card/95 backdrop-blur-md px-4 py-3 md:px-6">
@@ -39,12 +39,12 @@ export function DashboardTopbar() {
         <SidebarTrigger className="lg:flex text-foreground" />
 
         <nav className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Link href="/seller/dashboard" className="hover:text-foreground">Seller</Link>
+          <Link href="/" className="hover:text-foreground">Dashboard</Link>
           <ChevronRight className="h-3 w-3" />
           {isNested && (
             <>
-              <Link href={pathname.split("/").slice(0, 4).join("/")} className="hover:text-foreground">
-                {BREADCRUMB_MAP[pathname.split("/").slice(0, 4).join("/")] || ""}
+              <Link href={pathname.split("/").slice(0, 3).join("/")} className="hover:text-foreground">
+                {BREADCRUMB_MAP[pathname.split("/").slice(0, 3).join("/")] || ""}
               </Link>
               <ChevronRight className="h-3 w-3" />
             </>
