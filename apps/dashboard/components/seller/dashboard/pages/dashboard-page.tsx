@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import Link from "next/link";
 import {
   DollarSign, ShoppingCart, Package, Users, Eye, TrendingUp,
@@ -16,27 +15,25 @@ import { LoadingSplash } from "@/components/seller/dashboard/loading-splash";
 import { useAuthStore } from "@/stores/auth-store";
 import { REVENUE_DATA, ORDERS_DATA, RECENT_ORDERS, ACTIVITIES } from "@/temp/seller-dashboard-data";
 
+const WEB_URL = process.env.NEXT_PUBLIC_WEB_URL || "http://localhost:3000";
+
 export function DashboardPageComponent() {
-  const [loading, setLoading] = useState(true);
-  const router = useRouter();
+  const { user, isLoading, isAuthenticated } = useAuthStore();
 
-  const handleLoadingComplete = () => {
-    const { user, isLoading } = useAuthStore.getState();
-
-    if (isLoading) {
-      setTimeout(handleLoadingComplete, 200);
-      return;
+  useEffect(() => {
+    if (!isLoading) {
+      if (!isAuthenticated || !user?.own_dashboard) {
+        window.location.href = user ? WEB_URL : `${WEB_URL}/login`;
+      }
     }
+  }, [isLoading, isAuthenticated, user]);
 
-    if (user?.own_dashboard) {
-      setLoading(false);
-    } else {
-      router.replace(user ? "/" : "/login");
-    }
-  };
+  if (isLoading) {
+    return <LoadingSplash />;
+  }
 
-  if (loading) {
-    return <LoadingSplash onComplete={handleLoadingComplete} />;
+  if (!isAuthenticated || !user?.own_dashboard) {
+    return null;
   }
 
   return (

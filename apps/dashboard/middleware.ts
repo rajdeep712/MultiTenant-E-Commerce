@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+const WEB_URL = process.env.NEXT_PUBLIC_WEB_URL || "https://marketly.local";
+
 export function middleware(req: NextRequest) {
     const { pathname } = req.nextUrl;
     const accessToken = req.cookies.get("accessToken");
@@ -9,7 +11,7 @@ export function middleware(req: NextRequest) {
     }
 
     if (!accessToken) {
-        return NextResponse.redirect(new URL("/login", req.url));
+        return NextResponse.redirect(new URL("/login", WEB_URL));
     }
 
     return NextResponse.next();

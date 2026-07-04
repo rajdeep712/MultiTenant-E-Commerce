@@ -2,7 +2,7 @@ import axios from "axios";
 import { useAuthStore } from "@/stores/auth-store";
 
 export const api = axios.create({
-  baseURL: process.env.PUBLIC_API_URL || "http://localhost:5000/api",
+  baseURL: process.env.PUBLIC_API_URL || "https://marketly.local/api",
   withCredentials: true,
 });
 

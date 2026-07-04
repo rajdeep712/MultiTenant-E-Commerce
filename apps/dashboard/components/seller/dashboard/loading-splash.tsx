@@ -4,14 +4,13 @@ import { useEffect, useState } from 'react';
 
 const M_PATH = 'M 30 140 L 30 20 L 90 85 L 150 20 L 150 140';
 
-export function LoadingSplash({ onComplete }: { onComplete: () => void }) {
+export function LoadingSplash() {
   const [phase, setPhase] = useState<'draw' | 'glow'>('draw');
 
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase('glow'), 1400);
-    const t2 = setTimeout(() => onComplete(), 3200);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [onComplete]);
+    const t = setTimeout(() => setPhase('glow'), 1400);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-background">
