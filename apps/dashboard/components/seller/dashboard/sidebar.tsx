@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState, useEffect } from "react";
 import {
   Ellipsis, ChevronRight, ChevronsUpDown, Plus,
 } from "lucide-react";
@@ -25,16 +26,39 @@ import { simpleNavItems, collapsibleNavGroups, staticNavLinks, WORKSPACES } from
 export function AppSidebar() {
   const pathname = usePathname();
 
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    collapsibleNavGroups.forEach((g) => {
+      initial[g.label] = g.items.some(
+        (it) => pathname === it.path || pathname.startsWith(it.path + "/"),
+      );
+    });
+    return initial;
+  });
+
+  useEffect(() => {
+    setOpenGroups((prev) => {
+      const next = { ...prev };
+      collapsibleNavGroups.forEach((g) => {
+        const shouldOpen = g.items.some(
+          (it) => pathname === it.path || pathname.startsWith(it.path + "/"),
+        );
+        if (shouldOpen) next[g.label] = true;
+      });
+      return next;
+    });
+  }, [pathname]);
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+              <DropdownMenuTrigger render={
                 <SidebarMenuButton
                   size="lg"
-                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                  className="data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
                 >
                   <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
                     <span className="text-sm font-bold">M</span>
@@ -45,9 +69,9 @@ export function AppSidebar() {
                   </div>
                   <ChevronsUpDown className="ml-auto" />
                 </SidebarMenuButton>
-              </DropdownMenuTrigger>
+              } />
               <DropdownMenuContent
-                className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-xl"
+                className="w-[--anchor-width] min-w-56 rounded-xl"
                 align="start"
                 side="right"
                 sideOffset={8}
@@ -86,24 +110,14 @@ export function AppSidebar() {
               const isActive = pathname === item.path;
               return (
                 <SidebarMenuItem key={item.path}>
-                  <SidebarMenuButton asChild isActive={isActive} tooltip={item.label} className={isActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
-                    <Link href={item.path}>
-                      <item.icon />
-                      <span>{item.label}</span>
-                      {item.badge && (
-                        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-sidebar-primary text-[10px] font-medium text-sidebar-primary-foreground">
-                          {item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
+                  <SidebarMenuButton render={<Link href={item.path}><item.icon /><span>{item.label}</span>{item.badge && (<span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-sidebar-primary text-[10px] font-medium text-sidebar-primary-foreground">{item.badge}</span>)}</Link>} isActive={isActive} tooltip={item.label} className={isActive ? "border-l-2 border-sidebar-primary rounded-l-none pl-[6px]" : ""} />
                   <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                    <DropdownMenuTrigger render={
                       <SidebarMenuAction showOnHover>
                         <Ellipsis />
                         <span className="sr-only">More</span>
                       </SidebarMenuAction>
-                    </DropdownMenuTrigger>
+                    } />
                     <DropdownMenuContent side="bottom" align="end">
                       <DropdownMenuItem>
                         <span>View</span>
@@ -128,30 +142,31 @@ export function AppSidebar() {
           <SidebarGroupLabel>Platform</SidebarGroupLabel>
           <SidebarMenu>
             {collapsibleNavGroups.map((group) => {
-              const isGroupActive = group.items.some(
-                (it) => pathname === it.path || pathname.startsWith(it.path + "/")
-              );
+              const groupActive = openGroups[group.label] ?? false;
               return (
-                <Collapsible asChild key={group.label} defaultOpen={isGroupActive} className="group/collapsible">
+                <Collapsible
+                  key={group.label}
+                  open={groupActive}
+                  onOpenChange={(open) =>
+                    setOpenGroups((prev) => ({ ...prev, [group.label]: open }))
+                  }
+                  className="group/collapsible"
+                >
                   <SidebarMenuItem>
-                    <CollapsibleTrigger asChild>
-                      <SidebarMenuButton tooltip={group.label} className={isGroupActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
+                    <CollapsibleTrigger render={
+                      <SidebarMenuButton tooltip={group.label} className={groupActive ? "border-l-2 border-sidebar-primary rounded-l-none pl-[6px]" : ""}>
                         <group.icon />
                         <span>{group.label}</span>
-                        <ChevronRight className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
+                        <ChevronRight className="ml-auto transition-transform group-data-open/collapsible:rotate-90" />
                       </SidebarMenuButton>
-                    </CollapsibleTrigger>
+                    } />
                     <CollapsibleContent>
                       <SidebarMenuSub>
                         {group.items.map((sub) => {
                           const isSubActive = pathname === sub.path;
                           return (
                             <SidebarMenuSubItem key={sub.path}>
-                              <SidebarMenuSubButton asChild isActive={isSubActive} className={isSubActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
-                                <Link href={sub.path}>
-                                  <span>{sub.label}</span>
-                                </Link>
-                              </SidebarMenuSubButton>
+                              <SidebarMenuSubButton render={<Link href={sub.path}><span>{sub.label}</span></Link>} isActive={isSubActive} className={isSubActive ? "border-l-2 border-sidebar-primary rounded-l-none pl-[6px]" : ""} />
                             </SidebarMenuSubItem>
                           );
                         })}
@@ -172,12 +187,7 @@ export function AppSidebar() {
               const isActive = pathname === link.path;
               return (
                 <SidebarMenuItem key={link.path}>
-                  <SidebarMenuButton asChild isActive={isActive} tooltip={link.label} className={isActive ? "border-l-2 border-indigo-500 rounded-l-none pl-[6px]" : ""}>
-                    <Link href={link.path}>
-                      <link.icon />
-                      <span>{link.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
+                  <SidebarMenuButton render={<Link href={link.path}><link.icon /><span>{link.label}</span></Link>} isActive={isActive} tooltip={link.label} className={isActive ? "border-l-2 border-sidebar-primary rounded-l-none pl-[6px]" : ""} />
                 </SidebarMenuItem>
               );
             })}
@@ -189,10 +199,10 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+              <DropdownMenuTrigger render={
                 <SidebarMenuButton
                   size="lg"
-                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                  className="data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
                 >
                   <Avatar className="h-8 w-8 rounded-lg">
                     <AvatarFallback className="rounded-lg bg-sidebar-primary text-sidebar-primary-foreground text-xs font-semibold">
@@ -205,9 +215,9 @@ export function AppSidebar() {
                   </div>
                   <ChevronsUpDown className="ml-auto size-4" />
                 </SidebarMenuButton>
-              </DropdownMenuTrigger>
+              } />
               <DropdownMenuContent
-                className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg"
+                className="w-[--anchor-width] min-w-56 rounded-lg"
                 side="right"
                 align="end"
                 sideOffset={4}

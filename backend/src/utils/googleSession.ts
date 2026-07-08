@@ -62,7 +62,7 @@ export const createSession = async (
     return successResponse("Login successful", {
       user: {
         ...sanitizeUser(user),
-        ownDashboard: user.ownedStores.length >= 1 || user.memberships.length >= 1 ? true : false,
+        own_dashboard: user.ownedStores.length >= 1 || user.memberships.length >= 1 ? true : false,
         onboardingStatus: user.sellerOnboarding ? getNextOnboardingPage(user.sellerOnboarding) : null,
       },
       accessToken,

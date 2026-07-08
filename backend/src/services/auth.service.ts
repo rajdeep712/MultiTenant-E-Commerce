@@ -432,7 +432,7 @@ export const refreshSession = async (
       user: {
         refresh: true,
         ...sanitizeUser(storedToken.user),
-        ownDashboard: storedToken.user.sellerApplication ? true : false,
+        own_dashboard: storedToken.user.sellerApplication ? true : false,
         onboardingStatus: storedToken.user.sellerOnboarding ? getNextOnboardingPage(storedToken.user.sellerOnboarding!) : null
       },
     });

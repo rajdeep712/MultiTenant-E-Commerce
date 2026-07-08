@@ -42,13 +42,13 @@ export function LoadingSplash() {
         className={`${phase === 'glow' ? 'animate-[glow-pulse_1.2s_ease-in-out_infinite]' : ''}`}
         style={{
           animation: phase === 'draw' ? 'draw-m 1.4s ease-out forwards' : undefined,
-          '--glow-color': 'var(--accent, rgba(45,192,136,0.3))',
+          '--glow-color': 'color-mix(in srgb, var(--primary) 30%, transparent)',
         } as React.CSSProperties}
       >
         <path
           d={M_PATH}
           fill="none"
-          stroke="var(--accent, #2dc088)"
+          stroke="var(--primary)"
           strokeWidth="16"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -65,12 +65,12 @@ export function LoadingSplash() {
           className="mt-6 flex items-center gap-1.5"
           style={{
             animation: 'glow-pulse 1.2s ease-in-out infinite',
-            '--glow-color': 'var(--accent, rgba(45,192,136,0.3))',
+            '--glow-color': 'color-mix(in srgb, var(--primary) 30%, transparent)',
           } as React.CSSProperties}
         >
-          <span className="h-2 w-2 rounded-full bg-[var(--accent,#2dc088)]" />
-          <span className="h-2 w-2 rounded-full bg-[var(--accent,#2dc088)] opacity-60" />
-          <span className="h-2 w-2 rounded-full bg-[var(--accent,#2dc088)] opacity-30" />
+          <span className="h-2 w-2 rounded-full bg-primary" />
+          <span className="h-2 w-2 rounded-full bg-primary opacity-60" />
+          <span className="h-2 w-2 rounded-full bg-primary opacity-30" />
         </div>
       )}
     </div>

@@ -3,6 +3,10 @@ import { Toaster } from "sonner";
 import { AuthProvider } from "@/components/providers/auth-provider";
 import { DashboardLayout } from "@/components/seller/dashboard/dashboard-layout";
 import "./globals.css";
+import { Roboto } from "next/font/google";
+import { cn } from "@/lib/utils";
+
+const roboto = Roboto({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
   title: "Seller Dashboard",
@@ -15,7 +19,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={cn("dark", "font-sans", roboto.variable)}>
       <body className="antialiased">
         <AuthProvider>
           <DashboardLayout>{children}</DashboardLayout>

@@ -2,7 +2,7 @@ import {
   LayoutDashboard, ClipboardList, Users, Package, Palette, BarChart3,
   Megaphone, Wallet, Truck, ShieldCheck, Settings, Puzzle, Sparkles,
   CircleHelp, BookOpen, MessageSquare, GalleryVerticalEnd, AudioWaveform,
-  Command, type LucideIcon,
+  Command, Store, type LucideIcon,
 } from "lucide-react";
 
 export interface SimpleNavItem {
@@ -27,6 +27,7 @@ export interface StaticNavLink {
 
 export const simpleNavItems: SimpleNavItem[] = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/" },
+  { icon: Store, label: "Stores", path: "/stores" },
   { icon: ClipboardList, label: "Orders", path: "/orders", badge: "3" },
   { icon: Users, label: "Customers", path: "/customers" },
   { icon: Puzzle, label: "Apps", path: "/apps" },

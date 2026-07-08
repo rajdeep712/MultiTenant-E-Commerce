@@ -1,9 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
   output   = "../generated/prisma"
@@ -14,92 +8,58 @@ datasource db {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  name         String
-  email        String       @unique
-  phone        String?
-  password     String?
-  avatar       String?
-  platformRole PlatformRole @default(BUYER)
-  isVerified   Boolean      @default(false)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-  lastLoginAt  DateTime?
-  isActive     Boolean      @default(true)
-
-  provider     Provider     @default(LOCAL)
-  googleSub    String?      @unique
-
-  verificationToken                     String?
-  verificationTokenExpireDate           DateTime?
-  wrongOTPCounts                        Int         @default(0)
-  lastOTPSentAt                         DateTime    @default(now())
-  passwordResetToken                    String?
-  passwordResetTokenExpireDate          DateTime?
-
-  refreshTokens      RefreshToken[]
-  ownedStores        Store[]
-  memberships        StoreMember[]
-  orders             Order[]
-  sellerApplication  SellerApplication?
-  sellerOnboarding   SellerOnboarding?
+  id                           String             @id @default(cuid())
+  name                         String
+  email                        String             @unique
+  phone                        String?
+  password                     String?
+  avatar                       String?
+  platformRole                 PlatformRole       @default(BUYER)
+  isVerified                   Boolean            @default(false)
+  createdAt                    DateTime           @default(now())
+  updatedAt                    DateTime           @updatedAt
+  lastLoginAt                  DateTime?
+  isActive                     Boolean            @default(true)
+  provider                     Provider           @default(LOCAL)
+  googleSub                    String?            @unique
+  verificationToken            String?
+  verificationTokenExpireDate  DateTime?
+  wrongOTPCounts               Int                @default(0)
+  lastOTPSentAt                DateTime           @default(now())
+  passwordResetToken           String?
+  passwordResetTokenExpireDate DateTime?
+  orders                       Order[]
+  productReviews               ProductReview[]
+  refreshTokens                RefreshToken[]
+  sellerApplication            SellerApplication?
+  sellerOnboarding             SellerOnboarding?
+  ownedStores                  Store[]
+  memberships                  StoreMember[]
 
   @@index([email])
 }
 
-enum PlatformRole {
-  ADMIN
-  BUYER
-}
-
-enum Provider {
-  LOCAL
-  GOOGLE
-}
-
-
-
 model RefreshToken {
-  id                String @id @default(cuid())
-
+  id                String    @id @default(cuid())
   userId            String
-
-  tokenHash         String @unique
-
+  tokenHash         String    @unique
   userAgent         String?
   ipAddress         String?
-
   expiresAt         DateTime
-
   revokedAt         DateTime?
-
   usedAt            DateTime?
-
   replacedByTokenId String?
-
-  createdAt         DateTime @default(now())
-
-  user User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime  @default(now())
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
 }
 
-
-
-
-
-
-
-
-
-
-
-
 model Store {
-  id          String   @id @default(cuid())
+  id          String         @id @default(cuid())
   name        String
-  slug        String   @unique
+  slug        String         @unique
   description String?
   logo        String?
   banner      String?
@@ -108,15 +68,14 @@ model Store {
   template    String?
   preset      String?
   editorState String?
-  isActive    Boolean  @default(true)
+  isActive    Boolean        @default(true)
   ownerId     String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  owner    User          @relation(fields: [ownerId], references: [id])
-  members  StoreMember[]
-  products Product[]
-  orders   Order[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  orders      Order[]
+  products    ProductGroup[]
+  owner       User           @relation(fields: [ownerId], references: [id])
+  members     StoreMember[]
 
   @@index([ownerId])
   @@index([slug])
@@ -130,18 +89,12 @@ model StoreMember {
   permissions Json
   invitedById String?
   joinedAt    DateTime  @default(now())
-
-  user  User  @relation(fields: [userId], references: [id])
-  store Store @relation(fields: [storeId], references: [id])
+  store       Store     @relation(fields: [storeId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
 
   @@unique([userId, storeId])
   @@index([userId])
   @@index([storeId])
-}
-
-enum StoreRole {
-  OWNER
-  STAFF
 }
 
 model Order {
@@ -156,14 +109,231 @@ model Order {
   notes           String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
-
-  buyer User  @relation(fields: [buyerId], references: [id])
-  store Store @relation(fields: [storeId], references: [id])
-  items OrderItem[]
+  buyer           User          @relation(fields: [buyerId], references: [id])
+  store           Store         @relation(fields: [storeId], references: [id])
+  items           OrderItem[]
 
   @@index([buyerId])
   @@index([storeId])
   @@index([status])
+}
+
+model Category {
+  id        String         @id @default(cuid())
+  name      String         @unique
+  slug      String         @unique
+  type      CategoryType   @default(LEAF)
+  parentId  String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  parent    Category?      @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Category[]     @relation("CategoryTree")
+  products  ProductGroup[]
+
+  @@index([parentId])
+  @@index([slug])
+}
+
+model ProductGroup {
+  id             String           @id @default(cuid())
+  storeId        String
+  categoryId     String
+  title          String
+  slug           String           @unique
+  brand          String
+  seoTitle       String?
+  seoDescription String?
+  description    String?
+  shippingWeight Decimal          @db.Decimal(10, 2)
+  averageRating  Float            @default(0)
+  totalRatings   Int              @default(0)
+  totalReviews   Int              @default(0)
+  tags           String[]
+  manufacturer   Json?
+  warranty       Json?
+  hasVariants    Boolean          @default(false)
+  status         ProductStatus    @default(DRAFT)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  category       Category         @relation(fields: [categoryId], references: [id])
+  store          Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  reviews        ProductReview[]
+  variants       ProductVariant[]
+
+  @@index([storeId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([brand])
+}
+
+model ProductVariant {
+  id             String        @id @default(cuid())
+  productGroupId String
+  sku            String        @unique
+  name           String
+  variantValue   String?
+  actualPrice    Decimal       @db.Decimal(10, 2)
+  sellingPrice   Decimal       @db.Decimal(10, 2)
+  specifications Json?
+  status         ProductStatus @default(PUBLISHED)
+  variantStatus  VariantStatus @default(IN_STOCK)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  inventory      Inventory?
+  orderItems     OrderItem[]
+  images         ProductImage?
+  productGroup   ProductGroup  @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+
+  @@index([productGroupId])
+  @@index([sku])
+  @@index([status])
+}
+
+model ProductReview {
+  id                 String       @id @default(cuid())
+  productGroupId     String
+  userId             String
+  userName           String
+  rating             Int
+  title              String?
+  comment            String?
+  isVerifiedPurchase Boolean      @default(true)
+  helpfulCount       Int          @default(0)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  productGroup       ProductGroup @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productGroupId, userId])
+  @@index([productGroupId])
+  @@index([userId])
+  @@index([rating])
+}
+
+model ProductImage {
+  id               String         @id @default(cuid())
+  productVariantId String         @unique
+  publicId         String
+  url              String
+  isCover          Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+  productVariant   ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@index([productVariantId])
+}
+
+model Inventory {
+  id                String         @id @default(cuid())
+  productVariantId  String         @unique
+  quantity          Int            @default(0)
+  lowStockThreshold Int            @default(5)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  productVariant    ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+}
+
+model OrderItem {
+  id        String          @id @default(cuid())
+  orderId   String
+  variantId String?
+  quantity  Int
+  unitPrice Decimal
+  total     Decimal
+  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+
+  @@index([orderId])
+  @@index([variantId])
+}
+
+model SellerApplication {
+  id                  String                         @id @default(cuid())
+  userId              String                         @unique
+  businessType        BusinessType
+  storeName           String?
+  storeSlug           String?                        @unique
+  storeDescription    String?
+  businessEmail       String?
+  businessPhone       String?
+  businessAddress     Json?
+  extraInfo           Json?
+  bankDetails         Json?
+  verificationStatus  SellerVerificationStatus       @default(ONBORARDING)
+  submissionCount     Int                            @default(0)
+  currentSubmissionId String?                        @unique
+  reviewedAt          DateTime?
+  lastSubmissionAt    DateTime?
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
+  currentSubmission   SellerVerificationSubmission?  @relation("CurrentSubmission", fields: [currentSubmissionId], references: [id])
+  user                User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  submissions         SellerVerificationSubmission[]
+
+  @@index([verificationStatus])
+}
+
+model SellerOnboarding {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  sellerApplicationId String   @unique
+  businessInfo        Boolean  @default(false)
+  documents           Boolean  @default(false)
+  reviewDone          Boolean  @default(false)
+  reviewAccept        Boolean  @default(false)
+  storeSetup          Boolean  @default(false)
+  customization       Boolean  @default(false)
+  completed           Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SellerVerificationSubmission {
+  id                  String             @id @default(cuid())
+  sellerApplicationId String
+  submissionNumber    Int
+  status              SubmissionStatus
+  riskScore           Float?
+  extractedData       Json?
+  documentIssues      Json?
+  rejectionReasons    Json?
+  submittedAt         DateTime           @default(now())
+  processedAt         DateTime?
+  currentFor          SellerApplication? @relation("CurrentSubmission")
+  documents           SellerDocument[]
+  application         SellerApplication  @relation(fields: [sellerApplicationId], references: [id], onDelete: Cascade)
+
+  @@unique([sellerApplicationId, submissionNumber])
+  @@index([sellerApplicationId])
+}
+
+model SellerDocument {
+  id                 String                       @id @default(cuid())
+  submissionId       String
+  documentType       SellerDocumentType
+  cloudinaryUrl      String
+  cloudinaryPublicId String
+  uploadedAt         DateTime                     @default(now())
+  mimetype           String?
+  submission         SellerVerificationSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@index([documentType])
+}
+
+enum PlatformRole {
+  ADMIN
+  BUYER
+}
+
+enum Provider {
+  LOCAL
+  GOOGLE
+}
+
+enum StoreRole {
+  OWNER
+  STAFF
 }
 
 enum OrderStatus {
@@ -183,140 +353,21 @@ enum PaymentStatus {
   REFUNDED
 }
 
-model Category {
-  id          String   @id @default(cuid())
-  name        String
-  slug        String   @unique
-  description String?
-  image       String?
-  parentId    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
-  children Category[] @relation("CategoryTree")
-  products Product[]
-
-  @@index([parentId])
-  @@index([slug])
-}
-
-model Product {
-  id               String        @id @default(cuid())
-  storeId          String
-  title            String
-  slug             String
-  description      String?
-  shortDescription String?
-  brand            String?
-  sku              String?
-  status           ProductStatus @default(DRAFT)
-  isActive         Boolean       @default(true)
-  basePrice        Decimal
-  compareAtPrice   Decimal?
-  costPrice        Decimal?
-  featuredImage    String?
-  weight           Float?
-  tags             String[]
-  seoTitle         String?
-  seoDescription   String?
-  categoryId       String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-
-  store      Store            @relation(fields: [storeId], references: [id])
-  category   Category?        @relation(fields: [categoryId], references: [id])
-  variants   ProductVariant[]
-  images     ProductImage[]
-  orderItems OrderItem[]
-
-  @@unique([storeId, slug])
-  @@index([storeId])
-  @@index([categoryId])
-  @@index([status])
-  @@index([title])
-}
-
 enum ProductStatus {
   DRAFT
-  ACTIVE
+  PUBLISHED
+}
+
+enum CategoryType {
+  GROUP
+  LEAF
+}
+
+enum VariantStatus {
+  IN_STOCK
   OUT_OF_STOCK
-  ARCHIVED
+  LOW_STOCK
 }
-
-model ProductVariant {
-  id             String   @id @default(cuid())
-  productId      String
-  name           String
-  sku            String?
-  price          Decimal
-  compareAtPrice Decimal?
-  stock          Int      @default(0)
-  lowStockAlert  Int      @default(5)
-  barcode        String?
-  color          String?
-  weight         Float?
-  dimensions     Json?
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  product    Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
-  images     ProductImage[]
-  attributes VariantAttribute[]
-  orderItems OrderItem[]
-
-  @@index([productId])
-  @@index([sku])
-}
-
-model VariantAttribute {
-  id        String @id @default(cuid())
-  variantId String
-  key       String
-  value     String
-
-  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
-
-  @@index([variantId])
-}
-
-model ProductImage {
-  id        String  @id @default(cuid())
-  productId String
-  variantId String?
-  url       String
-  alt       String?
-  position  Int     @default(0)
-  isCover   Boolean @default(false)
-
-  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
-
-  @@index([productId])
-  @@index([variantId])
-}
-
-model OrderItem {
-  id        String  @id @default(cuid())
-  orderId   String
-  productId String
-  variantId String?
-  quantity  Int
-  unitPrice Decimal
-  total     Decimal
-
-  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product         @relation(fields: [productId], references: [id])
-  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
-
-  @@index([orderId])
-  @@index([productId])
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// SELLER MODELS
-// ═══════════════════════════════════════════════════════════════════════════
 
 enum BusinessType {
   INDIVIDUAL
@@ -334,57 +385,6 @@ enum SellerVerificationStatus {
   APPROVED
 }
 
-model SellerApplication {
-  id                 String                     @id @default(cuid())
-  userId             String                     @unique
-  businessType       BusinessType
-  storeName          String?
-  storeSlug          String?                    @unique
-  storeDescription   String?
-  businessEmail      String?
-  businessPhone      String?
-  businessAddress    Json?
-  extraInfo          Json?
-  bankDetails        Json?
-  verificationStatus SellerVerificationStatus   @default(ONBORARDING)
-
-  submissionCount    Int                        @default(0)
-  currentSubmissionId String?                   @unique
-  
-  reviewedAt         DateTime?
-  lastSubmissionAt   DateTime?
-
-  createdAt          DateTime                   @default(now())
-  updatedAt          DateTime                   @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  submissions SellerVerificationSubmission[]
-  currentSubmission SellerVerificationSubmission? @relation("CurrentSubmission", fields:[currentSubmissionId], references:[id])
-
-
-  @@index([verificationStatus])
-}
-
-model SellerOnboarding {
-  id            String   @id @default(cuid())
-  userId        String   @unique
-  sellerApplicationId    String    @unique
-
-  businessInfo  Boolean  @default(false)
-  documents     Boolean  @default(false)
-  reviewDone    Boolean  @default(false)
-  reviewAccept  Boolean  @default(false)
-  storeSetup    Boolean  @default(false)
-  customization Boolean  @default(false)
-  completed     Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-
 enum SubmissionStatus {
   DOCUMENTS_PROCESSING
   DOCUMENTS_REUPLOAD_REQUIRED
@@ -393,35 +393,6 @@ enum SubmissionStatus {
   APPROVED
 }
 
-model SellerVerificationSubmission {
-  id String @id @default(cuid())
-  sellerApplicationId String
-  submissionNumber Int
-
-  status SubmissionStatus
-
-  riskScore Float?
-  extractedData Json?
-  documentIssues Json?
-  rejectionReasons Json?
-
-  submittedAt DateTime @default(now())
-
-  processedAt DateTime?
-
-  application SellerApplication @relation(fields:[sellerApplicationId], references:[id], onDelete: Cascade)
-
-  documents SellerDocument[]
-
-  currentFor SellerApplication? @relation("CurrentSubmission")
-
-  @@index([sellerApplicationId])
-
-  @@unique([sellerApplicationId, submissionNumber])
-}
-
-
-
 enum SellerDocumentType {
   PAN
   GST
@@ -429,25 +400,4 @@ enum SellerDocumentType {
   TRADE_LICENSE
   TRADEMARK_CERTIFICATE
   COI
-}
-
-model SellerDocument {
-  id String @id @default(cuid())
-
-  submissionId String
-
-  documentType SellerDocumentType
-
-  cloudinaryUrl String
-
-  cloudinaryPublicId String
-
-  uploadedAt DateTime @default(now())
-
-  mimetype String?
-
-  submission SellerVerificationSubmission @relation(fields:[submissionId], references:[id], onDelete:Cascade)
-
-  @@index([submissionId])
-  @@index([documentType])
 }
