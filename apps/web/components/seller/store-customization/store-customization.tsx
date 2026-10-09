@@ -113,7 +113,7 @@ export default function StoreCustomization() {
           }
           setHydrated(true);
         } else if (page === "completed") {
-          router.replace("/seller/dashboard");
+          window.location.href = "/dashboard";
         } else if (page === "store-setup") {
           router.replace("/seller/store-setup");
         } else {

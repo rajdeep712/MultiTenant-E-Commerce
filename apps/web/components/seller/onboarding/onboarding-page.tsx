@@ -260,7 +260,7 @@ export function SellerOnboardingPage() {
         }
 
         if (data.pageToRender === "completed") {
-          router.replace("/seller/dashboard");
+          window.location.href = "/dashboard";
           return;
         }
 

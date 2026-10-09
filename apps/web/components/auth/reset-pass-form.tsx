@@ -99,7 +99,7 @@ export default function ResetPasswordForm() {
     try {
       const res = await api.post("/auth/reset-password", {
         email,
-        reset_token: resetToken,
+        resetToken: resetToken,
         newPassword: data.password,
       });
       if (res.data.success) {

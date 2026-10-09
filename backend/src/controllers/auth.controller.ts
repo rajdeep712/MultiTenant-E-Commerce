@@ -272,9 +272,9 @@ export const forgotPasswordController = async (req: Request, res: Response) => {
 //==============================================resetPasswordController==============================================
 export const resetPasswordController = async (req: Request, res: Response) => {
   try {
-    const { email, reset_token, newPassword } = req.body;
+    const { email, resetToken, newPassword } = req.body;
 
-    if (!email || !reset_token || !newPassword) {
+    if (!email || !resetToken || !newPassword) {
       return res
         .status(400)
         .json(errorResponse("All fields are required.", "ALL_FIELDS_REQ", 400));
@@ -292,7 +292,7 @@ export const resetPasswordController = async (req: Request, res: Response) => {
         );
     }
 
-    const result = await resetPassword(email, reset_token, newPassword);
+    const result = await resetPassword(email, resetToken, newPassword);
     if (result.success) {
       res.clearCookie("accessToken");
       res.clearCookie("refreshToken", { path: "/api/auth" });

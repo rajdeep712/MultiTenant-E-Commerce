@@ -169,7 +169,7 @@ model ProductGroup {
 model ProductVariant {
   id             String        @id @default(cuid())
   productGroupId String
-  sku            String        @unique
+  sku            String
   name           String
   variantValue   String?
   actualPrice    Decimal       @db.Decimal(10, 2)
@@ -181,7 +181,7 @@ model ProductVariant {
   updatedAt      DateTime      @updatedAt
   inventory      Inventory?
   orderItems     OrderItem[]
-  images         ProductImage?
+  images         ProductImage[]
   productGroup   ProductGroup  @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
 
   @@index([productGroupId])
@@ -212,7 +212,7 @@ model ProductReview {
 
 model ProductImage {
   id               String         @id @default(cuid())
-  productVariantId String         @unique
+  productVariantId String
   publicId         String
   url              String
   isCover          Boolean        @default(false)

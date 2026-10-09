@@ -17,5 +17,5 @@
     "forceConsistentCasingInFileNames": true
   },
 
-  "include": ["src", "generated"]
+  "include": ["src", "generated", "scripts"]
 }

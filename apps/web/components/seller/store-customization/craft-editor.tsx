@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useState, createElement, useMemo, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
 import { Editor, Frame, Element, useEditor, useNode, ROOT_NODE } from '@craftjs/core';
 import { Save, Layers, Plus, PanelRightOpen, PanelLeftOpen, ChevronDown, Check, LoaderIcon } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -191,7 +190,6 @@ function SaveIndicator() {
 }
 
 function SaveButton({ template, preset }: { template: string; preset: string }) {
-  const router = useRouter();
   const { query } = useEditor();
   const [saving, setSaving] = useState(false);
 
@@ -200,7 +198,7 @@ function SaveButton({ template, preset }: { template: string; preset: string }) 
     try {
       const editorState = query.serialize();
       await api.post('/seller/save-customization', { template, preset, editorState });
-      router.push('/seller/dashboard');
+      window.location.href = "/dashboard";
     } catch {
       setSaving(false);
     }

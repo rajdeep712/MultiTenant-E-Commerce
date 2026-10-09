@@ -3,6 +3,7 @@ import express, { Request, Response } from "express";
 import cookieParser from "cookie-parser";
 import authRouter from "./routes/auth.routes.js";
 import sellerRouter from "./routes/seller.routes.js";
+import productRouter from "./routes/product.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import cors from "cors";
 import { serverAdapter } from "../bullBoard.js";
@@ -28,6 +29,7 @@ console.log("INdex")
 
 app.use("/api/auth", authRouter);
 app.use("/api/seller", sellerRouter);
+app.use("/api/dashboard", productRouter);
 
 app.use("/admin/queues", serverAdapter.getRouter());
 

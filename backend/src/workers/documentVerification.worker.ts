@@ -19,7 +19,7 @@ const worker = new Worker(
 
 // Listen for failed jobs
 worker.on("failed", (job, err) => {
-  console.error(`Job ${job.id} failed: ${err.message}`);
+  console.error(`Job ${job!.id} failed: ${err.message}`);
 });
 
 // Listen for worker errors (e.g., connection issues)

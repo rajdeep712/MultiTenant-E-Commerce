@@ -107,7 +107,7 @@ export default function StoreSetupPage() {
           router.replace("/seller/store-customization");
           return;
         } else if (page === "completed") {
-          router.replace("/seller/dashboard");
+          window.location.href = "/dashboard";
           return;
         } else {
           router.replace("/");
