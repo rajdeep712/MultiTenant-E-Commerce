@@ -1,15 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RECENT_ORDERS } from "@/temp/seller-dashboard-data";
-
-const mockFetch = <T,>(data: T, delay = 1500): Promise<T> =>
-  new Promise((r) => setTimeout(() => r(data), delay));
-
-type Order = (typeof RECENT_ORDERS)[number];
+import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { EmptyState } from "@/components/seller/dashboard/empty-state";
+import { useWidget } from "@/hooks/use-widget";
+import { formatCurrency, formatRelativeTime, titleCase } from "@/lib/format";
+import type { RecentOrder } from "@/lib/dashboard-types";
 
 function RecentOrdersSkeleton() {
   return (
@@ -44,15 +42,9 @@ function RecentOrdersSkeleton() {
 }
 
 export function RecentOrdersCard() {
-  const [orders, setOrders] = useState<Order[] | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    mockFetch(RECENT_ORDERS, 1800).then((data) => {
-      setOrders(data);
-      setLoading(false);
-    });
-  }, []);
+  const { data, loading, error, retry } = useWidget<RecentOrder[]>(
+    "/dashboard/recent-orders?limit=5",
+  );
 
   if (loading) return <RecentOrdersSkeleton />;
 
@@ -72,46 +64,53 @@ export function RecentOrdersCard() {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="space-y-3">
-          {orders!.map((o) => (
-            <div
-              key={o.id}
-              className="flex items-center justify-between py-1"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-[10px] font-bold text-foreground">
-                  {o.customer.charAt(0)}
-                </div>
-                <div>
-                  <p className="text-xs font-medium text-foreground">
-                    {o.customer}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {o.id} &middot; {o.time}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-foreground">
-                  {o.amount}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                    o.status === "Delivered"
-                      ? "bg-accent text-accent-foreground"
-                      : o.status === "Shipped"
-                        ? "bg-muted text-foreground"
-                        : o.status === "Processing"
-                          ? "bg-muted text-foreground"
-                          : "bg-muted text-muted-foreground"
-                  }`}
+        {error || !data ? (
+          <WidgetError label="recent orders" onRetry={retry} />
+        ) : data.length === 0 ? (
+          <EmptyState title="No orders yet" description="Orders will appear here once customers start buying." />
+        ) : (
+          <div className="space-y-3">
+            {data.map((order) => {
+              const status = titleCase(order.status);
+              return (
+                <div
+                  key={order.id}
+                  className="flex items-center justify-between py-1"
                 >
-                  {o.status}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-[10px] font-bold text-foreground">
+                      {order.customer.charAt(0)}
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-foreground">
+                        {order.customer}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {order.id} &middot; {formatRelativeTime(order.createdAt)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-foreground">
+                      {formatCurrency(order.amount)}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        status === "Delivered"
+                          ? "bg-accent text-accent-foreground"
+                          : status === "Cancelled"
+                            ? "bg-muted text-muted-foreground"
+                            : "bg-muted text-foreground"
+                      }`}
+                    >
+                      {status}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

@@ -16,6 +16,7 @@ import {
 import crypto from "crypto";
 import { googleClient } from "../configs/google.js";
 import { createSession } from "../utils/googleSession.js";
+import { getCart } from "./cart.service.js";
 
 const REFRESH_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 30);
 
@@ -433,7 +434,8 @@ export const refreshSession = async (
         refresh: true,
         ...sanitizeUser(storedToken.user),
         own_dashboard: storedToken.user.sellerApplication ? true : false,
-        onboardingStatus: storedToken.user.sellerOnboarding ? getNextOnboardingPage(storedToken.user.sellerOnboarding!) : null
+        onboardingStatus: storedToken.user.sellerOnboarding ? getNextOnboardingPage(storedToken.user.sellerOnboarding!) : null,
+        cart: await getCart(storedToken.userId),
       },
     });
   } catch (error) {

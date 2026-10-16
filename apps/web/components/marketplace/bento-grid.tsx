@@ -1,7 +1,6 @@
 "use client";
 
-
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import useEmblaCarousel from "embla-carousel-react";
 import {
@@ -12,27 +11,26 @@ import {
   Package,
   Store,
   Users,
-  ShoppingBag,
   Heart,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  dealProducts,
-  arrivalProducts,
-  categoryTiles,
-  spotlightStores,
-  activityFeed,
-} from "./marketplace-data";
+import { BentoHeroSkeleton } from "./marketplace-skeleton";
+import { StoreBanner, categoryIcon } from "./store-banner";
+import { formatINR, prettifySlug } from "@/lib/format";
+import type {
+  MarketplaceCategory,
+  MarketplaceHighlight,
+  MarketplaceHome,
+  MarketplaceStore,
+} from "@/lib/marketplace-types";
 
 // ─── Deal of the Day (large, with embla carousel) ────────────────────────────
-function DealOfTheDay() {
+function DealOfTheDay({ deals }: { deals: MarketplaceHighlight[] }) {
   const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
   const [selected, setSelected] = useState(0);
-  const [timeLeft, setTimeLeft] = useState({ h: 5, m: 42, s: 18 });
 
-  // Autoplay
   useEffect(() => {
-    if (!emblaApi) return;
+    if (!emblaApi || deals.length < 2) return;
     const id = setInterval(() => emblaApi.scrollNext(), 4500);
     const onSelect = () => setSelected(emblaApi.selectedScrollSnap());
     emblaApi.on("select", onSelect);
@@ -40,32 +38,15 @@ function DealOfTheDay() {
       clearInterval(id);
       emblaApi.off("select", onSelect);
     };
-  }, [emblaApi]);
+  }, [emblaApi, deals.length]);
 
-  // Countdown
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setTimeLeft((t) => {
-        let { h, m, s } = t;
-        s--;
-        if (s < 0) {
-          s = 59;
-          m--;
-        }
-        if (m < 0) {
-          m = 59;
-          h--;
-        }
-        if (h < 0) {
-          h = 0;
-          m = 0;
-          s = 0;
-        }
-        return { h, m, s };
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
+  if (deals.length === 0) {
+    return (
+      <div className="relative flex h-full items-center justify-center rounded-2xl border border-foreground/10 bg-card">
+        <p className="text-sm text-muted-foreground">No deals right now</p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative h-full rounded-2xl border border-foreground/10 bg-card overflow-hidden group hover:border-foreground/20 transition-all duration-500">
@@ -79,66 +60,62 @@ function DealOfTheDay() {
       {/* Carousel */}
       <div className="overflow-hidden h-full" ref={emblaRef}>
         <div className="flex h-full">
-          {dealProducts.map((p) => (
+          {deals.map((deal) => (
             <div
-              key={p.name}
+              key={deal.variantId}
               className="relative flex-[0_0_100%] min-w-0 h-full"
             >
               <div className="grid grid-cols-1 lg:grid-cols-2 h-full">
                 {/* Image */}
                 <div className="relative overflow-hidden bg-foreground/[0.03] min-h-[180px]">
-                  <img
-                    src={p.image}
-                    alt={p.name}
-                    className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                  />
-                  <span className="absolute bottom-4 left-4 px-2.5 py-1 rounded-full bg-background/90 backdrop-blur-sm text-foreground text-[11px] font-semibold">
-                    {Math.round(
-                      ((p.originalPrice - p.price) / p.originalPrice) * 100,
-                    )}
-                    % OFF
-                  </span>
+                  {deal.image ? (
+                    <img
+                      src={deal.image}
+                      alt={deal.title}
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center font-display text-5xl text-foreground/15">
+                      {deal.title.charAt(0)}
+                    </div>
+                  )}
+                  {deal.discountPercent > 0 && (
+                    <span className="absolute bottom-4 left-4 px-2.5 py-1 rounded-full bg-background/90 backdrop-blur-sm text-foreground text-[11px] font-semibold">
+                      {deal.discountPercent}% OFF
+                    </span>
+                  )}
                 </div>
 
                 {/* Details */}
                 <div className="flex flex-col justify-center p-6 lg:p-8">
                   <p className="text-xs font-mono text-muted-foreground uppercase tracking-wide">
-                    {p.store}
+                    {deal.store?.name}
                   </p>
-                  <h3 className="text-xl lg:text-2xl font-display mt-1.5">
-                    {p.name}
+                  <h3 className="text-xl lg:text-2xl font-display mt-1.5 line-clamp-2">
+                    {deal.title}
                   </h3>
-                  <div className="flex items-center gap-1 mt-2">
-                    <Star className="w-3.5 h-3.5-foreground/70 text-foreground/70" />
-                    <span className="text-xs text-muted-foreground">
-                      {p.rating} ({p.reviews.toLocaleString()} reviews)
+                  {deal.variantValue && (
+                    <span className="mt-2 inline-flex w-fit items-center rounded-full border border-foreground/10 bg-foreground/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground">
+                      {deal.variantValue}
                     </span>
-                  </div>
-                  <div className="flex items-baseline gap-2.5 mt-4">
-                    <span className="text-3xl font-display">${p.price}</span>
-                    <span className="text-base text-muted-foreground line-through">
-                      ${p.originalPrice}
-                    </span>
-                  </div>
-
-                  {/* Timer */}
-                  <div className="flex items-center gap-2 mt-5">
-                    <span className="text-[11px] text-muted-foreground">
-                      Ends in
-                    </span>
-                    {[
-                      { v: timeLeft.h, l: "h" },
-                      { v: timeLeft.m, l: "m" },
-                      { v: timeLeft.s, l: "s" },
-                    ].map((t) => (
-                      <span
-                        key={t.l}
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-foreground/[0.06] text-xs font-mono tabular-nums"
-                      >
-                        {String(t.v).padStart(2, "0")}
-                        <span className="text-muted-foreground">{t.l}</span>
+                  )}
+                  {deal.totalReviews > 0 && (
+                    <div className="flex items-center gap-1 mt-2">
+                      <Star className="w-3.5 h-3.5 fill-foreground/70 text-foreground/70" />
+                      <span className="text-xs text-muted-foreground">
+                        {deal.rating.toFixed(1)} ({deal.totalReviews} reviews)
                       </span>
-                    ))}
+                    </div>
+                  )}
+                  <div className="flex items-baseline gap-2.5 mt-4">
+                    <span className="text-3xl font-display">
+                      {formatINR(deal.sellingPrice)}
+                    </span>
+                    {deal.actualPrice > deal.sellingPrice && (
+                      <span className="text-base text-muted-foreground line-through">
+                        {formatINR(deal.actualPrice)}
+                      </span>
+                    )}
                   </div>
 
                   <Button
@@ -156,36 +133,39 @@ function DealOfTheDay() {
       </div>
 
       {/* Dots */}
-      <div className="absolute bottom-5 right-5 z-20 flex gap-1.5">
-        {dealProducts.map((_, i) => (
-          <button
-            key={i}
-            onClick={() => emblaApi?.scrollTo(i)}
-            className={`h-1.5 rounded-full transition-all duration-300 ${
-              i === selected ? "w-5 bg-foreground" : "w-1.5 bg-foreground/25"
-            }`}
-          />
-        ))}
-      </div>
+      {deals.length > 1 && (
+        <div className="absolute bottom-5 right-5 z-20 flex gap-1.5">
+          {deals.map((deal, i) => (
+            <button
+              key={deal.variantId}
+              onClick={() => emblaApi?.scrollTo(i)}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                i === selected ? "w-5 bg-foreground" : "w-1.5 bg-foreground/25"
+              }`}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-// ─── Live Activity Feed ──────────────────────────────────────────────────────
-function LiveActivity() {
+// ─── Fresh Stores (newest stores on the platform) ────────────────────────────
+function FreshStores({ stores }: { stores: MarketplaceStore[] }) {
   const [current, setCurrent] = useState(0);
 
   useEffect(() => {
+    if (stores.length < 2) return;
     const interval = setInterval(
-      () => setCurrent((c) => (c + 1) % activityFeed.length),
+      () => setCurrent((c) => (c + 1) % stores.length),
       2800,
     );
     return () => clearInterval(interval);
-  }, []);
+  }, [stores.length]);
 
-  const visible = [0, 1, 2].map(
-    (offset) => activityFeed[(current + offset) % activityFeed.length],
-  );
+  const visible = [0, 1, 2]
+    .map((offset) => stores[(current + offset) % stores.length])
+    .filter(Boolean);
 
   return (
     <div className="h-full rounded-2xl border border-foreground/10 bg-card overflow-hidden hover:border-foreground/20 transition-all duration-500">
@@ -196,35 +176,42 @@ function LiveActivity() {
             <span className="relative inline-flex h-2 w-2 rounded-full bg-foreground/70" />
           </span>
           <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
-            Live Activity
+            Fresh Stores
           </span>
         </div>
 
         <div className="flex-1 flex flex-col justify-center gap-3">
           <AnimatePresence mode="popLayout">
-            {visible.map((a, i) => (
+            {visible.map((store, i) => (
               <motion.div
-                key={`${a.buyer}-${current}-${i}`}
+                key={`${store.storeId}-${current}-${i}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: i === 0 ? 1 : i === 1 ? 0.6 : 0.3, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.4 }}
                 className="flex items-center gap-3"
               >
-                <img
-                  src={a.image}
-                  alt=""
-                  className="w-9 h-9 rounded-lg object-cover border border-foreground/10 shrink-0"
-                />
+                {store.logo ? (
+                  <img
+                    src={store.logo}
+                    alt=""
+                    className="w-9 h-9 rounded-lg object-cover border border-foreground/10 shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-foreground/10 flex items-center justify-center font-display text-xs shrink-0">
+                    {store.name.charAt(0)}
+                  </div>
+                )}
                 <div className="min-w-0">
-                  <p className="text-xs truncate">
-                    <span className="font-medium">{a.buyer}</span>{" "}
-                    <span className="text-muted-foreground">bought</span>
+                  <p className="text-xs font-medium truncate">{store.name}</p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {store.categories[0]
+                      ? prettifySlug(store.categories[0])
+                      : "Store"}
                   </p>
-                  <p className="text-[11px] font-medium truncate">
-                    {a.product}
+                  <p className="text-[10px] text-muted-foreground">
+                    {store.productCount} products
                   </p>
-                  <p className="text-[10px] text-muted-foreground">{a.time}</p>
                 </div>
               </motion.div>
             ))}
@@ -236,24 +223,36 @@ function LiveActivity() {
 }
 
 // ─── Store Spotlight (with banner) ───────────────────────────────────────────
-function StoreSpotlight() {
+function StoreSpotlight({ stores }: { stores: MarketplaceStore[] }) {
   const [idx, setIdx] = useState(0);
 
   useEffect(() => {
+    if (stores.length < 2) return;
     const interval = setInterval(
-      () => setIdx((i) => (i + 1) % spotlightStores.length),
+      () => setIdx((i) => (i + 1) % stores.length),
       5000,
     );
     return () => clearInterval(interval);
-  }, []);
+  }, [stores.length]);
 
-  const store = spotlightStores[idx];
+  if (stores.length === 0) {
+    return (
+      <div className="relative flex h-full items-center justify-center rounded-2xl border border-foreground/10 bg-card">
+        <p className="text-sm text-muted-foreground">No stores yet</p>
+      </div>
+    );
+  }
+
+  const store = stores[idx % stores.length];
+  const category = store.categories[0]
+    ? prettifySlug(store.categories[0])
+    : "Store";
 
   return (
     <div className="relative h-full rounded-2xl border border-foreground/10 bg-card overflow-hidden hover:border-foreground/20 transition-all duration-500">
       <AnimatePresence mode="wait">
         <motion.div
-          key={store.name}
+          key={store.storeId}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -262,8 +261,7 @@ function StoreSpotlight() {
         >
           {/* Banner */}
           <div className="relative h-20 overflow-hidden">
-            <img src={store.banner} alt="" className="w-full h-full object-cover"
-            />
+            <StoreBanner banner={store.banner} category={store.categories[0]} />
             <div className="absolute inset-0 bg-gradient-to-t from-card via-card/40 to-transparent" />
             <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background/80 backdrop-blur-sm text-[10px] font-mono uppercase tracking-wider">
               <Store className="w-3 h-3" /> Spotlight
@@ -271,19 +269,22 @@ function StoreSpotlight() {
           </div>
 
           <div className="flex-1 flex flex-col p-5 -mt-6 relative">
-            <div className="w-12 h-12 rounded-xl bg-foreground text-background flex items-center justify-center font-display text-lg border-2 border-card">
-              {store.name.charAt(0)}
+            <div className="w-12 h-12 rounded-xl bg-foreground text-background flex items-center justify-center font-display text-lg border-2 border-card overflow-hidden">
+              {store.logo ? (
+                <img src={store.logo} alt="" className="w-full h-full object-cover" />
+              ) : (
+                store.name.charAt(0)
+              )}
             </div>
-            <h4 className="text-base font-medium mt-2">{store.name}</h4>
+            <h4 className="text-base font-medium mt-2 truncate">{store.name}</h4>
             <p className="text-[11px] font-mono text-muted-foreground">
-              {store.category}
+              {category}
             </p>
 
-            <div className="grid grid-cols-3 gap-2 mt-3">
+            <div className="grid grid-cols-2 gap-2 mt-3">
               {[
-                { v: store.rating, l: "Rating" },
-                { v: store.products, l: "Products" },
-                { v: store.followers, l: "Followers" },
+                { v: store.rating.toFixed(1), l: "Rating" },
+                { v: store.productCount, l: "Products" },
               ].map((s) => (
                 <div key={s.l}>
                   <p className="text-sm font-display">{s.v}</p>
@@ -308,7 +309,13 @@ function StoreSpotlight() {
 }
 
 // ─── Trending Categories (full-width horizontal strip) ───────────────────────
-function TrendingCategories() {
+function TrendingCategories({
+  categories,
+}: {
+  categories: MarketplaceCategory[];
+}) {
+  if (categories.length === 0) return null;
+
   return (
     <div className="rounded-2xl border border-foreground/10 bg-card overflow-hidden hover:border-foreground/20 transition-all duration-500">
       <div className="flex flex-col sm:flex-row sm:items-center gap-5 p-5 lg:p-6">
@@ -321,23 +328,22 @@ function TrendingCategories() {
         </div>
 
         <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {categoryTiles.map((cat) => (
-            <button
-              key={cat.name}
-              className="group/cat relative h-24 rounded-xl overflow-hidden border border-foreground/10 hover:border-foreground/30 transition-all duration-300"
-            >
-              <img
-                src={cat.image}
-                alt={cat.name}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover/cat:scale-110"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-foreground/75 via-foreground/20 to-transparent" />
-              <span className="absolute bottom-2.5 left-3 text-sm font-medium text-background">
-                {cat.name}
-              </span>
-              <ArrowRight className="absolute bottom-3 right-3 w-3.5 h-3.5 text-background opacity-0 -translate-x-1 group-hover/cat:opacity-100 group-hover/cat:translate-x-0 transition-all duration-300" />
-            </button>
-          ))}
+          {categories.slice(0, 4).map((cat) => {
+            const Icon = categoryIcon(cat.slug);
+            return (
+              <button
+                key={cat.slug}
+                className="group/cat relative h-24 rounded-xl overflow-hidden border border-foreground/10 hover:border-foreground/30 transition-all duration-300 bg-foreground/[0.02] flex flex-col justify-end p-4 text-left"
+              >
+                <Icon className="absolute top-3 right-3 w-5 h-5 text-foreground/20 group-hover/cat:text-foreground/40 transition-colors" />
+                <span className="text-sm font-medium">{cat.name}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {cat.productCount} products
+                </span>
+                <ArrowRight className="absolute bottom-4 right-4 w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover/cat:opacity-100 group-hover/cat:translate-x-0 transition-all duration-300" />
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -345,19 +351,22 @@ function TrendingCategories() {
 }
 
 // ─── Marketplace Stats (inverted card) ───────────────────────────────────────
-function MarketplaceStats() {
+function MarketplaceStats({
+  stats,
+}: {
+  stats: { products: number; stores: number; categories: number };
+}) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const stats = [
-    { value: "48K+", label: "Products", icon: Package },
-    { value: "2.4K", label: "Stores", icon: Store },
-    { value: "190+", label: "Countries", icon: Users },
+  const items = [
+    { value: stats.products, label: "Products", icon: Package },
+    { value: stats.stores, label: "Stores", icon: Store },
+    { value: stats.categories, label: "Categories", icon: Users },
   ];
 
   return (
     <div className="relative h-full rounded-2xl border border-foreground/10 bg-foreground text-background overflow-hidden hover:border-foreground/20 transition-all duration-500">
-      {/* Decorative rings */}
       <div className="absolute -right-16 -top-16 w-48 h-48 rounded-full border border-background/[0.06]" />
       <div className="absolute -right-10 -top-10 w-32 h-32 rounded-full border border-background/[0.05]" />
 
@@ -366,7 +375,7 @@ function MarketplaceStats() {
           By the numbers
         </span>
         <div className="space-y-4">
-          {stats.map((stat, i) => (
+          {items.map((stat, i) => (
             <motion.div
               key={stat.label}
               initial={{ opacity: 0, x: -10 }}
@@ -377,7 +386,7 @@ function MarketplaceStats() {
               <stat.icon className="w-4 h-4 text-background/50" />
               <div>
                 <p className="text-2xl font-display leading-none">
-                  {stat.value}
+                  {stat.value.toLocaleString("en-IN")}
                 </p>
                 <p className="text-[10px] text-background/50 mt-1">
                   {stat.label}
@@ -392,12 +401,12 @@ function MarketplaceStats() {
 }
 
 // ─── New Arrivals (embla carousel) ───────────────────────────────────────────
-function NewArrivals() {
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
+function NewArrivals({ items }: { items: MarketplaceHighlight[] }) {
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: items.length > 1 });
   const [selected, setSelected] = useState(0);
 
   useEffect(() => {
-    if (!emblaApi) return;
+    if (!emblaApi || items.length < 2) return;
     const id = setInterval(() => emblaApi.scrollNext(), 3500);
     const onSelect = () => setSelected(emblaApi.selectedScrollSnap());
     emblaApi.on("select", onSelect);
@@ -405,7 +414,15 @@ function NewArrivals() {
       clearInterval(id);
       emblaApi.off("select", onSelect);
     };
-  }, [emblaApi]);
+  }, [emblaApi, items.length]);
+
+  if (items.length === 0) {
+    return (
+      <div className="relative flex h-full items-center justify-center rounded-2xl border border-foreground/10 bg-card">
+        <p className="text-sm text-muted-foreground">No new arrivals</p>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full rounded-2xl border border-foreground/10 bg-card overflow-hidden hover:border-foreground/20 transition-all duration-500">
@@ -419,25 +436,33 @@ function NewArrivals() {
 
         <div className="flex-1 overflow-hidden" ref={emblaRef}>
           <div className="flex h-full">
-            {arrivalProducts.map((p) => (
-              <div key={p.name} className="flex-[0_0_100%] min-w-0">
+            {items.map((p) => (
+              <div key={p.variantId} className="flex-[0_0_100%] min-w-0">
                 <div className="flex flex-col h-full">
                   <div className="relative flex-1 rounded-xl overflow-hidden bg-foreground/[0.03] group/img">
-                    <img
-                      src={p.image}
-                      alt={p.name}
-                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover/img:scale-105"
-                    />
+                    {p.image ? (
+                      <img
+                        src={p.image}
+                        alt={p.title}
+                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover/img:scale-105"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 flex items-center justify-center font-display text-3xl text-foreground/15">
+                        {p.title.charAt(0)}
+                      </div>
+                    )}
                     <button className="absolute top-2 right-2 w-7 h-7 rounded-full bg-background/80 backdrop-blur-sm flex items-center justify-center">
                       <Heart className="w-3.5 h-3.5 text-foreground/60" />
                     </button>
                   </div>
                   <p className="text-[11px] font-mono text-muted-foreground mt-3">
-                    {p.store}
+                    {p.store?.name}
                   </p>
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium truncate">{p.name}</p>
-                    <p className="text-sm font-display shrink-0">${p.price}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium truncate">{p.title}</p>
+                    <p className="text-sm font-display shrink-0">
+                      {formatINR(p.sellingPrice)}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -445,52 +470,71 @@ function NewArrivals() {
           </div>
         </div>
 
-        <div className="flex gap-1.5 mt-3">
-          {arrivalProducts.map((_, i) => (
-            <button
-              key={i}
-              onClick={() => emblaApi?.scrollTo(i)}
-              className={`h-1 rounded-full transition-all duration-300 ${
-                i === selected ? "w-4 bg-foreground" : "w-1.5 bg-foreground/20"
-              }`}
-            />
-          ))}
-        </div>
+        {items.length > 1 && (
+          <div className="flex gap-1.5 mt-3">
+            {items.map((p, i) => (
+              <button
+                key={p.variantId}
+                onClick={() => emblaApi?.scrollTo(i)}
+                className={`h-1 rounded-full transition-all duration-300 ${
+                  i === selected ? "w-4 bg-foreground" : "w-1.5 bg-foreground/20"
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 // ─── Main Bento Grid ─────────────────────────────────────────────────────────
-export function BentoGrid() {
+export function BentoGrid({
+  data,
+  loading,
+}: {
+  data: MarketplaceHome | null;
+  loading: boolean;
+}) {
+  if (loading && !data) {
+    return <BentoHeroSkeleton />;
+  }
+
+  const deals = data?.deals ?? [];
+  const newArrivals = data?.newArrivals ?? [];
+  const stores = data?.stores ?? [];
+  const newStores = data?.newStores ?? [];
+  const categories = data?.categories ?? [];
+  const stats = data?.stats ?? { products: 0, stores: 0, categories: 0 };
+
   return (
     <section className="py-8 lg:py-12">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 lg:gap-5 lg:auto-rows-[248px]">
         {/* Deal of the Day — hero, fills left in a 2-row span */}
         <div className="md:col-span-2 lg:col-span-6 lg:row-span-2 min-h-[360px] lg:min-h-0">
-          <DealOfTheDay />
+          <DealOfTheDay deals={deals} />
         </div>
 
         {/* Top-right pair */}
         <div className="lg:col-span-3 min-h-[248px]">
-          <StoreSpotlight />
+          <StoreSpotlight stores={stores} />
         </div>
         <div className="lg:col-span-3 min-h-[248px]">
-          <LiveActivity />
+          <FreshStores stores={newStores.length > 0 ? newStores : stores} />
         </div>
 
         {/* Bottom-right pair */}
         <div className="lg:col-span-3 min-h-[248px]">
-          <MarketplaceStats />
+          <MarketplaceStats stats={stats} />
         </div>
         <div className="lg:col-span-3 min-h-[248px]">
-          <NewArrivals />
+          <NewArrivals items={newArrivals} />
         </div>
       </div>
 
       {/* Trending categories — full-width strip below for balance */}
       <div className="mt-4 lg:mt-5">
-        <TrendingCategories />
+        <TrendingCategories categories={categories} />
       </div>
     </section>
   );

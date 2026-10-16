@@ -2,15 +2,57 @@
 
 
 import Link from "next/link";
-import { useState, useEffect } from "react";
-import { Search, Menu, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
+import { Search, Menu, X, ShoppingCart } from "lucide-react";
 import { SmoothInput } from "@/components/ui/smooth-input";
+import { cn } from "@/lib/utils";
+import { selectCartCount, useCartStore } from "@/stores/cart-store";
+import { useAuthStore } from "@/stores/auth-store";
+import { SearchResults } from "./search-results";
+import {
+  MarketplaceAuthButtons,
+  MarketplaceAuthButtonsMobile,
+} from "./marketplace-auth-buttons";
+
+function CartButton({ className }: { className?: string }) {
+  const count = useCartStore(selectCartCount);
+  const status = useCartStore((s) => s.status);
+  const openCart = useCartStore((s) => s.openCart);
+  const authLoading = useAuthStore((s) => s.isLoading);
+  const loading = authLoading || status === "loading";
+
+  return (
+    <button
+      type="button"
+      onClick={openCart}
+      aria-label={`Open cart${count > 0 ? ` (${count} items)` : ""}`}
+      className={cn(
+        "relative w-9 h-9 flex items-center justify-center rounded-full text-foreground/70 hover:text-foreground hover:bg-foreground/5 transition-colors",
+        className,
+      )}
+    >
+      <ShoppingCart className="w-5 h-5" />
+      {loading ? (
+        <span className="absolute -top-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-foreground/20 animate-pulse" />
+      ) : count > 0 ? (
+        <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-foreground text-background text-[10px] font-medium flex items-center justify-center">
+          {count > 99 ? "99+" : count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
 
 export function MarketplaceNavigation() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const closeSearch = () => {
+    setSearchFocused(false);
+    setIsMobileMenuOpen(false);
+  };
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 20);
@@ -63,6 +105,8 @@ export function MarketplaceNavigation() {
             >
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground transition-colors group-focus-within:text-foreground z-10" />
               <SmoothInput
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search products, stores, brands..."
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setSearchFocused(false)}
@@ -72,37 +116,32 @@ export function MarketplaceNavigation() {
                     : "h-11 border-foreground/15 text-sm"
                 }`}
               />
+              {searchFocused && (
+                <SearchResults term={query} onNavigate={closeSearch} />
+              )}
             </div>
           </div>
 
           {/* Right Side */}
           <div className="hidden md:flex items-center gap-4 shrink-0">
-            <Link
-              href="/login"
-              className={`text-foreground/70 hover:text-foreground transition-all duration-500 ${
-                isScrolled ? "text-xs" : "text-sm"
-              }`}
-            >
-              Sign in
-            </Link>
-            <Button
-              size="sm"
-              className={`bg-foreground hover:bg-foreground/90 text-background rounded-full transition-all duration-500 ${
-                isScrolled ? "px-4 h-8 text-xs" : "px-6"
-              }`}
-            >
-              Open your store
-            </Button>
+            <CartButton />
+            <MarketplaceAuthButtons isScrolled={isScrolled} />
           </div>
 
           {/* Mobile: Search + Menu */}
           <div className="flex items-center gap-2 md:hidden ml-auto">
-            <button className="p-2 text-muted-foreground hover:text-foreground">
+            <CartButton />
+            <button
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="p-2 text-muted-foreground hover:text-foreground"
+              aria-label="Search"
+            >
               <Search className="w-5 h-5" />
             </button>
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               className="p-2"
+              aria-label="Toggle menu"
             >
               {isMobileMenuOpen ? (
                 <X className="w-6 h-6" />
@@ -128,24 +167,23 @@ export function MarketplaceNavigation() {
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
               type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
               placeholder="Search products, stores, brands..."
               className="w-full h-12 pl-11 pr-4 rounded-full border border-foreground/15 bg-card text-sm outline-none focus:border-foreground/30"
+            />
+            <SearchResults
+              term={query}
+              onNavigate={() => setIsMobileMenuOpen(false)}
             />
           </div>
 
           <div className="flex-1" />
 
-          <div className="flex gap-4 pt-8 border-t border-foreground/10">
-            <Button
-              variant="outline"
-              className="flex-1 rounded-full h-14 text-base"
-              asChild
-            >
-              <Link href="/login">Sign in</Link>
-            </Button>
-            <Button className="flex-1 bg-foreground text-background rounded-full h-14 text-base">
-              Open your store
-            </Button>
+          <div className="pt-8 border-t border-foreground/10">
+            <MarketplaceAuthButtonsMobile
+              onNavigate={() => setIsMobileMenuOpen(false)}
+            />
           </div>
         </div>
       </div>

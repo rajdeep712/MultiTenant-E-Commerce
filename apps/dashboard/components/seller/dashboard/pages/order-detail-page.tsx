@@ -1,0 +1,371 @@
+"use client";
+
+import Link from "next/link";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CreditCard,
+  Mail,
+  MapPin,
+  Package,
+  Phone,
+  User,
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { OrderStatusBadge } from "@/temp/seller-dashboard-data";
+import { PaymentStatusBadge } from "@/components/seller/dashboard/payment-status-badge";
+import { OrderActionButtons } from "@/components/seller/dashboard/order-action-buttons";
+import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { useWidget } from "@/hooks/use-widget";
+import { useOrderActions } from "@/hooks/use-order-actions";
+import { formatCurrency, formatDateTime, titleCase } from "@/lib/format";
+import type { OrderDetail } from "@/lib/dashboard-types";
+
+function DetailSkeleton() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-6 w-40" />
+      <Card className="border-border shadow-sm">
+        <CardContent className="space-y-3 p-4">
+          <Skeleton className="h-6 w-56" />
+          <Skeleton className="h-4 w-72" />
+        </CardContent>
+      </Card>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {[1, 2, 3].map((i) => (
+          <Card key={i} className="border-border shadow-sm">
+            <CardContent className="space-y-3 p-4">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-4 w-32" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <Card className="border-border shadow-sm">
+        <CardContent className="space-y-3 p-4">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-14 w-full" />
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function InfoRow({
+  icon: Icon,
+  children,
+}: {
+  icon: typeof User;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2 text-xs text-muted-foreground">
+      <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span className="text-foreground">{children}</span>
+    </div>
+  );
+}
+
+export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
+  const order = useWidget<OrderDetail>(`/dashboard/orders/${orderNumber}`);
+  const { run, isBusy, busyAction } = useOrderActions(order.retry);
+
+  const backLink = (
+    <Link
+      href="/orders"
+      className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="h-3.5 w-3.5" /> Back to orders
+    </Link>
+  );
+
+  if (order.loading) return <DetailSkeleton />;
+
+  if (order.error || !order.data) {
+    return (
+      <div className="space-y-4">
+        {backLink}
+        <Card className="border-border shadow-sm">
+          <CardContent className="p-4">
+            <WidgetError label="order" onRetry={order.retry} />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const data = order.data;
+  const address = data.shippingAddress ?? {};
+
+  const breakdown = [
+    { label: "Subtotal", value: data.subtotal },
+    { label: "Tax", value: data.taxAmount },
+    { label: "Shipping", value: data.shippingAmount },
+    ...(data.discountAmount > 0
+      ? [{ label: "Discount", value: -data.discountAmount }]
+      : []),
+  ];
+
+  return (
+    <div className="space-y-6">
+      {backLink}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold text-foreground">
+              {data.orderNumber}
+            </h1>
+            <OrderStatusBadge status={titleCase(data.status)} />
+            <PaymentStatusBadge status={data.paymentStatus} />
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Placed on {formatDateTime(data.createdAt)}
+          </p>
+        </div>
+        <OrderActionButtons
+          orderNumber={data.orderNumber}
+          actions={data.actions}
+          busy={isBusy(data.orderNumber)}
+          busyAction={busyAction}
+          run={run}
+          size="md"
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <User className="h-4 w-4" /> Customer
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <p className="text-xs font-medium text-foreground">
+              {data.buyer.name}
+            </p>
+            <InfoRow icon={Mail}>{data.buyer.email}</InfoRow>
+            {data.buyer.phone && <InfoRow icon={Phone}>{data.buyer.phone}</InfoRow>}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <MapPin className="h-4 w-4" /> Shipping address
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1 text-xs text-muted-foreground">
+            {address.name && (
+              <p className="font-medium text-foreground">{address.name}</p>
+            )}
+            {address.line1 && <p>{address.line1}</p>}
+            <p>
+              {[address.city, address.state, address.pincode]
+                .filter(Boolean)
+                .join(", ")}
+            </p>
+            {address.country && <p>{address.country}</p>}
+            {address.phone && <p className="pt-1">Phone: {address.phone}</p>}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <CreditCard className="h-4 w-4" /> Payment
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">Status</span>
+              <PaymentStatusBadge status={data.paymentStatus} />
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">Method</span>
+              <span className="font-medium text-foreground">
+                {data.payment.method ?? "—"}
+              </span>
+            </div>
+            {data.payment.reference && (
+              <div className="flex items-center justify-between gap-4 text-xs">
+                <span className="text-muted-foreground">Reference</span>
+                <span className="truncate font-mono text-[11px] text-foreground">
+                  {data.payment.reference}
+                </span>
+              </div>
+            )}
+            {data.payment.paidAt && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Paid at</span>
+                <span className="text-foreground">
+                  {formatDateTime(data.payment.paidAt)}
+                </span>
+              </div>
+            )}
+            {data.payment.refundReference && (
+              <div className="flex items-center justify-between gap-4 text-xs">
+                <span className="text-muted-foreground">Refund</span>
+                <span className="truncate font-mono text-[11px] text-foreground">
+                  {data.payment.refundReference}
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="border-border shadow-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Package className="h-4 w-4" /> Items ({data.items.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/50">
+                  <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Product
+                  </th>
+                  <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Unit price
+                  </th>
+                  <th className="p-3 text-center text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Qty
+                  </th>
+                  <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((item) => (
+                  <tr
+                    key={item.id}
+                    className="border-b border-border/50 last:border-0"
+                  >
+                    <td className="p-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
+                          {item.image ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <Package className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="line-clamp-2 text-xs font-medium text-foreground">
+                            {item.productTitle ?? item.name}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {item.brand ? `${item.brand} · ` : ""}
+                            {item.sku ?? "—"}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="p-3 text-xs text-foreground">
+                      {formatCurrency(item.unitPrice)}
+                    </td>
+                    <td className="p-3 text-center text-xs text-foreground">
+                      {item.quantity}
+                    </td>
+                    <td className="p-3 text-right text-xs font-semibold text-foreground">
+                      {formatCurrency(item.total)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="border-border shadow-sm lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <CheckCircle2 className="h-4 w-4" /> Timeline
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Order placed</span>
+              <span className="text-foreground">
+                {formatDateTime(data.createdAt)}
+              </span>
+            </div>
+            {data.confirmedAt && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Confirmed</span>
+                <span className="text-foreground">
+                  {formatDateTime(data.confirmedAt)}
+                </span>
+              </div>
+            )}
+            {data.cancelledAt && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Cancelled</span>
+                <span className="text-foreground">
+                  {formatDateTime(data.cancelledAt)}
+                </span>
+              </div>
+            )}
+            {data.payment.refundedAt && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Refunded</span>
+                <span className="text-foreground">
+                  {formatDateTime(data.payment.refundedAt)}
+                </span>
+              </div>
+            )}
+            {data.cancellationReason && (
+              <div className="flex items-start justify-between gap-4 border-t border-border pt-2">
+                <span className="text-muted-foreground">Cancellation reason</span>
+                <span className="text-right text-foreground">
+                  {data.cancellationReason}
+                </span>
+              </div>
+            )}
+            {data.notes && (
+              <div className="flex items-start justify-between gap-4 border-t border-border pt-2">
+                <span className="text-muted-foreground">Notes</span>
+                <span className="text-right text-foreground">{data.notes}</span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-sm">Order summary</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {breakdown.map((line) => (
+              <div key={line.label} className="flex items-center justify-between">
+                <span className="text-muted-foreground">{line.label}</span>
+                <span className="text-foreground">
+                  {formatCurrency(line.value)}
+                </span>
+              </div>
+            ))}
+            <div className="flex items-center justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
+              <span>Total</span>
+              <span>{formatCurrency(data.totalAmount)}</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

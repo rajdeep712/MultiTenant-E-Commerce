@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MarketplaceContent } from "@/components/marketplace/marketplace-content";
 
@@ -11,5 +12,9 @@ export const metadata: Metadata = {
 };
 
 export default function MarketplacePage() {
-  return <MarketplaceContent />;
+  return (
+    <Suspense>
+      <MarketplaceContent />
+    </Suspense>
+  );
 }

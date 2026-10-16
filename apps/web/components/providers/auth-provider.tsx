@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useAuthStore } from "@/stores/auth-store";
+import { useCartStore } from "@/stores/cart-store";
 import { api } from "@/lib/api";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await api.get("/auth/me");
 
         const data = res.data.data;
+
+        // Seed the cart from the auth response so the cart badge resolves at
+        // the same time as the navbar (single request loads user + cart).
+        // Must run before setUser so the cart is ready before isLoading flips.
+        if (data && "cart" in data) {
+          useCartStore.getState().seedFromServer(data.cart);
+        }
 
         // The interceptor returns the /auth/refresh response directly for /auth/me
         // requests. The refresh response includes `refresh: true` as a marker

@@ -1,47 +1,192 @@
 "use client";
 
-
-import { Star, Heart, ShoppingBag } from "lucide-react";
+import { useState } from "react";
+import Link from "next/link";
+import { Star, Heart, ShoppingBag, PackageOpen, RefreshCw, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StoreHoverCard } from "./store-hover-card";
-import { gridProducts as products } from "./marketplace-data";
+import { ProductGridSkeleton } from "./marketplace-skeleton";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { useCartStore } from "@/stores/cart-store";
+import { cn } from "@/lib/utils";
+import { formatINR } from "@/lib/format";
+import type {
+  MarketplaceGroup,
+  MarketplaceProductsState,
+} from "@/lib/marketplace-types";
 
-export function ProductGrid() {
+export function ProductGrid({
+  groups,
+  loading,
+  loadingMore,
+  hasMore,
+  error,
+  loadMore,
+  retry,
+}: MarketplaceProductsState) {
+  const sentinelRef = useInfiniteScroll<HTMLDivElement>(loadMore, {
+    enabled: hasMore && !loading && !loadingMore && !error,
+  });
+
+  if (loading) {
+    return <ProductGridSkeleton count={9} />;
+  }
+
+  if (error && groups.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
+        <PackageOpen className="w-8 h-8 text-muted-foreground" />
+        <p className="text-sm text-muted-foreground max-w-sm">{error}</p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="rounded-full border-foreground/15 gap-2"
+          onClick={retry}
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (groups.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
+        <PackageOpen className="w-8 h-8 text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">
+          No products are available yet. Check back soon.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-      {products.map((product, index) => (
-        <ProductCard
-          key={`${product.name}-${index}`}
-          product={product}
-          index={index}
-        />
-      ))}
+    <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+        {groups.map((group, index) => (
+          <ProductCard key={group.groupId} group={group} index={index} />
+        ))}
+        {loadingMore &&
+          Array.from({ length: 3 }).map((_, index) => (
+            <div
+              key={`skeleton-${index}`}
+              className="flex flex-col border border-foreground/10 rounded-2xl overflow-hidden bg-card"
+            >
+              <div className="aspect-square shimmer bg-accent" />
+              <div className="p-5 space-y-3">
+                <div className="h-5 w-5 rounded-md shimmer bg-accent" />
+                <div className="h-4 w-full rounded shimmer bg-accent" />
+                <div className="h-4 w-2/3 rounded shimmer bg-accent" />
+                <div className="h-5 w-20 rounded shimmer bg-accent" />
+              </div>
+            </div>
+          ))}
+      </div>
+
+      {error && groups.length > 0 && (
+        <div className="flex flex-col items-center gap-3 py-10 text-center">
+          <p className="text-sm text-muted-foreground">{error}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-full border-foreground/15 gap-2"
+            onClick={retry}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Try again
+          </Button>
+        </div>
+      )}
+
+      <div ref={sentinelRef} className="h-px w-full" aria-hidden />
+
+      {!hasMore && !loadingMore && (
+        <p className="text-center text-xs text-muted-foreground pt-10">
+          You&apos;ve reached the end.
+        </p>
+      )}
     </div>
   );
 }
 
-function ProductCard({
-  product,
-  index,
-}: {
-  product: (typeof products)[number];
-  index: number;
-}) {
+function ProductCard({ group, index }: { group: MarketplaceGroup; index: number }) {
+  const [selected, setSelected] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
+  const addItem = useCartStore((s) => s.addItem);
+  const variant = group.variants[selected] ?? group.variants[0];
+  const hasChoices = group.variants.length > 1;
+  const outOfStock =
+    variant?.variantStatus === "OUT_OF_STOCK" || (variant?.quantity ?? 0) <= 0;
+
+  const handleQuickAdd = async (
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!variant || outOfStock || adding) return;
+
+    setAdding(true);
+    try {
+      await addItem({
+        variantId: variant.variantId,
+        quantity: 1,
+        maxQuantity: variant.quantity,
+        variantStatus: variant.variantStatus,
+        variant: {
+          name: variant.name,
+          variantValue: variant.variantValue,
+          sellingPrice: variant.sellingPrice,
+          actualPrice: variant.actualPrice,
+          image: variant.image,
+        },
+        group: {
+          slug: group.slug,
+          title: group.title,
+          brand: group.brand,
+          storeName: group.store.name,
+        },
+      });
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 1600);
+    } catch {
+      setAdded(false);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   return (
-    <div
+    <Link
+      href={`/products/${group.slug}`}
       className="group flex flex-col border border-foreground/10 rounded-2xl overflow-hidden hover:border-foreground/25 hover:-translate-y-1 transition-all duration-500 bg-card"
-      style={{ animationDelay: `${index * 50}ms` }}
+      style={{ animationDelay: `${(index % 9) * 40}ms` }}
     >
       {/* Image */}
       <div className="relative aspect-square overflow-hidden bg-foreground/[0.03]">
-        <img
-          src={product.image}
-          alt={product.name}
-          className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-        />
+        {variant?.image ? (
+          <img
+            src={variant.image}
+            alt={group.title}
+            loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center font-display text-4xl text-foreground/15">
+            {group.title.charAt(0)}
+          </div>
+        )}
 
         {/* Wishlist */}
-        <button className="absolute top-3 right-3 w-8 h-8 rounded-full bg-card/80 backdrop-blur-sm border border-foreground/10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 hover:bg-card">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-card/80 backdrop-blur-sm border border-foreground/10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 hover:bg-card"
+        >
           <Heart className="w-4 h-4 text-muted-foreground" />
         </button>
 
@@ -49,22 +194,40 @@ function ProductCard({
         <div className="absolute bottom-3 left-3 right-3 opacity-0 group-hover:opacity-100 transition-all duration-300 translate-y-2 group-hover:translate-y-0">
           <Button
             size="sm"
+            onClick={handleQuickAdd}
+            disabled={outOfStock || adding}
             className="w-full bg-foreground/90 backdrop-blur-sm hover:bg-foreground text-background rounded-full text-xs"
           >
-            <ShoppingBag className="w-3.5 h-3.5 mr-1.5" />
-            Quick Add
+            {adding ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                Adding…
+              </>
+            ) : added ? (
+              <>
+                <Check className="w-3.5 h-3.5 mr-1.5" />
+                Added
+              </>
+            ) : (
+              <>
+                <ShoppingBag className="w-3.5 h-3.5 mr-1.5" />
+                {outOfStock ? "Out of stock" : "Quick Add"}
+              </>
+            )}
           </Button>
         </div>
 
         {/* Discount badge */}
-        {product.originalPrice && (
+        {variant && variant.discountPercent > 0 && (
           <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-foreground text-background text-[10px] font-medium">
-            {Math.round(
-              ((product.originalPrice - product.price) /
-                product.originalPrice) *
-                100,
-            )}
-            % OFF
+            {variant.discountPercent}% OFF
+          </span>
+        )}
+
+        {/* Stock badge */}
+        {outOfStock && (
+          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-background/90 text-foreground text-[10px] font-medium">
+            Out of stock
           </span>
         )}
       </div>
@@ -73,41 +236,110 @@ function ProductCard({
       <div className="flex flex-col flex-1 p-5">
         {/* Store */}
         <div className="flex items-center gap-2 mb-2">
-          <StoreHoverCard storeName={product.store}>
-            <button className="flex items-center gap-2 group/store">
-              <div className="w-5 h-5 rounded-md bg-foreground/10 flex items-center justify-center">
-                <span className="text-[9px] font-bold text-foreground/70">
-                  {product.store.charAt(0)}
-                </span>
+          <StoreHoverCard
+            store={{
+              name: group.store.name,
+              slug: group.store.slug,
+              logo: group.store.logo,
+              banner: group.store.banner,
+              rating: group.rating,
+              category: group.category.name,
+              categorySlug: group.category.slug,
+            }}
+          >
+            <button
+              type="button"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }}
+              className="flex items-center gap-2 group/store"
+            >
+              <div className="w-5 h-5 rounded-md bg-foreground/10 flex items-center justify-center overflow-hidden">
+                {group.store.logo ? (
+                  <img
+                    src={group.store.logo}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[9px] font-bold text-foreground/70">
+                    {group.store.name.charAt(0)}
+                  </span>
+                )}
               </div>
               <span className="text-xs font-mono text-muted-foreground uppercase tracking-wide group-hover/store:text-foreground transition-colors">
-                {product.store}
+                {group.store.name}
               </span>
             </button>
           </StoreHoverCard>
         </div>
 
         {/* Title */}
-        <h3 className="text-sm font-medium mb-3 text-pretty leading-snug">
-          {product.name}
+        <h3 className="text-sm font-medium text-pretty leading-snug line-clamp-2">
+          {group.title}
         </h3>
 
+        {/* Variant selector */}
+        {hasChoices ? (
+          <div className="mt-3">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wide text-muted-foreground">
+                {variant?.variantValue ?? "Options"}
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                {group.variants.length} options
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {group.variants.map((option, i) => (
+                <button
+                  type="button"
+                  key={option.variantId}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setSelected(i);
+                  }}
+                  aria-pressed={i === selected}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full border text-[11px] transition-colors",
+                    i === selected
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-foreground/15 text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                  )}
+                >
+                  {option.variantValue ?? `Option ${i + 1}`}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          variant?.variantValue && (
+            <span className="inline-flex w-fit items-center rounded-full border border-foreground/10 bg-foreground/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground mt-2">
+              {variant.variantValue}
+            </span>
+          )
+        )}
+
         {/* Bottom */}
-        <div className="mt-auto flex items-center justify-between gap-3">
+        <div className="mt-auto flex items-center justify-between gap-3 pt-4">
           <div className="flex items-baseline gap-2">
-            <span className="text-lg font-display">${product.price}</span>
-            {product.originalPrice && (
+            <span className="text-lg font-display">
+              {formatINR(variant?.sellingPrice ?? 0)}
+            </span>
+            {variant && variant.actualPrice > variant.sellingPrice && (
               <span className="text-xs text-muted-foreground line-through">
-                ${product.originalPrice}
+                {formatINR(variant.actualPrice)}
               </span>
             )}
           </div>
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <Star className="w-3.5 h-3.5-foreground/70 text-foreground/70" />
-            {product.rating.toFixed(1)}
+            <Star className="w-3.5 h-3.5 fill-foreground/70 text-foreground/70" />
+            {group.totalReviews > 0 ? group.rating.toFixed(1) : "New"}
           </span>
         </div>
       </div>
-    </div>
+    </Link>
   );
 }

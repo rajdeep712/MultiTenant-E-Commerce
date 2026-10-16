@@ -1,5 +1,10 @@
-import { PlaceholderPage } from "@/components/seller/dashboard/pages/placeholder-page";
+import { OrderDetailPage } from "@/components/seller/dashboard/pages/order-detail-page";
 
-export default function Page() {
-  return <PlaceholderPage />;
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <OrderDetailPage orderNumber={id} />;
 }

@@ -1,30 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { DollarSign, ShoppingCart, Eye, TrendingUp } from "lucide-react";
+import { DollarSign, ShoppingCart, Eye, TrendingUp, type LucideIcon } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatsCard } from "@/components/seller/dashboard/stats-card";
+import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { useWidget } from "@/hooks/use-widget";
+import { formatChange, formatCurrency, formatNumber } from "@/lib/format";
+import type { DashboardStats } from "@/lib/dashboard-types";
 
 interface StatsData {
   label: string;
   value: string;
   change: string;
   changeType: "up" | "down";
-  icon: typeof DollarSign;
+  icon: LucideIcon;
 }
 
-const MOCK_STATS: StatsData[] = [
-  { label: "Total Revenue", value: "₹89,400", change: "+12.5%", changeType: "up", icon: DollarSign },
-  { label: "Orders", value: "156", change: "+8.2%", changeType: "up", icon: ShoppingCart },
-  { label: "Visitors", value: "2,340", change: "+23%", changeType: "up", icon: Eye },
-  { label: "Conversion", value: "4.2%", change: "-0.3%", changeType: "down", icon: TrendingUp },
-];
-
-const mockFetch = <T,>(data: T, delay = 1500): Promise<T> =>
-  new Promise((r) => setTimeout(() => r(data), delay));
-
-function StatsCardsSkeleton() {
+export function StatsCardsSkeleton() {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {[1, 2, 3, 4].map((i) => (
@@ -46,21 +39,56 @@ function StatsCardsSkeleton() {
 }
 
 export function StatsCardsGrid() {
-  const [stats, setStats] = useState<StatsData[] | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    mockFetch(MOCK_STATS).then((data) => {
-      setStats(data);
-      setLoading(false);
-    });
-  }, []);
+  const { data, loading, error, retry } = useWidget<DashboardStats>(
+    "/dashboard/stats",
+  );
 
   if (loading) return <StatsCardsSkeleton />;
 
+  if (error || !data) {
+    return (
+      <Card className="border-border shadow-sm">
+        <CardContent className="p-4">
+          <WidgetError label="stats" onRetry={retry} />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const stats: StatsData[] = [
+    {
+      label: "Total Revenue",
+      value: formatCurrency(data.revenue.value),
+      change: formatChange(data.revenue.change),
+      changeType: data.revenue.change >= 0 ? "up" : "down",
+      icon: DollarSign,
+    },
+    {
+      label: "Orders",
+      value: formatNumber(data.orders.value),
+      change: formatChange(data.orders.change),
+      changeType: data.orders.change >= 0 ? "up" : "down",
+      icon: ShoppingCart,
+    },
+    {
+      label: "Visitors",
+      value: formatNumber(data.visitors.value),
+      change: formatChange(data.visitors.change),
+      changeType: data.visitors.change >= 0 ? "up" : "down",
+      icon: Eye,
+    },
+    {
+      label: "Conversion",
+      value: `${data.conversion.value.toFixed(2)}%`,
+      change: formatChange(data.conversion.change),
+      changeType: data.conversion.change >= 0 ? "up" : "down",
+      icon: TrendingUp,
+    },
+  ];
+
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {stats!.map((s) => (
+      {stats.map((s) => (
         <StatsCard
           key={s.label}
           label={s.label}

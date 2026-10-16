@@ -31,6 +31,7 @@ import { errorResponse, successResponse } from "../utils/apiResponse.js";
 import { googleClient } from "../configs/google.js";
 import prisma from "../db/prisma.js";
 import { getNextOnboardingPage } from "../utils/helper_funs.js";
+import { getCart } from "../services/cart.service.js";
 
 //=============================================registerController===========================================================
 export const registerController = async (req: Request, res: Response) => {
@@ -486,33 +487,25 @@ export const meController = async (req: Request, res: Response) => {
       .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
   }
 
-  if (user.ownedStores.length >= 1 || user.memberships.length >= 1) {
-    return res.status(200).json(
-      successResponse("User found successfully.", {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone || null,
-        avatar: user.avatar || null,
-        platformRole: user.platformRole,
-        createdAt: user.createdAt,
-        own_dashboard: true,
-        onboardingStatus: user.sellerOnboarding ? getNextOnboardingPage(user.sellerOnboarding) : null,
-      }),
-    );
-  }
+  const ownDashboard =
+    user.ownedStores.length >= 1 || user.memberships.length >= 1;
+
+  const cart = await getCart(userId);
 
   return res.status(200).json(
     successResponse("User found successfully.", {
       id: user.id,
       name: user.name,
       email: user.email,
-      phone: user.phone,
-      avatar: user.avatar,
+      phone: user.phone || null,
+      avatar: user.avatar || null,
       platformRole: user.platformRole,
       createdAt: user.createdAt,
-      own_dashboard: false,
-      onboardingStatus: user.sellerOnboarding ? getNextOnboardingPage(user.sellerOnboarding) : null,
+      own_dashboard: ownDashboard,
+      onboardingStatus: user.sellerOnboarding
+        ? getNextOnboardingPage(user.sellerOnboarding)
+        : null,
+      cart,
     }),
   );
 };

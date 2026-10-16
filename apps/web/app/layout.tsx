@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LenisProvider } from "@/components/providers/lenis-provider";
 import { AuthProvider } from "@/components/providers/auth-provider";
+import { CartProvider } from "@/components/providers/cart-provider";
 import { Toaster } from "sonner";
 
 const siteUrl = "https://marketly.shop";
@@ -103,7 +104,9 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased">
         <AuthProvider>
-          <LenisProvider>{children}</LenisProvider>
+          <CartProvider>
+            <LenisProvider>{children}</LenisProvider>
+          </CartProvider>
         </AuthProvider>
         <Toaster
           theme="light"

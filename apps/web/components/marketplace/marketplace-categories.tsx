@@ -1,35 +1,17 @@
 "use client";
 
 import { useRef } from "react";
-import {
-  Monitor,
-  Shirt,
-  Home,
-  BookOpen,
-  Dumbbell,
-  Sparkles,
-  Gamepad2,
-  Watch,
-} from "lucide-react";
-
-const categories = [
-  { name: "All", icon: Sparkles },
-  { name: "Electronics", icon: Monitor },
-  { name: "Fashion", icon: Shirt },
-  { name: "Home", icon: Home },
-  { name: "Books", icon: BookOpen },
-  { name: "Sports", icon: Dumbbell },
-  { name: "Beauty", icon: Sparkles },
-  { name: "Gaming", icon: Gamepad2 },
-  { name: "Accessories", icon: Watch },
-];
+import { Sparkles } from "lucide-react";
+import { categoryIcon } from "./store-banner";
+import type { MarketplaceCategory } from "@/lib/marketplace-types";
 
 interface Props {
-  active: string;
-  onChange: (category: string) => void;
+  categories: MarketplaceCategory[];
+  active: string | null;
+  onChange: (slug: string | null) => void;
 }
 
-export function MarketplaceCategories({ active, onChange }: Props) {
+export function MarketplaceCategories({ categories, active, onChange }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   return (
@@ -39,13 +21,25 @@ export function MarketplaceCategories({ active, onChange }: Props) {
         className="flex gap-3 overflow-x-auto scrollbar-none pb-2 -mx-2 px-2"
         style={{ scrollBehavior: "smooth" }}
       >
-        {categories.map((cat) => {
-          const isActive = active === cat.name;
-          const Icon = cat.icon;
+        <button
+          onClick={() => onChange(null)}
+          className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium border whitespace-nowrap shrink-0 transition-all duration-300 ${
+            active === null
+              ? "bg-foreground text-background border-foreground"
+              : "border-foreground/10 text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          All
+        </button>
+
+        {categories.map((category) => {
+          const isActive = active === category.slug;
+          const Icon = categoryIcon(category.slug);
           return (
             <button
-              key={cat.name}
-              onClick={() => onChange(cat.name)}
+              key={category.slug}
+              onClick={() => onChange(category.slug)}
               className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium border whitespace-nowrap shrink-0 transition-all duration-300 ${
                 isActive
                   ? "bg-foreground text-background border-foreground"
@@ -53,7 +47,7 @@ export function MarketplaceCategories({ active, onChange }: Props) {
               }`}
             >
               <Icon className="w-4 h-4" />
-              {cat.name}
+              {category.name}
             </button>
           );
         })}

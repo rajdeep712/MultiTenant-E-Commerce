@@ -1,8 +1,7 @@
 import {
   LayoutDashboard, ClipboardList, Users, Package, Palette, BarChart3,
   Megaphone, Wallet, Truck, ShieldCheck, Settings, Puzzle, Sparkles,
-  CircleHelp, BookOpen, MessageSquare, GalleryVerticalEnd, AudioWaveform,
-  Command, Store, type LucideIcon,
+  CircleHelp, BookOpen, MessageSquare, Store, type LucideIcon,
 } from "lucide-react";
 
 export interface SimpleNavItem {
@@ -28,7 +27,7 @@ export interface StaticNavLink {
 export const simpleNavItems: SimpleNavItem[] = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/" },
   { icon: Store, label: "Stores", path: "/stores" },
-  { icon: ClipboardList, label: "Orders", path: "/orders", badge: "3" },
+  { icon: ClipboardList, label: "Orders", path: "/orders" },
   { icon: Users, label: "Customers", path: "/customers" },
   { icon: Puzzle, label: "Apps", path: "/apps" },
   { icon: Sparkles, label: "AI Assistant", path: "/ai-assistant" },
@@ -129,10 +128,4 @@ export const staticNavLinks: StaticNavLink[] = [
   { icon: CircleHelp, label: "Help Center", path: "/help" },
   { icon: BookOpen, label: "Documentation", path: "/docs" },
   { icon: MessageSquare, label: "Feedback", path: "/feedback" },
-];
-
-export const WORKSPACES = [
-  { name: "Acme Inc", icon: GalleryVerticalEnd, shortcut: "⌘1" },
-  { name: "Acme Corp.", icon: AudioWaveform, shortcut: "⌘2" },
-  { name: "Evil Corp.", icon: Command, shortcut: "⌘3" },
 ];

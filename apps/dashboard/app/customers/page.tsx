@@ -1,5 +1,5 @@
-import { PlaceholderPage } from "@/components/seller/dashboard/pages/placeholder-page";
+import { CustomersPage } from "@/components/seller/dashboard/pages/customers-page";
 
 export default function Page() {
-  return <PlaceholderPage />;
+  return <CustomersPage />;
 }

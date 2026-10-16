@@ -1,0 +1,575 @@
+import { Request, Response } from "express";
+import {
+  getDashboardStats,
+  getRevenueTrend,
+  getOrdersWeek,
+  getRecentOrders,
+  getStoreHealth,
+  getActivity,
+  getUserStores,
+  getOrders,
+  getOrderMetrics,
+  getOrderCounts,
+  getOrderDetail,
+  confirmOrder,
+  cancelOrder,
+  undoOrder,
+  getCustomers,
+  getCustomerDetail,
+  getCustomerMetrics,
+  getAnalyticsOverview,
+  getAnalyticsRevenueTrend,
+  getAnalyticsTraffic,
+  getAnalyticsBreakdown,
+  getAnalyticsTopProducts,
+  getAnalyticsWeekday,
+  getAnalyticsOrderValue,
+  getAnalyticsCustomerGrowth,
+  getAnalyticsTopCustomers,
+  OrderActionError,
+} from "../services/dashboard.service.js";
+import { errorResponse, successResponse } from "../utils/apiResponse.js";
+
+const storeIdOf = (req: Request): string | null => req.store?.id ?? null;
+
+const ORDER_STATUSES = [
+  "PENDING",
+  "PROCESSING",
+  "SHIPPED",
+  "DELIVERED",
+  "CANCELLED",
+  "RETURNED",
+] as const;
+
+const noStoreResponse = (res: Response) =>
+  res
+    .status(403)
+    .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+
+const handleOrderActionError = (res: Response, error: unknown) => {
+  if (error instanceof OrderActionError) {
+    return res
+      .status(error.statusCode)
+      .json(errorResponse(error.message, error.code, error.statusCode));
+  }
+  throw error;
+};
+
+export const getStoresController = async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    return res
+      .status(401)
+      .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
+  }
+
+  const data = await getUserStores(userId);
+  return res.status(200).json(successResponse("Stores fetched.", data));
+};
+
+export const getStatsController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const data = await getDashboardStats(storeId);
+  return res.status(200).json(successResponse("Stats fetched.", data));
+};
+
+export const getRevenueTrendController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const data = await getRevenueTrend(storeId);
+  return res.status(200).json(successResponse("Revenue trend fetched.", data));
+};
+
+export const getOrdersWeekController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const data = await getOrdersWeek(storeId);
+  return res.status(200).json(successResponse("Weekly orders fetched.", data));
+};
+
+export const getRecentOrdersController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const limit = Math.min(Math.max(Number(req.query.limit) || 5, 1), 20);
+  const data = await getRecentOrders(storeId, limit);
+  return res.status(200).json(successResponse("Recent orders fetched.", data));
+};
+
+export const getStoreHealthController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const data = await getStoreHealth(storeId);
+  return res.status(200).json(successResponse("Store health fetched.", data));
+};
+
+export const getActivityController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const limit = Math.min(Math.max(Number(req.query.limit) || 6, 1), 20);
+  const data = await getActivity(storeId, limit);
+  return res.status(200).json(successResponse("Activity fetched.", data));
+};
+
+export const getOrdersController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 10, 10), 20);
+
+  const statusParam =
+    typeof req.query.status === "string" ? req.query.status.toUpperCase() : "";
+  const status = (ORDER_STATUSES as readonly string[]).includes(statusParam)
+    ? statusParam
+    : undefined;
+
+  const customerId =
+    typeof req.query.customerId === "string" && req.query.customerId
+      ? req.query.customerId
+      : undefined;
+
+  const data = await getOrders(storeId, { page, limit, status, customerId });
+  return res.status(200).json(successResponse("Orders fetched.", data));
+};
+
+export const getOrderMetricsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) {
+    return res
+      .status(403)
+      .json(errorResponse("No store found.", "STORE_NOT_FOUND", 403));
+  }
+
+  const data = await getOrderMetrics(storeId);
+  return res.status(200).json(successResponse("Order metrics fetched.", data));
+};
+
+export const getOrderCountsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const data = await getOrderCounts(storeId);
+  return res.status(200).json(successResponse("Order counts fetched.", data));
+};
+
+export const getOrderDetailController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const orderNumber = String(req.params.orderNumber);
+  try {
+    const data = await getOrderDetail(storeId, orderNumber);
+    return res.status(200).json(successResponse("Order fetched.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const confirmOrderController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const orderNumber = String(req.params.orderNumber);
+  try {
+    const data = await confirmOrder(storeId, orderNumber);
+    return res.status(200).json(successResponse("Order confirmed.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const cancelOrderController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const orderNumber = String(req.params.orderNumber);
+  const reason =
+    typeof req.body?.reason === "string" ? req.body.reason : undefined;
+  try {
+    const data = await cancelOrder(storeId, orderNumber, reason);
+    return res.status(200).json(successResponse("Order cancelled.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const undoOrderController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const orderNumber = String(req.params.orderNumber);
+  try {
+    const data = await undoOrder(storeId, orderNumber);
+    return res.status(200).json(successResponse("Order reverted.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const getCustomersController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 10, 10), 20);
+  const search =
+    typeof req.query.search === "string" ? req.query.search : undefined;
+
+  const data = await getCustomers(storeId, { page, limit, search });
+  return res.status(200).json(successResponse("Customers fetched.", data));
+};
+
+export const getCustomerDetailController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const customerId = String(req.params.customerId);
+  try {
+    const data = await getCustomerDetail(storeId, customerId);
+    return res.status(200).json(successResponse("Customer fetched.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const getCustomerMetricsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const data = await getCustomerMetrics(storeId);
+  return res
+    .status(200)
+    .json(successResponse("Customer metrics fetched.", data));
+};
+
+/* -------------------------------------------------------------------------- */
+/*                          Analytics overview endpoints                       */
+/* -------------------------------------------------------------------------- */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+interface ParsedRange {
+  start: Date | null;
+  endExclusive: Date | null;
+}
+
+/**
+ * Parses optional `?start=YYYY-MM-DD&end=YYYY-MM-DD` query params. When both
+ * are absent the full history is used. Sends a 400 response and returns null
+ * for malformed / incomplete ranges.
+ */
+const parseAnalyticsRange = (
+  req: Request,
+  res: Response,
+): ParsedRange | null => {
+  const rawStart = typeof req.query.start === "string" ? req.query.start : "";
+  const rawEnd = typeof req.query.end === "string" ? req.query.end : "";
+
+  if (!rawStart && !rawEnd) return { start: null, endExclusive: null };
+
+  if (!rawStart || !rawEnd) {
+    res
+      .status(400)
+      .json(
+        errorResponse(
+          "Both start and end dates are required.",
+          "INVALID_DATE_RANGE",
+          400,
+        ),
+      );
+    return null;
+  }
+
+  if (!DATE_PATTERN.test(rawStart) || !DATE_PATTERN.test(rawEnd)) {
+    res
+      .status(400)
+      .json(
+        errorResponse(
+          "Invalid date format. Use YYYY-MM-DD.",
+          "INVALID_DATE_RANGE",
+          400,
+        ),
+      );
+    return null;
+  }
+
+  const start = new Date(`${rawStart}T00:00:00.000Z`);
+  const end = new Date(`${rawEnd}T00:00:00.000Z`);
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    res
+      .status(400)
+      .json(
+        errorResponse(
+          "Invalid date value.",
+          "INVALID_DATE_RANGE",
+          400,
+        ),
+      );
+    return null;
+  }
+
+  if (start > end) {
+    res
+      .status(400)
+      .json(
+        errorResponse(
+          "Start date must be on or before the end date.",
+          "INVALID_DATE_RANGE",
+          400,
+        ),
+      );
+    return null;
+  }
+
+  return { start, endExclusive: new Date(end.getTime() + DAY_MS) };
+};
+
+const parseLimit = (
+  req: Request,
+  fallback: number,
+  min: number,
+  max: number,
+): number =>
+  Math.min(Math.max(Number(req.query.limit) || fallback, min), max);
+
+export const getAnalyticsOverviewController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsOverview(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics overview fetched.", data));
+};
+
+export const getAnalyticsRevenueTrendController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsRevenueTrend(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics revenue trend fetched.", data));
+};
+
+export const getAnalyticsTrafficController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsTraffic(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics traffic fetched.", data));
+};
+
+export const getAnalyticsBreakdownController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsBreakdown(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics breakdown fetched.", data));
+};
+
+export const getAnalyticsTopProductsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const limit = parseLimit(req, 5, 3, 10);
+  const data = await getAnalyticsTopProducts(
+    storeId,
+    range.start,
+    range.endExclusive,
+    limit,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Top products fetched.", data));
+};
+
+export const getAnalyticsWeekdayController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsWeekday(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics weekday fetched.", data));
+};
+
+export const getAnalyticsOrderValueController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsOrderValue(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics order value fetched.", data));
+};
+
+export const getAnalyticsCustomerGrowthController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsCustomerGrowth(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics customer growth fetched.", data));
+};
+
+export const getAnalyticsTopCustomersController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const limit = parseLimit(req, 5, 3, 10);
+  const data = await getAnalyticsTopCustomers(
+    storeId,
+    range.start,
+    range.endExclusive,
+    limit,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Top customers fetched.", data));
+};

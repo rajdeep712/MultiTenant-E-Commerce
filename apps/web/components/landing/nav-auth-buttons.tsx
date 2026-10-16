@@ -36,7 +36,7 @@ export function NavAuthSkeleton() {
 
 // ─── Logout Overlay ────────────────────────────────────────────────────────────
 
-function LogoutOverlay() {
+export function LogoutOverlay() {
   return (
     <div
       aria-label="Signing out…"
@@ -64,10 +64,10 @@ function LogoutOverlay() {
   );
 }
 
-// ─── Auth Buttons (reactive to auth state) ────────────────────────────────────
+// ─── Logout hook (shared) ──────────────────────────────────────────────────────
 
-export function NavAuthButtons() {
-  const { user, isLoading, isAuthenticated, clearUser } = useAuthStore();
+export function useLogout() {
+  const clearUser = useAuthStore((s) => s.clearUser);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const logout = async () => {
@@ -86,15 +86,22 @@ export function NavAuthButtons() {
       toast.success("Logged out successfully");
     } catch (error: any) {
       setIsLoggingOut(false);
-      if (
-        error?.response?.data?.errorCode === "NO_REFRESH_TOKEN"
-      ) {
+      if (error?.response?.data?.errorCode === "NO_REFRESH_TOKEN") {
         clearUser();
         return;
       }
       toast.error("Failed to log out");
     }
   };
+
+  return { isLoggingOut, logout };
+}
+
+// ─── Auth Buttons (reactive to auth state) ────────────────────────────────────
+
+export function NavAuthButtons() {
+  const { user, isLoading, isAuthenticated } = useAuthStore();
+  const { isLoggingOut, logout } = useLogout();
 
   // Auth loading state
   if (isLoading) {
@@ -118,7 +125,7 @@ export function NavAuthButtons() {
           className="bg-foreground text-background rounded-full text-sm hover:bg-foreground/90"
           asChild
         >
-          <Link href="/signup">Open your store</Link>
+          <Link href="/login">Open your store</Link>
         </Button>
       </div>
     );

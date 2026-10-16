@@ -1,14 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ACTIVITIES } from "@/temp/seller-dashboard-data";
-
-const mockFetch = <T,>(data: T, delay = 1500): Promise<T> =>
-  new Promise((r) => setTimeout(() => r(data), delay));
-
-type Activity = (typeof ACTIVITIES)[number];
+import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { EmptyState } from "@/components/seller/dashboard/empty-state";
+import { useWidget } from "@/hooks/use-widget";
+import type { ActivityItem } from "@/lib/dashboard-types";
 
 function ActivitySkeleton() {
   return (
@@ -32,15 +29,9 @@ function ActivitySkeleton() {
 }
 
 export function ActivityCard() {
-  const [activities, setActivities] = useState<Activity[] | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    mockFetch(ACTIVITIES, 2200).then((data) => {
-      setActivities(data);
-      setLoading(false);
-    });
-  }, []);
+  const { data, loading, error, retry } = useWidget<ActivityItem[]>(
+    "/dashboard/activity?limit=6",
+  );
 
   if (loading) return <ActivitySkeleton />;
 
@@ -58,17 +49,23 @@ export function ActivityCard() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {activities!.map((a, i) => (
-          <div key={i} className="flex gap-2.5">
-            <div
-              className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${typeColor(a.type)}`}
-            />
-            <div>
-              <p className="text-xs text-foreground">{a.text}</p>
-              <p className="text-[10px] text-muted-foreground">{a.time}</p>
+        {error || !data ? (
+          <WidgetError label="activity" onRetry={retry} />
+        ) : data.length === 0 ? (
+          <EmptyState title="No recent activity" description="Store events will show up here." />
+        ) : (
+          data.map((a, i) => (
+            <div key={i} className="flex gap-2.5">
+              <div
+                className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${typeColor(a.type)}`}
+              />
+              <div>
+                <p className="text-xs text-foreground">{a.text}</p>
+                <p className="text-[10px] text-muted-foreground">{a.time}</p>
+              </div>
             </div>
-          </div>
-        ))}
+          ))
+        )}
       </CardContent>
     </Card>
   );

@@ -1,60 +1,30 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { Star, Users, Package, ArrowRight } from "lucide-react";
+import { Star, Package, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StoreBanner } from "./store-banner";
+import { toHttps } from "@/lib/format";
 
-const storeData: Record<
-  string,
-  { rating: number; followers: number; products: number; category: string }
-> = {
-  "Aurora Goods": {
-    rating: 4.9,
-    followers: 12400,
-    products: 156,
-    category: "Home & Lifestyle",
-  },
-  "Webb & Co.": {
-    rating: 4.8,
-    followers: 8900,
-    products: 89,
-    category: "Fashion",
-  },
-  "Nova Threads": {
-    rating: 4.7,
-    followers: 21000,
-    products: 210,
-    category: "Streetwear",
-  },
-  "Atlas Supply": {
-    rating: 4.9,
-    followers: 34000,
-    products: 324,
-    category: "Electronics",
-  },
-  "Beacon Ceramics": {
-    rating: 5.0,
-    followers: 5600,
-    products: 42,
-    category: "Handmade",
-  },
-  "Vertex Vintage": {
-    rating: 4.6,
-    followers: 7200,
-    products: 67,
-    category: "Vintage",
-  },
-};
+export interface StoreHoverInfo {
+  name: string;
+  slug?: string;
+  logo?: string | null;
+  banner?: string | null;
+  rating?: number;
+  category?: string;
+  categorySlug?: string;
+  productCount?: number;
+}
 
 interface Props {
-  storeName: string;
+  store: StoreHoverInfo;
   children: React.ReactNode;
 }
 
-export function StoreHoverCard({ storeName, children }: Props) {
+export function StoreHoverCard({ store, children }: Props) {
   const [show, setShow] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const store = storeData[storeName];
 
   const handleEnter = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -66,7 +36,7 @@ export function StoreHoverCard({ storeName, children }: Props) {
     timeoutRef.current = setTimeout(() => setShow(false), 200);
   };
 
-  if (!store) return <>{children}</>;
+  if (!store?.name) return <>{children}</>;
 
   return (
     <div
@@ -86,34 +56,46 @@ export function StoreHoverCard({ storeName, children }: Props) {
       >
         <div className="bg-card border border-foreground/10 rounded-xl shadow-lg overflow-hidden">
           {/* Banner */}
-          <div className="h-16 bg-foreground/[0.04] relative">
+          <div className="h-16 relative overflow-hidden">
+            <StoreBanner
+              banner={store.banner}
+              category={store.categorySlug ?? store.category}
+            />
             <div className="absolute inset-0 bg-gradient-to-br from-foreground/5 to-transparent" />
           </div>
 
           <div className="p-4 -mt-5 relative">
             {/* Logo */}
-            <div className="w-10 h-10 rounded-lg bg-foreground text-background flex items-center justify-center font-display text-sm border-2 border-card mb-2">
-              {storeName.charAt(0)}
-            </div>
+            {store.logo ? (
+              <img
+                src={toHttps(store.logo)}
+                alt={store.name}
+                className="w-10 h-10 rounded-lg object-cover border-2 border-card mb-2"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-lg bg-foreground text-background flex items-center justify-center font-display text-sm border-2 border-card mb-2">
+                {store.name.charAt(0)}
+              </div>
+            )}
 
-            <h4 className="text-sm font-medium">{storeName}</h4>
-            <p className="text-[11px] font-mono text-muted-foreground">
-              {store.category}
-            </p>
+            <h4 className="text-sm font-medium">{store.name}</h4>
+            {store.category && (
+              <p className="text-[11px] font-mono text-muted-foreground">
+                {store.category}
+              </p>
+            )}
 
             <div className="flex items-center gap-4 mt-3 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <Star className="w-3 h-3 fill-foreground/70 text-foreground/70" />
-                {store.rating}
+                {(store.rating ?? 0).toFixed(1)}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Users className="w-3 h-3" />
-                {(store.followers / 1000).toFixed(1)}K
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Package className="w-3 h-3" />
-                {store.products}
-              </span>
+              {typeof store.productCount === "number" && (
+                <span className="inline-flex items-center gap-1">
+                  <Package className="w-3 h-3" />
+                  {store.productCount}
+                </span>
+              )}
             </div>
 
             <Button

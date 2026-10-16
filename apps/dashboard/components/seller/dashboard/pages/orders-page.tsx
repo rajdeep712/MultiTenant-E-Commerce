@@ -1,18 +1,56 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Filter, Download, Eye, Printer, ShoppingCart, Clock, CheckCircle2, XCircle } from "lucide-react";
+import {
+  Download,
+  ShoppingCart,
+  Clock,
+  CheckCircle2,
+  XCircle,
+} from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatsCard } from "@/components/seller/dashboard/stats-card";
-import { ORDERS, OrderStatusBadge } from "@/temp/seller-dashboard-data";
+import { StatsCardsSkeleton } from "@/components/seller/dashboard/pages/stats-cards-grid";
+import { EmptyState } from "@/components/seller/dashboard/empty-state";
+import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { OrdersTable } from "@/components/seller/dashboard/orders-table";
+import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
+import { useWidget } from "@/hooks/use-widget";
+import { usePaginatedOrders } from "@/hooks/use-orders";
+import { useOrderActions } from "@/hooks/use-order-actions";
+import { formatNumber } from "@/lib/format";
+import type { OrderMetrics } from "@/lib/dashboard-types";
+
+const TABS = [
+  { value: "all", label: "All" },
+  { value: "pending", label: "Pending" },
+  { value: "processing", label: "Processing" },
+  { value: "shipped", label: "Shipped" },
+  { value: "delivered", label: "Delivered" },
+  { value: "cancelled", label: "Cancelled" },
+] as const;
 
 export function OrdersPage() {
   const [tab, setTab] = useState("all");
 
-  const filtered = tab === "all" ? ORDERS : ORDERS.filter((o) => o.status.toLowerCase() === tab);
+  const metrics = useWidget<OrderMetrics>("/dashboard/order-metrics");
+  const orders = usePaginatedOrders(tab);
+
+  const handleActionDone = () => {
+    orders.refresh();
+    metrics.retry();
+  };
+  const { run, isBusy, busyAction } = useOrderActions(handleActionDone);
+
+  const handleTabChange = (next: string) => {
+    setTab(next);
+    orders.setPage(1);
+  };
+
+  const { current, loading, error, total, totalPages, page, limit } = orders;
+  const rows = current?.orders ?? [];
+  const pendingCount = metrics.data?.newOrders ?? 0;
 
   return (
     <div className="space-y-6">
@@ -26,78 +64,81 @@ export function OrdersPage() {
         </button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatsCard label="Total Orders" value="156" change="+12%" icon={ShoppingCart} />
-        <StatsCard label="Pending" value="8" icon={Clock} />
-        <StatsCard label="Delivered" value="132" icon={CheckCircle2} />
-        <StatsCard label="Cancelled" value="4" icon={XCircle} />
-      </div>
+      {metrics.loading ? (
+        <StatsCardsSkeleton />
+      ) : metrics.error || !metrics.data ? (
+        <Card className="border-border shadow-sm">
+          <CardContent className="p-4">
+            <WidgetError label="order metrics" onRetry={metrics.retry} />
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatsCard
+            label="Total Orders"
+            value={formatNumber(metrics.data.total)}
+            icon={ShoppingCart}
+          />
+          <StatsCard
+            label="Pending"
+            value={formatNumber(metrics.data.pending)}
+            icon={Clock}
+          />
+          <StatsCard
+            label="Delivered"
+            value={formatNumber(metrics.data.delivered)}
+            icon={CheckCircle2}
+          />
+          <StatsCard
+            label="Cancelled"
+            value={formatNumber(metrics.data.cancelled)}
+            icon={XCircle}
+          />
+        </div>
+      )}
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={handleTabChange}>
         <TabsList className="bg-muted p-0.5">
-          <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
-          <TabsTrigger value="pending" className="text-xs">Pending</TabsTrigger>
-          <TabsTrigger value="processing" className="text-xs">Processing</TabsTrigger>
-          <TabsTrigger value="shipped" className="text-xs">Shipped</TabsTrigger>
-          <TabsTrigger value="delivered" className="text-xs">Delivered</TabsTrigger>
-          <TabsTrigger value="cancelled" className="text-xs">Cancelled</TabsTrigger>
+          {TABS.map((t) => (
+            <TabsTrigger key={t.value} value={t.value} className="text-xs">
+              {t.label}
+              {t.value === "pending" && pendingCount > 0 && (
+                <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
+                  {pendingCount}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
         </TabsList>
       </Tabs>
 
       <Card className="border-border shadow-sm">
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/50">
-                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Order</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Customer</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden md:table-cell">Amount</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Payment</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Status</th>
-                  <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Date</th>
-                  <th className="p-3 text-right text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((o) => (
-                  <tr key={o.id} className="border-b border-border/50 last:border-0 hover:bg-muted/30 transition">
-                    <td className="p-3">
-                      <span className="text-xs font-semibold text-foreground">{o.id}</span>
-                    </td>
-                    <td className="p-3">
-                      <div>
-                        <p className="text-xs font-medium text-foreground">{o.customer}</p>
-                        <p className="text-[10px] text-muted-foreground">{o.items} items</p>
-                      </div>
-                    </td>
-                    <td className="p-3 text-xs font-semibold text-foreground hidden md:table-cell">{o.amount}</td>
-                    <td className="p-3 hidden lg:table-cell">
-                      <span className={`text-[10px] font-medium ${
-                        o.payment === "Paid" ? "text-accent" :
-                        o.payment === "COD" ? "text-foreground" :
-                        "text-destructive"
-                      }`}>
-                        {o.payment}
-                      </span>
-                    </td>
-                    <td className="p-3"><OrderStatusBadge status={o.status} /></td>
-                    <td className="p-3 text-xs text-muted-foreground hidden sm:table-cell">{o.date}</td>
-                    <td className="p-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Link href={`/orders/${o.id}`} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
-                          <Eye className="h-3.5 w-3.5" />
-                        </Link>
-                        <button className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
-                          <Printer className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {error ? (
+            <WidgetError label="orders" onRetry={orders.retry} />
+          ) : !loading && rows.length === 0 ? (
+            <EmptyState
+              title={tab === "all" ? "No orders yet" : `No ${tab} orders`}
+              description="Orders will appear here once customers start buying."
+            />
+          ) : (
+            <OrdersTable
+              rows={rows}
+              loading={loading}
+              limit={limit}
+              actions={{ busy: isBusy, busyAction, run }}
+            />
+          )}
+
+          <PaginationBar
+            label="orders"
+            page={page}
+            limit={limit}
+            total={total}
+            totalPages={totalPages}
+            onPageChange={orders.setPage}
+            onLimitChange={orders.setLimit}
+          />
         </CardContent>
       </Card>
     </div>

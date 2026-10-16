@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MarketplaceNavigation } from "./marketplace-navigation";
 import { BentoGrid } from "./bento-grid";
 import { MarketplaceCategories } from "./marketplace-categories";
 import { FeaturedStores } from "./featured-stores";
 import { MarketplaceFilters } from "./marketplace-filters";
 import { ProductGrid } from "./product-grid";
-import { DiscoveryBlocks } from "./discovery-blocks";
+import { useMarketplaceHome, useMarketplaceProducts } from "@/hooks/use-marketplace";
 import {
   Sheet,
   SheetContent,
@@ -17,16 +18,36 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { SlidersHorizontal } from "lucide-react";
+import {
+  parseQuery,
+  serializeQuery,
+  SORT_OPTIONS,
+  type MarketplaceQuery,
+  type MarketplaceSort,
+} from "@/lib/marketplace-query";
 
 export function MarketplaceContent() {
-  const [activeCategory, setActiveCategory] = useState("All");
-  const [filters, setFilters] = useState({
-    priceRange: [0, 500] as [number, number],
-    rating: 0,
-    discount: false,
-    verified: false,
-    brands: [] as string[],
-  });
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const query = useMemo(
+    () => parseQuery(new URLSearchParams(searchParams.toString())),
+    [searchParams],
+  );
+
+  const setQuery = useCallback(
+    (patch: Partial<MarketplaceQuery>) => {
+      const next = { ...query, ...patch };
+      const qs = serializeQuery(next);
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [query, pathname, router],
+  );
+
+  const products = useMarketplaceProducts(query);
+  const home = useMarketplaceHome();
+  const facets = home.data?.facets;
 
   return (
     <main className="relative min-h-screen noise-overlay">
@@ -37,16 +58,17 @@ export function MarketplaceContent() {
 
       <div className="max-w-[1400px] mx-auto px-6 lg:px-12">
         {/* Bento Grid Hero */}
-        <BentoGrid />
+        <BentoGrid data={home.data} loading={home.loading} />
 
         {/* Categories */}
         <MarketplaceCategories
-          active={activeCategory}
-          onChange={setActiveCategory}
+          categories={home.data?.categories ?? []}
+          active={query.category}
+          onChange={(slug) => setQuery({ category: slug })}
         />
 
         {/* Featured Stores */}
-        <FeaturedStores />
+        <FeaturedStores data={home.data} loading={home.loading} />
 
         {/* Main Layout: Sidebar + Products */}
         <div className="py-12 lg:py-16">
@@ -55,7 +77,7 @@ export function MarketplaceContent() {
             <div>
               <h2 className="text-xl font-display">All Products</h2>
               <p className="text-sm text-muted-foreground mt-0.5">
-                248 results
+                {products.loading ? "Loading…" : `${products.total} results`}
               </p>
             </div>
             <Sheet>
@@ -77,7 +99,12 @@ export function MarketplaceContent() {
                   <SheetTitle>Filters</SheetTitle>
                 </SheetHeader>
                 <div className="mt-4">
-                  <MarketplaceFilters filters={filters} onChange={setFilters} />
+                  <MarketplaceFilters
+                    query={query}
+                    brands={facets?.brands ?? []}
+                    priceBounds={facets?.priceRange ?? { min: 0, max: 0 }}
+                    onChange={setQuery}
+                  />
                 </div>
               </SheetContent>
             </Sheet>
@@ -88,7 +115,12 @@ export function MarketplaceContent() {
             <aside className="hidden lg:block w-[260px] shrink-0">
               <div className="sticky top-24">
                 <h3 className="text-sm font-medium mb-5">Filters</h3>
-                <MarketplaceFilters filters={filters} onChange={setFilters} />
+                <MarketplaceFilters
+                  query={query}
+                  brands={facets?.brands ?? []}
+                  priceBounds={facets?.priceRange ?? { min: 0, max: 0 }}
+                  onChange={setQuery}
+                />
               </div>
             </aside>
 
@@ -98,20 +130,32 @@ export function MarketplaceContent() {
                 <div>
                   <h2 className="text-2xl font-display">All Products</h2>
                   <p className="text-sm text-muted-foreground mt-0.5">
-                    248 results
+                    {products.loading
+                      ? "Loading…"
+                      : products.refreshing
+                        ? "Updating…"
+                        : `${products.total} result${products.total === 1 ? "" : "s"}`}
                   </p>
                 </div>
-                <select className="text-sm border border-foreground/15 rounded-full px-4 py-2 bg-transparent text-muted-foreground focus:outline-none focus:border-foreground/40">
-                  <option>Most Relevant</option>
-                  <option>Price: Low to High</option>
-                  <option>Price: High to Low</option>
-                  <option>Newest First</option>
-                  <option>Best Rated</option>
-                </select>
+                <label className="flex items-center gap-2 text-sm">
+                  <SlidersHorizontal className="w-4 h-4 text-muted-foreground" />
+                  <select
+                    value={query.sort}
+                    onChange={(e) =>
+                      setQuery({ sort: e.target.value as MarketplaceSort })
+                    }
+                    className="text-sm border border-foreground/15 rounded-full px-4 py-2 bg-transparent text-foreground focus:outline-none focus:border-foreground/40"
+                  >
+                    {SORT_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
-              <ProductGrid />
-              <DiscoveryBlocks />
+              <ProductGrid {...products} />
             </div>
           </div>
         </div>

@@ -1,39 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { useWidget } from "@/hooks/use-widget";
+import type { StoreHealth } from "@/lib/dashboard-types";
 
-interface HealthData {
-  score: number;
-  label: string;
-  items: { label: string; done: boolean }[];
-}
-
-const MOCK_HEALTH: HealthData = {
-  score: 78,
-  label: "Good",
-  items: [
-    { label: "Products added", done: true },
-    { label: "Store verified", done: true },
-    { label: "Store customized", done: true },
-    { label: "Complete 10 orders", done: false },
-  ],
-};
-
-const mockFetch = <T,>(data: T, delay = 1500): Promise<T> =>
-  new Promise((r) => setTimeout(() => r(data), delay));
-
-function HealthItem({
-  label,
-  done,
-}: {
-  label: string;
-  done?: boolean;
-}) {
+function HealthItem({ label, done }: { label: string; done?: boolean }) {
   return (
     <div className="flex items-center gap-2">
       <CheckCircle2
@@ -74,15 +50,9 @@ function StoreHealthSkeleton() {
 }
 
 export function StoreHealthCard() {
-  const [health, setHealth] = useState<HealthData | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    mockFetch(MOCK_HEALTH, 2000).then((data) => {
-      setHealth(data);
-      setLoading(false);
-    });
-  }, []);
+  const { data, loading, error, retry } = useWidget<StoreHealth>(
+    "/dashboard/store-health",
+  );
 
   if (loading) return <StoreHealthSkeleton />;
 
@@ -94,24 +64,30 @@ export function StoreHealthCard() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-2xl font-bold text-foreground">
-            {health!.score}%
-          </span>
-          <Badge variant="secondary" className="text-[10px]">
-            {health!.label}
-          </Badge>
-        </div>
-        <Progress value={health!.score} className="h-2" />
-        <div className="space-y-2">
-          {health!.items.map((item) => (
-            <HealthItem
-              key={item.label}
-              label={item.label}
-              done={item.done}
-            />
-          ))}
-        </div>
+        {error || !data ? (
+          <WidgetError label="store health" onRetry={retry} />
+        ) : (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-2xl font-bold text-foreground">
+                {data.score}%
+              </span>
+              <Badge variant="secondary" className="text-[10px]">
+                {data.label}
+              </Badge>
+            </div>
+            <Progress value={data.score} className="h-2" />
+            <div className="space-y-2">
+              {data.items.map((item) => (
+                <HealthItem
+                  key={item.label}
+                  label={item.label}
+                  done={item.done}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );
