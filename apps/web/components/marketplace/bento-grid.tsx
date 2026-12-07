@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import useEmblaCarousel from "embla-carousel-react";
 import {
@@ -294,12 +295,15 @@ function StoreSpotlight({ stores }: { stores: MarketplaceStore[] }) {
             </div>
 
             <Button
+              asChild
               variant="outline"
               size="sm"
               className="rounded-full border-foreground/15 text-xs mt-auto group"
             >
-              Visit Store
-              <ArrowRight className="w-3 h-3 ml-1 transition-transform group-hover:translate-x-0.5" />
+              <Link href={`/store/${store.slug}`}>
+                Visit Store
+                <ArrowRight className="w-3 h-3 ml-1 transition-transform group-hover:translate-x-0.5" />
+              </Link>
             </Button>
           </div>
         </motion.div>

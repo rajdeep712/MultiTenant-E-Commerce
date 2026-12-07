@@ -140,7 +140,11 @@ export function SearchResults({ term, onNavigate }: SearchResultsProps) {
             <ul className="divide-y divide-foreground/5">
               {stores.map((store) => (
                 <li key={store.slug}>
-                  <div className="flex items-center gap-3 px-4 py-2.5">
+                  <Link
+                    href={`/store/${store.slug}`}
+                    onClick={onNavigate}
+                    className="flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors"
+                  >
                     {store.logo ? (
                       <img
                         src={toHttps(store.logo)}
@@ -160,7 +164,7 @@ export function SearchResults({ term, onNavigate }: SearchResultsProps) {
                           : `${store.productCount} products`}
                       </p>
                     </div>
-                  </div>
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -1,0 +1,36 @@
+import "dotenv/config";
+import express from "express";
+import cookieParser from "cookie-parser";
+import authRouter from "./routes/auth.routes.js";
+import sellerRouter from "./routes/seller.routes.js";
+import productRouter from "./routes/product.routes.js";
+import dashboardRouter from "./routes/dashboard.routes.js";
+import marketplaceRouter from "./routes/marketplace.routes.js";
+import cartRouter from "./routes/cart.routes.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+import cors from "cors";
+import { serverAdapter } from "../bullBoard.js";
+// await connectDB();
+const PORT = process.env.PORT || 3500;
+const app = express();
+app.use(cors({
+    origin: process.env.CLIENT_URL || "https://marketly.local",
+    credentials: true,
+}));
+app.use(cookieParser());
+app.use(express.json());
+app.get("/", (req, res) => {
+    res.send("Hello World 123");
+});
+console.log("INdex");
+app.use("/api/auth", authRouter);
+app.use("/api/seller", sellerRouter);
+app.use("/api/dashboard", productRouter);
+app.use("/api/dashboard", dashboardRouter);
+app.use("/api/marketplace", marketplaceRouter);
+app.use("/api/cart", cartRouter);
+app.use("/admin/queues", serverAdapter.getRouter());
+app.use(errorHandler);
+app.listen(PORT, () => {
+    console.log(`Server running url : http://localhost:${PORT}`);
+});

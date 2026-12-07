@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import Link from "next/link";
 import { Star, ArrowRight, ChevronLeft, ChevronRight, Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StoreCardSkeleton } from "./marketplace-skeleton";
@@ -117,12 +118,15 @@ function StoreCard({ store }: { store: MarketplaceStore }) {
         </div>
 
         <Button
+          asChild
           variant="outline"
           size="sm"
           className="mt-4 w-full rounded-full border-foreground/15 hover:bg-foreground hover:text-background transition-all duration-300 group/btn"
         >
-          Visit Store
-          <ArrowRight className="w-3.5 h-3.5 ml-1 transition-transform group-hover/btn:translate-x-0.5" />
+          <Link href={`/store/${store.slug}`}>
+            Visit Store
+            <ArrowRight className="w-3.5 h-3.5 ml-1 transition-transform group-hover/btn:translate-x-0.5" />
+          </Link>
         </Button>
       </div>
     </div>

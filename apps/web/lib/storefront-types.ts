@@ -1,0 +1,64 @@
+export interface StorefrontStore {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logo: string | null;
+  banner: string | null;
+  categories: string[];
+  template: string;
+  preset: string;
+}
+
+export interface StorefrontProduct {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  originalPrice: number;
+  discount: number;
+  rating: number;
+  reviewCount: number;
+  category: string;
+  image: string | null;
+  hoverImage: string | null;
+  images: string[];
+  description: string | null;
+  inStock: boolean;
+}
+
+export interface CraftNode {
+  type?: { resolvedName?: string };
+  props?: Record<string, unknown>;
+  nodes?: string[];
+  parent?: string | null;
+  isCanvas?: boolean;
+  hidden?: boolean;
+}
+
+export type CraftLayout = Record<string, CraftNode>;
+
+export interface StorefrontData {
+  store: StorefrontStore;
+  layout: CraftLayout | null;
+  products: StorefrontProduct[];
+}
+
+export interface StorefrontProductList {
+  store: StorefrontStore;
+  products: StorefrontProduct[];
+}
+
+export interface StorefrontProductDetail {
+  store: StorefrontStore;
+  product: StorefrontProduct | null;
+  related: StorefrontProduct[];
+}
+
+export interface TemplateRendererProps {
+  layout: CraftLayout | null;
+  store: StorefrontStore;
+  products: StorefrontProduct[];
+  mode?: "page" | "chrome";
+  chromePart?: "top" | "bottom";
+}

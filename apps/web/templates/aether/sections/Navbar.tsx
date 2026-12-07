@@ -12,6 +12,7 @@ interface NavbarProps {
   onOpenSearch: () => void;
   announcementVisible?: boolean;
   logo?: string | null;
+  storeName?: string | null;
 }
 
 export default function Navbar({
@@ -24,6 +25,7 @@ export default function Navbar({
   onOpenSearch,
   announcementVisible = true,
   logo,
+  storeName,
 }: NavbarProps) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -72,7 +74,12 @@ export default function Navbar({
           >
             {logo ? (
               <img src={logo} alt="Store" className="h-8 w-auto" />
-            ) : (
+            ) : null}
+            {storeName ? (
+              <span className="text-lg font-bold tracking-[0.2em] transition-all duration-300 font-['Space_Grotesk'] text-teal-700">
+                {storeName}
+              </span>
+            ) : logo ? null : (
               <span className="text-lg font-bold tracking-[0.2em] transition-all duration-300 font-['Space_Grotesk'] text-teal-700">
                 AETHER
               </span>
@@ -183,13 +190,20 @@ export default function Navbar({
               className="fixed inset-y-0 left-0 w-[85%] max-w-[340px] bg-[#FAFAF8] z-50 p-8 shadow-2xl flex flex-col md:hidden border-r border-[#ECE8E3]"
             >
               <div id="mobile-drawer-header" className="flex items-center justify-between mb-12">
-                {logo ? (
-                  <img src={logo} alt="Store" className="h-8 w-auto" />
-                ) : (
-                  <span className="text-base font-bold tracking-[0.2em] font-['Space_Grotesk'] text-teal-700">
-                    AETHER
-                  </span>
-                )}
+                <div className="flex items-center space-x-2">
+                  {logo ? (
+                    <img src={logo} alt="Store" className="h-8 w-auto" />
+                  ) : null}
+                  {storeName ? (
+                    <span className="text-base font-bold tracking-[0.2em] font-['Space_Grotesk'] text-teal-700">
+                      {storeName}
+                    </span>
+                  ) : logo ? null : (
+                    <span className="text-base font-bold tracking-[0.2em] font-['Space_Grotesk'] text-teal-700">
+                      AETHER
+                    </span>
+                  )}
+                </div>
                 <button
                   id="mobile-drawer-close"
                   onClick={() => setIsMobileMenuOpen(false)}

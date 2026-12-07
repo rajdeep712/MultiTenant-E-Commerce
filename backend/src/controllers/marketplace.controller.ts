@@ -4,6 +4,9 @@ import {
   getMarketplaceProductBySlug,
   getMarketplaceProducts,
   getMarketplaceSearch,
+  getStorefrontBySlug,
+  getStorefrontProduct,
+  listStorefrontProducts,
   MARKETPLACE_SORTS,
   type MarketplaceSort,
 } from "../services/marketplace.service.js";
@@ -93,6 +96,82 @@ export const getMarketplaceProductController = async (
   const data = await getMarketplaceProductBySlug(slug);
 
   if (!data) {
+    return res
+      .status(404)
+      .json(errorResponse("Product not found.", "PRODUCT_NOT_FOUND", 404));
+  }
+
+  return res.status(200).json(successResponse("Product fetched.", data));
+};
+
+export const getMarketplaceStoreController = async (
+  req: Request,
+  res: Response,
+) => {
+  const slug = first(req.params.slug);
+
+  if (!slug) {
+    return res
+      .status(400)
+      .json(errorResponse("Store slug is required.", "INVALID_SLUG", 400));
+  }
+
+  const data = await getStorefrontBySlug(slug);
+
+  if (!data) {
+    return res
+      .status(404)
+      .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
+  }
+
+  return res.status(200).json(successResponse("Store fetched.", data));
+};
+
+export const getStorefrontProductsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const slug = first(req.params.slug);
+
+  if (!slug) {
+    return res
+      .status(400)
+      .json(errorResponse("Store slug is required.", "INVALID_SLUG", 400));
+  }
+
+  const data = await listStorefrontProducts(slug);
+
+  if (!data) {
+    return res
+      .status(404)
+      .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
+  }
+
+  return res.status(200).json(successResponse("Store products fetched.", data));
+};
+
+export const getStorefrontProductController = async (
+  req: Request,
+  res: Response,
+) => {
+  const slug = first(req.params.slug);
+  const productSlug = first(req.params.productSlug);
+
+  if (!slug || !productSlug) {
+    return res
+      .status(400)
+      .json(errorResponse("Store and product slug are required.", "INVALID_SLUG", 400));
+  }
+
+  const data = await getStorefrontProduct(slug, productSlug);
+
+  if (!data) {
+    return res
+      .status(404)
+      .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
+  }
+
+  if (!data.product) {
     return res
       .status(404)
       .json(errorResponse("Product not found.", "PRODUCT_NOT_FOUND", 404));

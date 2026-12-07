@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { Star, Package, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StoreBanner } from "./store-banner";
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export function StoreHoverCard({ store, children }: Props) {
+  const router = useRouter();
   const [show, setShow] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -98,14 +100,31 @@ export function StoreHoverCard({ store, children }: Props) {
               )}
             </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3 w-full rounded-full text-xs border-foreground/15 h-8"
-            >
-              Visit Store
-              <ArrowRight className="w-3 h-3 ml-1" />
-            </Button>
+            {store.slug ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3 w-full rounded-full text-xs border-foreground/15 h-8"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  router.push(`/store/${store.slug}`);
+                }}
+              >
+                Visit Store
+                <ArrowRight className="w-3 h-3 ml-1" />
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3 w-full rounded-full text-xs border-foreground/15 h-8"
+              >
+                Visit Store
+                <ArrowRight className="w-3 h-3 ml-1" />
+              </Button>
+            )}
           </div>
         </div>
       </div>

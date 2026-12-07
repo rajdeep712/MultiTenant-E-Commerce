@@ -1,0 +1,109 @@
+import { Resend } from "resend";
+import { UAParser } from "ua-parser-js";
+import { errorResponse } from "../utils/apiResponse.js";
+import { otpEmailTemplate } from "../emails/otp.email.js";
+import { passwordResetEmailTemplate } from "../emails/passwordReset.email.js";
+let resend;
+function getResend() {
+    if (!resend) {
+        resend = new Resend(process.env.RESEND_API_KEY);
+    }
+    return resend;
+}
+const FROM_EMAIL = process.env.FROM_EMAIL || "onboarding@resend.dev";
+function parseDevice(userAgent) {
+    if (!userAgent)
+        return { browser: "Unknown", os: "Unknown", device: "Unknown" };
+    const parser = new UAParser(userAgent);
+    const result = parser.getResult();
+    return {
+        browser: `${result.browser.name || "Unknown"} ${result.browser.version || ""}`.trim(),
+        os: `${result.os.name || "Unknown"} ${result.os.version || ""}`.trim(),
+        device: result.device.model ? `${result.device.vendor || ""} ${result.device.model}`.trim() : "Desktop/Laptop",
+    };
+}
+async function getLocationFromIP(ip) {
+    if (!ip || ip === "127.0.0.1" || ip === "::1" || ip === "localhost") {
+        return "Local Network";
+    }
+    try {
+        const cleanIp = ip.replace("::ffff:", "");
+        const res = await fetch(`http://ip-api.com/json/${cleanIp}?fields=city,regionName,country`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.city)
+                return `${data.city}, ${data.regionName}, ${data.country}`;
+        }
+    }
+    catch { }
+    return "Unknown Location";
+}
+function formatDate(date) {
+    return date.toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Kolkata",
+    });
+}
+export async function sendVerificationEmail(email, name, otp, options) {
+    try {
+        const { browser, os, device } = parseDevice(options.userAgent);
+        const location = await getLocationFromIP(options.ipAddress);
+        const html = otpEmailTemplate(otp, name, {
+            requestedAt: formatDate(new Date()),
+            browser,
+            os,
+            device,
+            location,
+            ipAddress: options.ipAddress?.replace("::ffff:", "") || "Unknown",
+            isResend: options.isResend,
+        });
+        const { error } = await getResend().emails.send({
+            from: FROM_EMAIL,
+            to: email,
+            subject: options.isResend
+                ? `🔑 New Verification Code — Marketly`
+                : `🔑 Verify Your Marketly Account`,
+            html,
+        });
+        if (error) {
+            console.error("Resend error:", error);
+            return errorResponse(error.message, "RESEND_ERROR");
+        }
+        return { success: true };
+    }
+    catch (err) {
+        console.error("Email send failed:", err);
+        return errorResponse("Failed to send email", "EMAIL_SEND_ERROR");
+    }
+}
+// ==========================================PASSWORD RESET EMAIL===========================================
+export async function sendPasswordResetEmail(email, name, resetLink, options) {
+    try {
+        const { browser, os, device } = parseDevice(options.userAgent);
+        const location = await getLocationFromIP(options.ipAddress);
+        const html = passwordResetEmailTemplate(resetLink, name, {
+            requestedAt: formatDate(new Date()),
+            browser,
+            os,
+            device,
+            location,
+            ipAddress: options.ipAddress?.replace("::ffff:", "") || "Unknown",
+        });
+        const { error } = await getResend().emails.send({
+            from: FROM_EMAIL,
+            to: email,
+            subject: `🔐 Reset Your Password — Marketly`,
+            html,
+        });
+        if (error) {
+            console.error("Resend error:", error);
+            return errorResponse(error.message, "RESEND_ERROR");
+        }
+        return { success: true };
+    }
+    catch (err) {
+        console.error("Email send failed:", err);
+        return errorResponse("Failed to send email", "EMAIL_SEND_ERROR");
+    }
+}

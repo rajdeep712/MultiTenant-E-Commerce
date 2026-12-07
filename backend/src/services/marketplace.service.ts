@@ -89,6 +89,7 @@ export interface MarketplaceProductParams {
   sale?: boolean;
   verified?: boolean;
   sort?: MarketplaceSort;
+  storeId?: string;
 }
 
 interface VariantRow {
@@ -201,6 +202,9 @@ const buildBaseQuery = (
 ) => {
   const conditions: Prisma.Sql[] = [Prisma.sql`pg.status = 'PUBLISHED'`];
 
+  if (params.storeId) {
+    conditions.push(Prisma.sql`pg."storeId" = ${params.storeId}`);
+  }
   if (params.category) {
     conditions.push(Prisma.sql`c.slug = ${params.category}`);
   }
@@ -799,4 +803,205 @@ export const getMarketplaceProductBySlug = async (slug: string) => {
     reviews: group.reviews,
     related,
   };
+};
+
+export interface StorefrontProduct {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  originalPrice: number;
+  discount: number;
+  rating: number;
+  reviewCount: number;
+  category: string;
+  image: string | null;
+  hoverImage: string | null;
+  images: string[];
+  description: string | null;
+  inStock: boolean;
+}
+
+export interface StorefrontStoreSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logo: string | null;
+  banner: string | null;
+  categories: string[];
+  template: string;
+  preset: string;
+}
+
+const STOREFRONT_PRODUCT_LIMIT = 8;
+
+const STOREFRONT_STORE_SELECT = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  logo: true,
+  banner: true,
+  categories: true,
+  template: true,
+  preset: true,
+  editorState: true,
+} satisfies Prisma.StoreSelect;
+
+const storefrontProductInclude = Prisma.validator<Prisma.ProductGroupInclude>()({
+  category: { select: { name: true } },
+  variants: {
+    orderBy: [{ sellingPrice: "asc" }, { createdAt: "asc" }],
+    include: {
+      inventory: { select: { quantity: true } },
+      images: {
+        orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
+        select: { url: true, isCover: true },
+      },
+    },
+  },
+});
+
+type StorefrontProductGroup = Prisma.ProductGroupGetPayload<{
+  include: typeof storefrontProductInclude;
+}>;
+
+const findStorefrontStore = (slug: string) =>
+  prisma.store.findFirst({
+    where: { slug, isActive: true },
+    select: STOREFRONT_STORE_SELECT,
+  });
+
+const mapStorefrontStore = (store: {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logo: string | null;
+  banner: string | null;
+  categories: string[];
+  template: string | null;
+  preset: string | null;
+}): StorefrontStoreSummary => ({
+  id: store.id,
+  name: store.name,
+  slug: store.slug,
+  description: store.description,
+  logo: toHttps(store.logo),
+  banner: toHttps(store.banner),
+  categories: store.categories,
+  template: store.template ?? "pulse",
+  preset: store.preset ?? "electronics",
+});
+
+const parseStorefrontLayout = (editorState: string | null): unknown => {
+  if (!editorState) return null;
+  try {
+    return JSON.parse(editorState);
+  } catch {
+    return null;
+  }
+};
+
+const mapStorefrontProduct = (
+  group: StorefrontProductGroup,
+  rating: RatingInfo | undefined,
+): StorefrontProduct => {
+  const variant = group.variants[0];
+  const images = (variant?.images ?? [])
+    .map((image) => toHttps(image.url))
+    .filter((url): url is string => Boolean(url));
+  const price = round2(Number(variant?.sellingPrice ?? 0));
+  const actual = round2(Number(variant?.actualPrice ?? 0));
+
+  return {
+    id: group.id,
+    slug: group.slug,
+    name: group.title,
+    price,
+    originalPrice: actual > price ? actual : price,
+    discount: discountPercent(actual, price),
+    rating: round2(rating?.avg ?? group.averageRating ?? 0),
+    reviewCount: rating?.count ?? group.totalReviews ?? 0,
+    category: group.category.name,
+    image: images[0] ?? null,
+    hoverImage: images[1] ?? images[0] ?? null,
+    images,
+    description: group.description,
+    inStock: (variant?.inventory?.quantity ?? 0) > 0,
+  };
+};
+
+export const getStorefrontBySlug = async (slug: string) => {
+  const store = await findStorefrontStore(slug);
+  if (!store) return null;
+
+  const groups = await prisma.productGroup.findMany({
+    where: { storeId: store.id, status: "PUBLISHED" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: STOREFRONT_PRODUCT_LIMIT,
+    include: storefrontProductInclude,
+  });
+
+  const ratings = await ratingMap(groups.map((group) => group.id));
+
+  return {
+    store: mapStorefrontStore(store),
+    layout: parseStorefrontLayout(store.editorState),
+    products: groups.map((group) => mapStorefrontProduct(group, ratings.get(group.id))),
+  };
+};
+
+export const listStorefrontProducts = async (slug: string) => {
+  const store = await findStorefrontStore(slug);
+  if (!store) return null;
+
+  const groups = await prisma.productGroup.findMany({
+    where: { storeId: store.id, status: "PUBLISHED" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    include: storefrontProductInclude,
+  });
+
+  const ratings = await ratingMap(groups.map((group) => group.id));
+
+  return {
+    store: mapStorefrontStore(store),
+    products: groups.map((group) => mapStorefrontProduct(group, ratings.get(group.id))),
+  };
+};
+
+export const getStorefrontProduct = async (slug: string, productSlug: string) => {
+  const store = await findStorefrontStore(slug);
+  if (!store) return null;
+
+  const group = await prisma.productGroup.findFirst({
+    where: { storeId: store.id, slug: productSlug, status: "PUBLISHED" },
+    include: storefrontProductInclude,
+  });
+
+  if (!group) {
+    return { store: mapStorefrontStore(store), product: null, related: [] };
+  }
+
+  const relatedGroups = await prisma.productGroup.findMany({
+    where: { storeId: store.id, status: "PUBLISHED", id: { not: group.id } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: STOREFRONT_PRODUCT_LIMIT,
+    include: storefrontProductInclude,
+  });
+
+  const ratings = await ratingMap([group, ...relatedGroups].map((g) => g.id));
+  const product = mapStorefrontProduct(group, ratings.get(group.id));
+
+  const related = relatedGroups
+    .map((g) => mapStorefrontProduct(g, ratings.get(g.id)))
+    .sort(
+      (a, b) =>
+        Number(b.category === product.category) -
+        Number(a.category === product.category),
+    )
+    .slice(0, STOREFRONT_PRODUCT_LIMIT);
+
+  return { store: mapStorefrontStore(store), product, related };
 };
