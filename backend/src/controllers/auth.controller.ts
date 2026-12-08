@@ -310,11 +310,33 @@ export const resetPasswordController = async (req: Request, res: Response) => {
 };
 
 //=============================================GoogleAuthUrl=========================================================
+const getSafeRedirectPath = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  if (
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    /[\r\n]/.test(value)
+  ) {
+    return null;
+  }
+  return value;
+};
+
+const getRedirectQuery = (value: unknown): string => {
+  const redirectPath = getSafeRedirectPath(value);
+  return redirectPath
+    ? `&redirect_url=${encodeURIComponent(redirectPath)}`
+    : "";
+};
+
 export const googleAuthUrlController = (req: Request, res: Response) => {
+  const redirectPath = getSafeRedirectPath(req.query.redirect_url);
   const url = googleClient.generateAuthUrl({
     access_type: "offline",
     scope: ["openid", "email", "profile"],
     prompt: "consent",
+    ...(redirectPath ? { state: redirectPath } : {}),
   });
 
   res.redirect(url);
@@ -322,6 +344,8 @@ export const googleAuthUrlController = (req: Request, res: Response) => {
 
 export const googleCallbackController = async (req: Request, res: Response) => {
   const code = req.query.code as string;
+  const redirectPath = getSafeRedirectPath(req.query.state);
+  const redirectQuery = getRedirectQuery(req.query.state);
   let frontendUrl = process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:3000";
 
   if (!frontendUrl || frontendUrl === "undefined" || !frontendUrl.startsWith("http")) {
@@ -330,7 +354,7 @@ export const googleCallbackController = async (req: Request, res: Response) => {
 
   if (!code) {
     return res.redirect(
-      `${frontendUrl}/login?error=true&errorCode=GOOGLE_ERROR&message=${encodeURIComponent("Missing authorization code.")}`
+      `${frontendUrl}/login?error=true&errorCode=GOOGLE_ERROR&message=${encodeURIComponent("Missing authorization code.")}${redirectQuery}`
     );
   }
 
@@ -348,7 +372,7 @@ export const googleCallbackController = async (req: Request, res: Response) => {
         result.message || ""
       )}&mergeToken=${encodeURIComponent(mergeToken)}&email=${encodeURIComponent(
         email
-      )}&name=${encodeURIComponent(name)}&avatar=${encodeURIComponent(avatar)}`
+      )}&name=${encodeURIComponent(name)}&avatar=${encodeURIComponent(avatar)}${redirectQuery}`
     );
   }
 
@@ -358,7 +382,7 @@ export const googleCallbackController = async (req: Request, res: Response) => {
 
   setRefreshCookie(res, data.refreshToken);
 
-  return res.redirect(frontendUrl);
+  return res.redirect(redirectPath ? `${frontendUrl}${redirectPath}` : frontendUrl);
 };
 
 //======================================mergeGoogleAccountController========================================

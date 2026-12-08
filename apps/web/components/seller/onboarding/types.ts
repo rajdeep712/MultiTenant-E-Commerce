@@ -38,12 +38,25 @@ export interface SubmissionInfo {
   documents: SubmissionDocument[];
 }
 
+export interface VendorStatus {
+  id: string | null;
+  status: string | null;
+  error: string | null;
+  syncedAt: string | null;
+}
+
 export interface SellerStatusResponse {
   hasApplication: boolean;
   pageToRender: string;
   businessType?: BusinessType;
   noOfSubmissions?: number;
   info?: SubmissionInfo | null;
+  vendor?: VendorStatus | null;
+  sellerApplication?: {
+    storeName?: string | null;
+    storeSlug?: string | null;
+    vendor?: VendorStatus | null;
+  } | null;
 }
 
 export interface AccountSetupResponse {

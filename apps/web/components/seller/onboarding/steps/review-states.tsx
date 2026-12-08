@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { SubmissionInfo } from "../types";
+import { VendorStatusCard } from "../../vendor-status";
+import type { SubmissionInfo, VendorStatus } from "../types";
 
 // ─── Under Review ─────────────────────────────────────────────────────────────
 
@@ -91,10 +92,17 @@ export function UnderManualReviewStep() {
 
 interface ApprovedProps {
   info: SubmissionInfo | null;
+  vendor: VendorStatus | null;
   onProceed: (storeData: { storeName: string; storeSlug: string; storeDescription: string | null }) => void;
+  onRefreshVendor: () => void | Promise<void>;
 }
 
-export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
+export function ReviewApprovedStep({
+  info,
+  vendor,
+  onProceed,
+  onRefreshVendor,
+}: ApprovedProps) {
   const [loading, setLoading] = useState(false);
   const extractedData = info?.extractedData || {};
 
@@ -128,6 +136,12 @@ export function ReviewApprovedStep({ info, onProceed }: ApprovedProps) {
           verified. You can now proceed to set up your store.
         </p>
       </motion.div>
+
+      <VendorStatusCard
+        vendor={vendor}
+        onRefresh={onRefreshVendor}
+        className="mb-6"
+      />
 
       {/* Extracted info */}
       {Object.keys(extractedData).length > 0 && (

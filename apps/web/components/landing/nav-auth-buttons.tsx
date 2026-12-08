@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
-  ShoppingCart,
   ArrowUpRight,
   UserIcon,
   CreditCardIcon,
@@ -11,6 +10,7 @@ import {
   LogOutIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CartButton } from "@/components/cart/cart-button";
 import { useAuthStore } from "@/stores/auth-store";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import {
@@ -105,13 +105,19 @@ export function NavAuthButtons() {
 
   // Auth loading state
   if (isLoading) {
-    return <NavAuthSkeleton />;
+    return (
+      <div className="flex items-center gap-3">
+        <CartButton />
+        <NavAuthSkeleton />
+      </div>
+    );
   }
 
   // Not authenticated — show Sign in + Open your store
   if (!isAuthenticated || !user) {
     return (
       <div className="flex items-center gap-3">
+        <CartButton />
         <Button
           variant="ghost"
           size="sm"
@@ -150,11 +156,7 @@ export function NavAuthButtons() {
           <Link href="/marketplace">Marketplace</Link>
         </Button>
 
-        <Button variant="ghost" size="icon-sm" className="rounded-full" asChild>
-          <Link href="/cart" aria-label="Cart">
-            <ShoppingCart className="w-4 h-4" />
-          </Link>
-        </Button>
+        <CartButton />
 
         {user.own_dashboard && (
           <Button

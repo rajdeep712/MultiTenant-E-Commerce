@@ -3,45 +3,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Search, Menu, X, ShoppingCart } from "lucide-react";
+import { Search, Menu, X } from "lucide-react";
 import { SmoothInput } from "@/components/ui/smooth-input";
 import { cn } from "@/lib/utils";
-import { selectCartCount, useCartStore } from "@/stores/cart-store";
-import { useAuthStore } from "@/stores/auth-store";
+import { CartButton } from "@/components/cart/cart-button";
 import { SearchResults } from "./search-results";
 import {
   MarketplaceAuthButtons,
   MarketplaceAuthButtonsMobile,
 } from "./marketplace-auth-buttons";
-
-function CartButton({ className }: { className?: string }) {
-  const count = useCartStore(selectCartCount);
-  const status = useCartStore((s) => s.status);
-  const openCart = useCartStore((s) => s.openCart);
-  const authLoading = useAuthStore((s) => s.isLoading);
-  const loading = authLoading || status === "loading";
-
-  return (
-    <button
-      type="button"
-      onClick={openCart}
-      aria-label={`Open cart${count > 0 ? ` (${count} items)` : ""}`}
-      className={cn(
-        "relative w-9 h-9 flex items-center justify-center rounded-full text-foreground/70 hover:text-foreground hover:bg-foreground/5 transition-colors",
-        className,
-      )}
-    >
-      <ShoppingCart className="w-5 h-5" />
-      {loading ? (
-        <span className="absolute -top-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-foreground/20 animate-pulse" />
-      ) : count > 0 ? (
-        <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-foreground text-background text-[10px] font-medium flex items-center justify-center">
-          {count > 99 ? "99+" : count}
-        </span>
-      ) : null}
-    </button>
-  );
-}
 
 export function MarketplaceNavigation() {
   const [isScrolled, setIsScrolled] = useState(false);

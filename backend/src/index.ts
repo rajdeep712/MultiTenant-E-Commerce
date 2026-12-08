@@ -7,6 +7,8 @@ import productRouter from "./routes/product.routes.js";
 import dashboardRouter from "./routes/dashboard.routes.js";
 import marketplaceRouter from "./routes/marketplace.routes.js";
 import cartRouter from "./routes/cart.routes.js";
+import addressRouter from "./routes/address.routes.js";
+import locationRouter from "./routes/location.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import cors from "cors";
 import { serverAdapter } from "../bullBoard.js";
@@ -36,6 +38,8 @@ app.use("/api/dashboard", productRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/marketplace", marketplaceRouter);
 app.use("/api/cart", cartRouter);
+app.use("/api/addresses", addressRouter);
+app.use("/api/location", locationRouter);
 
 app.use("/admin/queues", serverAdapter.getRouter());
 

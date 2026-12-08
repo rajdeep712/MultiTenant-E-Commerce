@@ -19,6 +19,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { VendorStatusCard } from "@/components/seller/vendor-status";
+import type { VendorStatus } from "@/components/seller/onboarding/types";
 
 interface StoreCategory {
   slug: string;
@@ -51,6 +53,7 @@ export default function StoreSetupPage() {
   const [storeName, setStoreName] = useState("");
   const [storeSlug, setStoreSlug] = useState("");
   const [categories, setCategories] = useState<StoreCategory[]>([]);
+  const [vendor, setVendor] = useState<VendorStatus | null>(null);
 
   const [logoMode, setLogoMode] = useState<"upload" | "ai">("upload");
   const [logoFile, setLogoFile] = useState<File | null>(null);
@@ -85,6 +88,11 @@ export default function StoreSetupPage() {
 
         if (page === "store-setup") {
           // Correct page — proceed with setup
+          setVendor(
+            statusRes.data.data?.vendor ||
+              statusRes.data.data?.sellerApplication?.vendor ||
+              null,
+          );
           const stored = sessionStorage.getItem("store-setup");
           if (stored) {
             try {
@@ -126,6 +134,16 @@ export default function StoreSetupPage() {
       cancelled = true;
     };
   }, [router]);
+
+  const refreshVendor = useCallback(async () => {
+    try {
+      const response = await api.get("/seller/status");
+      const data = response.data.data;
+      setVendor(data?.vendor || data?.sellerApplication?.vendor || null);
+    } catch {
+      // Keep the current vendor status if the refresh fails.
+    }
+  }, []);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -288,6 +306,8 @@ export default function StoreSetupPage() {
             <span className="font-medium text-foreground">{storeName}</span>
           </p>
         </div>
+
+        <VendorStatusCard vendor={vendor} onRefresh={refreshVendor} />
 
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
           {/* Left — Logo Section */}

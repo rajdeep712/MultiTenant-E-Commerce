@@ -5,6 +5,7 @@ import { deleteImages } from "../utils/cloudinary/deleteImages.js";
 import { documentTypeMap } from "../utils/documentTypeMapper.js";
 import { uploadImage } from "../utils/cloudinary/uploadImage.js";
 import { getNextOnboardingPage } from "../utils/helper_funs.js";
+import { getVendorStatusPayload } from "./vendor.service.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // GET SELLER STATUS (check if user has application + onboarding state)
@@ -107,6 +108,7 @@ export const getSellerStatus = async (userId: string) => {
         businessType: user.sellerApplication.businessType,
         noOfSubmissions: user.sellerApplication.submissionCount,
         info: user.sellerApplication.currentSubmission,
+        vendor: getVendorStatusPayload(user.sellerApplication),
         name: user.name,
         email: user.email,
       });
@@ -138,7 +140,9 @@ export const getSellerStatus = async (userId: string) => {
         storeName: user.sellerApplication.storeName,
         storeSlug: user.sellerApplication.storeSlug,
         storeDescription: user.sellerApplication.storeDescription,
+        vendor: getVendorStatusPayload(user.sellerApplication),
       },
+      vendor: getVendorStatusPayload(user.sellerApplication),
       store,
       name: user.name,
       email: user.email,

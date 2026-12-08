@@ -1,4 +1,5 @@
 import prisma from "../../db/prisma.js";
+import { enqueueVendorCreationJob } from "../../jobs/vendorCreation.job.js";
 
 export async function markForReupload(
   submissionId: string,
@@ -148,7 +149,23 @@ export async function approveApplication(
       },
     });
 
-    //////// EXTRA LOGIC WILL BE ADDED HERE====================================================
+    // Vendor creation is asynchronous and must not block approval.
+    try {
+      await enqueueVendorCreationJob(applicationId);
+    } catch (error) {
+      console.error("Failed to enqueue vendor creation:", error);
+
+      await prisma.sellerApplication
+        .update({
+          where: { id: applicationId },
+          data: {
+            cashfreeVendorStatus: "FAILED",
+            cashfreeVendorError:
+              "Payment account setup could not be queued. Please retry.",
+          },
+        })
+        .catch(() => undefined);
+    }
   } catch (error) {
     console.log(error);
 

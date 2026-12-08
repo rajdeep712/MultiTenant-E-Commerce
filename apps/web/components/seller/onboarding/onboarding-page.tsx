@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Check } from "lucide-react";
@@ -19,7 +19,7 @@ import {
   ReviewRejectedStep,
   PreviousSubmissions,
 } from "./steps/review-states";
-import type { SubmissionInfo } from "./types";
+import type { SubmissionInfo, VendorStatus } from "./types";
 
 // PROGRESS_STEPS for progress display
 const PROGRESS_STEPS: { key: string; label: string }[] = [
@@ -189,6 +189,7 @@ export function SellerOnboardingPage() {
     null,
   );
   const [totalSubmissions, setTotalSubmissions] = useState(0);
+  const [vendor, setVendor] = useState<VendorStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -243,39 +244,45 @@ export function SellerOnboardingPage() {
     return s === "UNDER_REVIEW" || s === "UNDER_MANUAL_REVIEW";
   }
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api.get("/seller/status");
-        const data = res.data.data;
+  const loadStatus = useCallback(async (silent = false) => {
+    try {
+      const res = await api.get("/seller/status");
+      const data = res.data.data;
 
-        if (data.pageToRender === "store-setup") {
-          router.replace("/seller/store-setup");
-          return;
-        }
+      if (data.pageToRender === "store-setup") {
+        router.replace("/seller/store-setup");
+        return;
+      }
 
-        if (data.pageToRender === "customization") {
-          router.replace("/seller/store-customization");
-          return;
-        }
+      if (data.pageToRender === "customization") {
+        router.replace("/seller/store-customization");
+        return;
+      }
 
-        if (data.pageToRender === "completed") {
-          window.location.href = "/dashboard";
-          return;
-        }
+      if (data.pageToRender === "completed") {
+        window.location.href = "/dashboard";
+        return;
+      }
 
-        setStep(mapPageToStep(data.pageToRender));
-        setBusinessType(data.businessType || null);
-        setSubmissionInfo(data.info || null);
-        setTotalSubmissions(data.noOfSubmissions || 0);
-        setUser({ name: data.name || "", email: data.email || "" });
-        setLoading(false);
-      } catch {
+      setError(null);
+      setStep(mapPageToStep(data.pageToRender));
+      setBusinessType(data.businessType || null);
+      setSubmissionInfo(data.info || null);
+      setTotalSubmissions(data.noOfSubmissions || 0);
+      setVendor(data.vendor || data.sellerApplication?.vendor || null);
+      setUser({ name: data.name || "", email: data.email || "" });
+      setLoading(false);
+    } catch {
+      if (!silent) {
         setError("Unable to load. Please try again.");
         setLoading(false);
       }
-    })();
-  }, []);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
 
   const currentIndex = step ? getProgressIndex(step) : 0;
 
@@ -504,6 +511,8 @@ export function SellerOnboardingPage() {
                 >
                   <ReviewApprovedStep
                     info={submissionInfo}
+                    vendor={vendor}
+                    onRefreshVendor={() => loadStatus(true)}
                     onProceed={(storeData) => {
                       sessionStorage.setItem("store-setup", JSON.stringify(storeData));
                       router.push("/seller/store-setup");

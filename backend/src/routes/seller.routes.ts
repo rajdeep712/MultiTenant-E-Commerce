@@ -5,6 +5,7 @@ import {
   sellerBusinessInfoController,
   sellerDocumentUploadController,
   sellerPreviousSubmissionDetailsController,
+  sellerVendorRetryController,
 } from "../controllers/seller.controller.js";
 import {
   getCategoriesController,
@@ -33,6 +34,9 @@ sellerRouter.get("/previous-submission-details/:submissionNumber", sellerPreviou
 
 // Step 0: Check seller status / onboarding progress
 sellerRouter.get("/status", sellerStatusController);
+
+// Retry Cashfree vendor creation
+sellerRouter.post("/vendor/retry", sellerVendorRetryController);
 
 // Step 1: Account setup (business type, phone)
 sellerRouter.post(

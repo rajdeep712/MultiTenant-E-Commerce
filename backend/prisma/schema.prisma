@@ -36,8 +36,33 @@ model User {
   ownedStores                  Store[]
   memberships                  StoreMember[]
   cart                         Cart?
+  addresses                    Address[]
 
   @@index([email])
+}
+
+model Address {
+  id             String      @id @default(cuid())
+  userId         String
+  name           String
+  phone          String
+  alternatePhone String?
+  line1          String
+  area           String
+  city           String
+  state          String
+  pincode        String
+  country        String      @default("India")
+  latitude       Float?
+  longitude      Float?
+  type           AddressType @default(HOME)
+  isDefault      Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, isDefault])
 }
 
 model RefreshToken {
@@ -305,6 +330,10 @@ model SellerApplication {
   verificationStatus  SellerVerificationStatus       @default(ONBORARDING)
   submissionCount     Int                            @default(0)
   currentSubmissionId String?                        @unique
+  cashfreeVendorId       String?                     @unique
+  cashfreeVendorStatus   String?
+  cashfreeVendorError    String?
+  cashfreeVendorSyncedAt DateTime?
   reviewedAt          DateTime?
   lastSubmissionAt    DateTime?
   createdAt           DateTime                       @default(now())
@@ -398,6 +427,11 @@ model Payout {
 enum PlatformRole {
   ADMIN
   BUYER
+}
+
+enum AddressType {
+  HOME
+  WORK
 }
 
 enum Provider {

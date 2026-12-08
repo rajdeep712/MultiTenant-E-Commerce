@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { z } from "zod";
@@ -353,10 +353,12 @@ function MergeForm({
   mergeData,
   onCancel,
   setGlobalLoading,
+  redirectTo,
 }: {
   mergeData: { email: string; mergeToken: string; name: string; avatar: string } | null;
   onCancel: () => void;
   setGlobalLoading: (loading: boolean) => void;
+  redirectTo: string;
 }) {
   const { setUser } = useAuthStore();
   const userouter = useRouter();
@@ -407,7 +409,7 @@ function MergeForm({
         onboardingStatus: response.data.data.onboardingStatus,
       });
 
-      userouter.replace("/");
+      userouter.replace(redirectTo);
       toast.success("Account merged successfully.");
     } catch (error) {
       if (axios.isAxiosError(error)) {
@@ -567,9 +569,11 @@ function MergeForm({
 function LoginForm({
   onSwitch,
   setGlobalLoading,
+  redirectTo,
 }: {
   onSwitch: () => void;
   setGlobalLoading: (loading: boolean) => void;
+  redirectTo: string;
 }) {
   const { setUser } = useAuthStore();
 
@@ -624,7 +628,7 @@ function LoginForm({
         onboardingStatus: response.data.data.onboardingStatus,
       });
 
-      userouter.replace("/");
+      userouter.replace(redirectTo);
       toast.success("Logged in successfully.");
 
     } catch (error: any) {
@@ -654,7 +658,7 @@ function LoginForm({
 
   const handleGoogleLogin = () => {
     setLoading(true);
-    window.location.href = `${api.defaults.baseURL}/auth/google`;
+    window.location.href = getGoogleAuthUrl(redirectTo);
   };
 
   const c = copy.login;
@@ -835,10 +839,12 @@ function SignupForm({
   onSwitch,
   onSignupSuccess,
   setGlobalLoading,
+  redirectTo,
 }: {
   onSwitch: () => void;
   onSignupSuccess: (email: string) => void;
   setGlobalLoading: (loading: boolean) => void;
+  redirectTo: string;
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -927,7 +933,7 @@ function SignupForm({
 
   const handleGoogleLogin = () => {
     setLoading(true);
-    window.location.href = `${api.defaults.baseURL}/auth/google`;
+    window.location.href = getGoogleAuthUrl(redirectTo);
   };
 
   const c = copy.signup;
@@ -1119,6 +1125,28 @@ function SignupForm({
   );
 }
 
+function getSafeRedirect(value: string | null): string {
+  if (
+    !value ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    /[\r\n]/.test(value)
+  ) {
+    return "/";
+  }
+
+  return value;
+}
+
+function getGoogleAuthUrl(redirectTo: string): string {
+  const baseUrl = `${api.defaults.baseURL}/auth/google`;
+
+  return redirectTo === "/"
+    ? baseUrl
+    : `${baseUrl}?redirect_url=${encodeURIComponent(redirectTo)}`;
+}
+
 export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [signupEmail, setSignupEmail] = useState("");
@@ -1128,6 +1156,10 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
   const { isAuthenticated, isLoading } = useAuthStore();
 
   const searchParams = useSearchParams();
+  const redirectTo = getSafeRedirect(
+    searchParams.get("redirect_url") || searchParams.get("redirect"),
+  );
+  const loginNoticeShown = useRef(false);
   const [mergeData, setMergeData] = useState<{
     email: string;
     mergeToken: string;
@@ -1138,6 +1170,22 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (
+      !mounted ||
+      isLoading ||
+      isAuthenticated ||
+      loginNoticeShown.current
+    ) {
+      return;
+    }
+
+    if (searchParams.get("reason") === "checkout") {
+      toast.info("Please login first.");
+      loginNoticeShown.current = true;
+    }
+  }, [mounted, searchParams, isLoading, isAuthenticated]);
 
   useEffect(() => {
     if (mounted) {
@@ -1159,17 +1207,21 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         }
 
         // Clean up URL query parameters
-        router.replace("/login");
+        const loginPath =
+          redirectTo === "/"
+            ? "/login"
+            : `/login?redirect_url=${encodeURIComponent(redirectTo)}`;
+        router.replace(loginPath);
       }
     }
-  }, [mounted, searchParams, router]);
+  }, [mounted, searchParams, router, redirectTo]);
 
-  // Redirect authenticated users to home
+  // Redirect authenticated users to their intended destination
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      router.replace("/");
+      router.replace(redirectTo);
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, router, redirectTo]);
 
   const c = copy[mode];
 
@@ -1294,7 +1346,12 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         <div className="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 lg:px-12 py-12">
           <AnimatePresence mode="wait">
             {mode === "login" ? (
-              <LoginForm key="login" onSwitch={() => setMode("signup")} setGlobalLoading={setGlobalLoading} />
+              <LoginForm
+                key="login"
+                onSwitch={() => setMode("signup")}
+                setGlobalLoading={setGlobalLoading}
+                redirectTo={redirectTo}
+              />
             ) : mode === "signup" ? (
               <SignupForm
                 key="signup"
@@ -1304,6 +1361,7 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
                   setMode("otp");
                 }}
                 setGlobalLoading={setGlobalLoading}
+                redirectTo={redirectTo}
               />
             ) : mode === "otp" ? (
               <OTPVerificationForm
@@ -1322,6 +1380,7 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
                   setMode("login");
                 }}
                 setGlobalLoading={setGlobalLoading}
+                redirectTo={redirectTo}
               />
             )}
           </AnimatePresence>

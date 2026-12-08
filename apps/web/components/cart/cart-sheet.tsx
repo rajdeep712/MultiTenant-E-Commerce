@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
@@ -12,8 +13,19 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { formatINR } from "@/lib/format";
 import {
@@ -21,6 +33,7 @@ import {
   selectCartSubtotal,
   useCartStore,
 } from "@/stores/cart-store";
+import { useAuthStore } from "@/stores/auth-store";
 import type { CartLine } from "@/lib/cart-types";
 
 const FREE_SHIPPING_THRESHOLD = 499;
@@ -34,6 +47,12 @@ export function CartSheet() {
   const subtotal = useCartStore(selectCartSubtotal);
   const clearing = useCartStore((s) => s.clearing);
   const clear = useCartStore((s) => s.clear);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+
+  const checkoutHref = isAuthenticated
+    ? "/checkout"
+    : "/login?redirect_url=%2Fcheckout&reason=checkout";
 
   const loading = status === "loading" && items.length === 0;
   const showItems = !loading && items.length > 0;
@@ -49,8 +68,9 @@ export function CartSheet() {
   );
 
   return (
-    <DialogPrimitive.Root
-      open={isOpen}
+    <>
+      <DialogPrimitive.Root
+        open={isOpen}
       onOpenChange={(open) => (open ? undefined : closeCart())}
     >
       <DialogPrimitive.Portal>
@@ -94,9 +114,9 @@ export function CartSheet() {
               {showItems && (
                 <button
                   type="button"
-                  onClick={() => void clear()}
+                  onClick={() => setClearConfirmOpen(true)}
                   disabled={clearing}
-                  className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2.5 py-1.5 rounded-full hover:bg-foreground/5 disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground px-2.5 py-1.5 rounded-full disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {clearing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Clear
@@ -174,11 +194,12 @@ export function CartSheet() {
 
               <div className="space-y-2">
                 <Button
-                  disabled
+                  asChild
                   className="w-full h-11 rounded-full text-sm"
-                  title="Checkout is coming soon"
                 >
-                  Checkout
+                  <Link href={checkoutHref} onClick={closeCart}>
+                    Checkout
+                  </Link>
                 </Button>
                 <DialogPrimitive.Close asChild>
                   <button
@@ -194,6 +215,40 @@ export function CartSheet() {
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+
+    <AlertDialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
+      <AlertDialogContent overlayClassName="z-[70]" className="z-[70]">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Clear your cart?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This will remove all {count} item{count === 1 ? "" : "s"} from your
+            cart. This can&apos;t be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel
+            disabled={clearing}
+            className="cursor-pointer disabled:cursor-not-allowed"
+          >
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            onClick={(event) => {
+              event.preventDefault();
+              void clear()
+                .catch(() => toast.error("Could not clear your cart."))
+                .finally(() => setClearConfirmOpen(false));
+            }}
+            disabled={clearing}
+            className="cursor-pointer bg-destructive text-white hover:bg-destructive/90 disabled:cursor-not-allowed"
+          >
+            {clearing && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+            {clearing ? "Clearing..." : "Clear cart"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }
 
