@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Loader2, Undo2, X } from "lucide-react";
+import { Check, Loader2, PackageCheck, Truck, Undo2, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -49,7 +49,13 @@ export function OrderActionButtons({
     setReason("");
   };
 
-  if (!actions.canConfirm && !actions.canCancel && !actions.canUndo) {
+  if (
+    !actions.canConfirm &&
+    !actions.canCancel &&
+    !actions.canUndo &&
+    !actions.canShip &&
+    !actions.canDeliver
+  ) {
     return null;
   }
 
@@ -68,6 +74,38 @@ export function OrderActionButtons({
             <Check className={iconSize} />
           )}
           Confirm
+        </button>
+      )}
+
+      {actions.canShip && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(orderNumber, "ship")}
+          className={`${baseButton} ${sizing} border border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20`}
+        >
+          {busy && busyAction === "ship" ? (
+            <Loader2 className={`${iconSize} animate-spin`} />
+          ) : (
+            <Truck className={iconSize} />
+          )}
+          Ship
+        </button>
+      )}
+
+      {actions.canDeliver && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(orderNumber, "deliver")}
+          className={`${baseButton} ${sizing} bg-emerald-600 text-white hover:bg-emerald-600/90`}
+        >
+          {busy && busyAction === "deliver" ? (
+            <Loader2 className={`${iconSize} animate-spin`} />
+          ) : (
+            <PackageCheck className={iconSize} />
+          )}
+          Deliver
         </button>
       )}
 
@@ -113,8 +151,8 @@ export function OrderActionButtons({
           <DialogHeader>
             <DialogTitle>Cancel order {orderNumber}?</DialogTitle>
             <DialogDescription>
-              The order will be marked as cancelled and the payment will be
-              refunded to the buyer. This can be undone afterwards.
+              The order will be cancelled and a full Cashfree refund will be
+              initiated to the buyer. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">

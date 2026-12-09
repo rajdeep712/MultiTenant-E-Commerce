@@ -1,5 +1,6 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
+import { initiateOrderRefund } from "./refund.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXCLUDED_REVENUE_STATUSES = ["CANCELLED", "RETURNED"] as const;
@@ -420,6 +421,8 @@ export interface OrderActions {
   canConfirm: boolean;
   canCancel: boolean;
   canUndo: boolean;
+  canShip: boolean;
+  canDeliver: boolean;
 }
 
 export interface OrderListItem {
@@ -452,6 +455,17 @@ export interface OrderDetailItem {
   quantity: number;
   unitPrice: number;
   total: number;
+  returnPeriodDays: number;
+}
+
+export interface OrderRefundDetail {
+  status: string;
+  amount: number;
+  currency: string;
+  reference: string | null;
+  reason: string | null;
+  requestedAt: string | null;
+  completedAt: string | null;
 }
 
 export interface OrderDetail {
@@ -462,6 +476,8 @@ export interface OrderDetail {
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
   cancelledAt: string | null;
   cancellationReason: string | null;
   subtotal: number;
@@ -487,6 +503,10 @@ export interface OrderDetail {
     avatar: string | null;
   };
   shippingAddress: unknown;
+  returnPeriodDays: number;
+  returnDeadline: string | null;
+  returnWindowExpired: boolean;
+  refund: OrderRefundDetail | null;
   items: OrderDetailItem[];
   actions: OrderActions;
 }
@@ -520,9 +540,9 @@ const deriveActions = (order: {
   return {
     canConfirm: isPending && isPaid,
     canCancel: isPending && isPaid,
-    canUndo:
-      (order.status === "PROCESSING" && order.confirmedAt !== null) ||
-      (order.status === "CANCELLED" && order.cancelledAt !== null),
+    canUndo: order.status === "PROCESSING" && order.confirmedAt !== null,
+    canShip: order.status === "PROCESSING",
+    canDeliver: order.status === "SHIPPED",
   };
 };
 
@@ -595,8 +615,11 @@ const orderDetailSelect = {
   createdAt: true,
   updatedAt: true,
   confirmedAt: true,
+  shippedAt: true,
+  deliveredAt: true,
   cancelledAt: true,
   cancellationReason: true,
+  returnPeriodDays: true,
   subtotal: true,
   taxAmount: true,
   shippingAmount: true,
@@ -614,12 +637,26 @@ const orderDetailSelect = {
   buyer: {
     select: { id: true, name: true, email: true, phone: true, avatar: true },
   },
+  refunds: {
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+    select: {
+      status: true,
+      amount: true,
+      currency: true,
+      cfRefundId: true,
+      reason: true,
+      initiatedAt: true,
+      completedAt: true,
+    },
+  },
   items: {
     select: {
       id: true,
       quantity: true,
       unitPrice: true,
       total: true,
+      returnPeriodDays: true,
       variant: {
         select: {
           name: true,
@@ -638,7 +675,17 @@ const orderDetailSelect = {
 
 const serializeOrderDetail = (
   order: Prisma.OrderGetPayload<{ select: typeof orderDetailSelect }>,
-): OrderDetail => ({
+): OrderDetail => {
+  const returnDays = Math.max(
+    order.returnPeriodDays,
+    ...order.items.map((item) => item.returnPeriodDays),
+  );
+  const returnDeadline = order.deliveredAt
+    ? new Date(order.deliveredAt.getTime() + returnDays * 24 * 60 * 60 * 1000)
+    : null;
+  const refund = order.refunds[0] ?? null;
+
+  return ({
   id: order.orderNumber,
   orderNumber: order.orderNumber,
   status: order.status,
@@ -646,6 +693,8 @@ const serializeOrderDetail = (
   createdAt: order.createdAt.toISOString(),
   updatedAt: order.updatedAt.toISOString(),
   confirmedAt: order.confirmedAt?.toISOString() ?? null,
+  shippedAt: order.shippedAt?.toISOString() ?? null,
+  deliveredAt: order.deliveredAt?.toISOString() ?? null,
   cancelledAt: order.cancelledAt?.toISOString() ?? null,
   cancellationReason: order.cancellationReason,
   subtotal: round2(Number(order.subtotal)),
@@ -671,6 +720,22 @@ const serializeOrderDetail = (
     avatar: order.buyer.avatar,
   },
   shippingAddress: order.shippingAddress,
+  returnPeriodDays: returnDays,
+  returnDeadline: returnDeadline?.toISOString() ?? null,
+  returnWindowExpired: returnDeadline
+    ? Date.now() > returnDeadline.getTime()
+    : false,
+  refund: refund
+    ? {
+        status: refund.status,
+        amount: round2(Number(refund.amount)),
+        currency: refund.currency,
+        reference: refund.cfRefundId,
+        reason: refund.reason,
+        requestedAt: refund.initiatedAt?.toISOString() ?? null,
+        completedAt: refund.completedAt?.toISOString() ?? null,
+      }
+    : null,
   items: order.items.map((item) => ({
     id: item.id,
     name: item.variant?.name ?? "Item",
@@ -681,9 +746,11 @@ const serializeOrderDetail = (
     quantity: item.quantity,
     unitPrice: round2(Number(item.unitPrice)),
     total: round2(Number(item.total)),
+    returnPeriodDays: item.returnPeriodDays,
   })),
   actions: deriveActions(order),
-});
+  });
+};
 
 export const getOrderDetail = async (
   storeId: string,
@@ -734,35 +801,7 @@ export const cancelOrder = async (
   orderNumber: string,
   reason?: string,
 ): Promise<OrderDetail> => {
-  const order = await prisma.order.findFirst({
-    where: { storeId, orderNumber },
-    select: { id: true, status: true, paymentStatus: true },
-  });
-
-  if (!order) {
-    throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
-  }
-  if (order.status !== "PENDING" || order.paymentStatus !== "PAID") {
-    throw new OrderActionError(
-      "ORDER_NOT_CANCELLABLE",
-      "Only pending orders with confirmed payment can be cancelled.",
-      409,
-    );
-  }
-
-  const now = new Date();
-  await prisma.order.update({
-    where: { id: order.id },
-    data: {
-      status: "CANCELLED",
-      paymentStatus: "REFUNDED",
-      cancelledAt: now,
-      refundedAt: now,
-      refundReference: `rfnd_${orderNumber.toLowerCase()}`,
-      cancellationReason: reason?.trim() ? reason.trim() : null,
-    },
-  });
-
+  await initiateOrderRefund(storeId, orderNumber, reason);
   return getOrderDetail(storeId, orderNumber);
 };
 
@@ -787,27 +826,93 @@ export const undoOrder = async (
   if (order.status === "PROCESSING" && order.confirmedAt !== null) {
     await prisma.order.update({
       where: { id: order.id },
-      data: { status: "PENDING", confirmedAt: null },
-    });
-  } else if (order.status === "CANCELLED" && order.cancelledAt !== null) {
-    await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        status: "PENDING",
-        paymentStatus: "PAID",
-        cancelledAt: null,
-        cancellationReason: null,
-        refundedAt: null,
-        refundReference: null,
-      },
+      data: { status: "PENDING", confirmedAt: null, shippedAt: null },
     });
   } else {
     throw new OrderActionError(
       "ORDER_NOT_UNDOABLE",
-      "This order can no longer be undone.",
+      "This order can no longer be undone. Cancelled orders require a new refund.",
       409,
     );
   }
+
+  return getOrderDetail(storeId, orderNumber);
+};
+
+export const shipOrder = async (
+  storeId: string,
+  orderNumber: string,
+): Promise<OrderDetail> => {
+  const order = await prisma.order.findFirst({
+    where: { storeId, orderNumber },
+    select: { id: true, status: true },
+  });
+
+  if (!order) {
+    throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
+  }
+
+  if (order.status !== "PROCESSING") {
+    throw new OrderActionError(
+      "ORDER_NOT_SHIPPABLE",
+      "Only processing orders can be marked as shipped.",
+      409,
+    );
+  }
+
+  await prisma.order.update({
+    where: { id: order.id },
+    data: { status: "SHIPPED", shippedAt: new Date() },
+  });
+
+  return getOrderDetail(storeId, orderNumber);
+};
+
+export const deliverOrder = async (
+  storeId: string,
+  orderNumber: string,
+): Promise<OrderDetail> => {
+  const order = await prisma.order.findFirst({
+    where: { storeId, orderNumber },
+    select: {
+      id: true,
+      status: true,
+      returnPeriodDays: true,
+      settlement: { select: { id: true, status: true, eligibleAt: true } },
+    },
+  });
+
+  if (!order) {
+    throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
+  }
+
+  if (order.status !== "SHIPPED") {
+    throw new OrderActionError(
+      "ORDER_NOT_DELIVERABLE",
+      "Only shipped orders can be marked as delivered.",
+      409,
+    );
+  }
+
+  const deliveredAt = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: order.id },
+      data: { status: "DELIVERED", deliveredAt },
+    });
+
+    if (order.settlement && order.settlement.status === "PENDING") {
+      await tx.settlement.update({
+        where: { id: order.settlement.id },
+        data: {
+          eligibleAt: new Date(
+            deliveredAt.getTime() +
+              order.returnPeriodDays * 24 * 60 * 60 * 1000,
+          ),
+        },
+      });
+    }
+  });
 
   return getOrderDetail(storeId, orderNumber);
 };

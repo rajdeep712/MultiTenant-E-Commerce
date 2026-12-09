@@ -14,6 +14,8 @@ import {
   confirmOrder,
   cancelOrder,
   undoOrder,
+  shipOrder,
+  deliverOrder,
   getCustomers,
   getCustomerDetail,
   getCustomerMetrics,
@@ -28,6 +30,8 @@ import {
   getAnalyticsTopCustomers,
   OrderActionError,
 } from "../services/dashboard.service.js";
+import { getSettlements } from "../services/settlement.service.js";
+import { AppError } from "../utils/appError.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
 const storeIdOf = (req: Request): string | null => req.store?.id ?? null;
@@ -51,6 +55,11 @@ const handleOrderActionError = (res: Response, error: unknown) => {
     return res
       .status(error.statusCode)
       .json(errorResponse(error.message, error.code, error.statusCode));
+  }
+  if (error instanceof AppError) {
+    return res
+      .status(error.statusCode)
+      .json(errorResponse(error.message, error.errorCode, error.statusCode));
   }
   throw error;
 };
@@ -254,6 +263,48 @@ export const undoOrderController = async (req: Request, res: Response) => {
   } catch (error) {
     return handleOrderActionError(res, error);
   }
+};
+
+export const shipOrderController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const orderNumber = String(req.params.orderNumber);
+  try {
+    const data = await shipOrder(storeId, orderNumber);
+    return res.status(200).json(successResponse("Order marked as shipped.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const deliverOrderController = async (req: Request, res: Response) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const orderNumber = String(req.params.orderNumber);
+  try {
+    const data = await deliverOrder(storeId, orderNumber);
+    return res.status(200).json(successResponse("Order marked as delivered.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
+};
+
+export const getSettlementsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
+  const status =
+    typeof req.query.status === "string" ? req.query.status : undefined;
+
+  const data = await getSettlements(storeId, { page, limit, status });
+  return res.status(200).json(successResponse("Settlements fetched.", data));
 };
 
 export const getCustomersController = async (req: Request, res: Response) => {

@@ -3,12 +3,14 @@
 import Link from "next/link";
 import {
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   CreditCard,
   Mail,
   MapPin,
   Package,
   Phone,
+  RotateCcw,
   User,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +21,12 @@ import { OrderActionButtons } from "@/components/seller/dashboard/order-action-b
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { useWidget } from "@/hooks/use-widget";
 import { useOrderActions } from "@/hooks/use-order-actions";
-import { formatCurrency, formatDateTime, titleCase } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  titleCase,
+} from "@/lib/format";
 import type { OrderDetail } from "@/lib/dashboard-types";
 
 function DetailSkeleton() {
@@ -270,6 +277,9 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                           <p className="text-[10px] text-muted-foreground">
                             {item.brand ? `${item.brand} · ` : ""}
                             {item.sku ?? "—"}
+                            {item.returnPeriodDays > 0
+                              ? ` · ${item.returnPeriodDays}-day return`
+                              : " · non-returnable"}
                           </p>
                         </div>
                       </div>
@@ -287,6 +297,90 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border shadow-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <RotateCcw className="h-4 w-4" /> Return &amp; refund
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <CalendarClock className="h-3 w-3" /> Return window
+              </div>
+              <p className="mt-1 text-xs font-medium text-foreground">
+                {data.returnPeriodDays > 0
+                  ? `${data.returnPeriodDays} days from delivery`
+                  : "Returns are not available"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {data.returnDeadline
+                  ? `${data.returnWindowExpired ? "Closed" : "Closes"} on ${formatDate(data.returnDeadline)}`
+                  : "Starts when the order is marked delivered."}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <CreditCard className="h-3 w-3" /> Refund
+              </div>
+              {data.refund ? (
+                <div className="mt-1 space-y-1 text-[11px] text-muted-foreground">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Status</span>
+                    <span className="font-medium text-foreground">
+                      {titleCase(data.refund.status)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Amount</span>
+                    <span className="font-medium text-foreground">
+                      {formatCurrency(data.refund.amount)}
+                    </span>
+                  </div>
+                  {data.refund.requestedAt && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>Requested</span>
+                      <span className="text-foreground">
+                        {formatDateTime(data.refund.requestedAt)}
+                      </span>
+                    </div>
+                  )}
+                  {data.refund.completedAt && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>Completed</span>
+                      <span className="text-foreground">
+                        {formatDateTime(data.refund.completedAt)}
+                      </span>
+                    </div>
+                  )}
+                  {data.refund.reference && (
+                    <p className="truncate pt-1 font-mono text-[10px] text-muted-foreground">
+                      {data.refund.reference}
+                    </p>
+                  )}
+                  {data.refund.reason && (
+                    <p className="pt-1 text-[10px] text-muted-foreground">
+                      Reason: {data.refund.reason}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <p className="mt-1 text-xs font-medium text-foreground">
+                    No refund requested
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Refunds and returns initiated by the buyer appear here.
+                  </p>
+                </>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -313,9 +407,27 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                 </span>
               </div>
             )}
+            {data.shippedAt && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Shipped</span>
+                <span className="text-foreground">
+                  {formatDateTime(data.shippedAt)}
+                </span>
+              </div>
+            )}
+            {data.deliveredAt && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Delivered</span>
+                <span className="text-foreground">
+                  {formatDateTime(data.deliveredAt)}
+                </span>
+              </div>
+            )}
             {data.cancelledAt && (
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Cancelled</span>
+                <span className="text-muted-foreground">
+                  {data.status === "RETURNED" ? "Return requested" : "Cancelled"}
+                </span>
                 <span className="text-foreground">
                   {formatDateTime(data.cancelledAt)}
                 </span>
@@ -331,7 +443,9 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
             )}
             {data.cancellationReason && (
               <div className="flex items-start justify-between gap-4 border-t border-border pt-2">
-                <span className="text-muted-foreground">Cancellation reason</span>
+                <span className="text-muted-foreground">
+                  {data.status === "RETURNED" ? "Return reason" : "Cancellation reason"}
+                </span>
                 <span className="text-right text-foreground">
                   {data.cancellationReason}
                 </span>

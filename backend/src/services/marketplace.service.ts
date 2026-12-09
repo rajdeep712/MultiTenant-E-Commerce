@@ -99,6 +99,7 @@ interface VariantRow {
   variantValue: string | null;
   actualPrice: unknown;
   sellingPrice: unknown;
+  returnPeriodDays: number;
   variantStatus: string;
   inventory: { quantity: number } | null;
   images: { url: string; isCover: boolean }[];
@@ -115,6 +116,7 @@ interface GroupRow {
   totalReviews: number;
   category: { name: string; slug: string };
   store: {
+    id: string;
     name: string;
     slug: string;
     logo: string | null;
@@ -145,6 +147,7 @@ const mapVariant = (v: VariantRow) => {
     sellingPrice: round2(selling),
     actualPrice: round2(actual),
     discountPercent: discountPercent(actual, selling),
+    returnPeriodDays: v.returnPeriodDays,
     image: coverImage(v.images),
     variantStatus: v.variantStatus,
     quantity: v.inventory?.quantity ?? 0,
@@ -160,6 +163,7 @@ const mapGroup = (g: GroupRow, rating?: RatingInfo) => ({
   createdAt: g.createdAt.toISOString(),
   category: { name: g.category.name, slug: g.category.slug },
   store: {
+    id: g.store.id,
     name: g.store.name,
     slug: g.store.slug,
     logo: toHttps(g.store.logo),
@@ -318,6 +322,7 @@ export const getMarketplaceProducts = async (
       category: { select: { name: true, slug: true } },
       store: {
         select: {
+          id: true,
           name: true,
           slug: true,
           logo: true,
@@ -722,6 +727,7 @@ export const getMarketplaceProductBySlug = async (slug: string) => {
       sellingPrice: round2(selling),
       actualPrice: round2(actual),
       discountPercent: discountPercent(actual, selling),
+      returnPeriodDays: variant.returnPeriodDays,
       variantStatus: variant.variantStatus,
       quantity: variant.inventory?.quantity ?? 0,
       specifications: variant.specifications ?? null,
@@ -788,6 +794,7 @@ export const getMarketplaceProductBySlug = async (slug: string) => {
     hasVariants: group.hasVariants,
     category: { name: group.category.name, slug: group.category.slug },
     store: {
+      id: group.storeId,
       name: group.store.name,
       slug: group.store.slug,
       logo: toHttps(group.store.logo),

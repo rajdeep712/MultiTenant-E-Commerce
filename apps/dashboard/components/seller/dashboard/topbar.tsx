@@ -18,6 +18,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   "/analytics": "Analytics",
   "/marketing": "Marketing",
   "/reviews": "Reviews",
+  "/settlements": "Settlements",
   "/payouts": "Payouts",
   "/shipping": "Shipping",
   "/messages": "Messages",

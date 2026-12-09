@@ -35,6 +35,19 @@ export const authenticate = (
 };
 
 
+export const requireAdmin = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (req.user?.role !== "ADMIN") {
+    return res
+      .status(403)
+      .json(errorResponse("Admin access required.", "ADMIN_REQUIRED", 403));
+  }
+  next();
+};
+
 export const signupFormValidate = (
   req: Request,
   res: Response,

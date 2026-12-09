@@ -6,6 +6,7 @@ export interface MarketplaceVariant {
   sellingPrice: number;
   actualPrice: number;
   discountPercent: number;
+  returnPeriodDays: number;
   image: string | null;
   variantStatus: string;
   quantity: number;
@@ -20,6 +21,7 @@ export interface MarketplaceGroup {
   createdAt: string;
   category: { name: string; slug: string };
   store: {
+    id: string;
     name: string;
     slug: string;
     logo: string | null;
@@ -138,6 +140,7 @@ export interface MarketplaceProductVariant {
   sellingPrice: number;
   actualPrice: number;
   discountPercent: number;
+  returnPeriodDays: number;
   variantStatus: string;
   quantity: number;
   specifications: Record<string, Record<string, unknown>> | null;
@@ -177,6 +180,7 @@ export interface MarketplaceProductDetail {
   hasVariants: boolean;
   category: { name: string; slug: string };
   store: {
+    id: string;
     name: string;
     slug: string;
     logo: string | null;

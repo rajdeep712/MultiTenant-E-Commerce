@@ -4,12 +4,19 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 
-export type OrderActionKind = "confirm" | "cancel" | "undo";
+export type OrderActionKind =
+  | "confirm"
+  | "cancel"
+  | "undo"
+  | "ship"
+  | "deliver";
 
 const SUCCESS_MESSAGES: Record<OrderActionKind, string> = {
   confirm: "Order confirmed — moved to processing.",
-  cancel: "Order cancelled and payment refunded.",
+  cancel: "Order cancelled and a Cashfree refund was initiated.",
   undo: "Order reverted to pending.",
+  ship: "Order marked as shipped.",
+  deliver: "Order delivered — the return window has started.",
 };
 
 /**

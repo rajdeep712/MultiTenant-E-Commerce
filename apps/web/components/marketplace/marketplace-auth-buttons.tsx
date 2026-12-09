@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   ArrowUpRight,
+  ClipboardList,
   CreditCardIcon,
   LogOutIcon,
   SettingsIcon,
@@ -111,6 +112,12 @@ export function MarketplaceAuthButtons({
             </Avatar>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="rounded-xl">
+            <DropdownMenuItem asChild>
+              <Link href="/account/orders" onClick={onNavigate}>
+                <ClipboardList />
+                My orders
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem>
               <UserIcon />
               Profile
@@ -201,6 +208,16 @@ export function MarketplaceAuthButtonsMobile({ onNavigate }: AuthButtonsProps) {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            asChild
+          >
+            <Link href="/account/orders" onClick={onNavigate}>
+              Orders
+            </Link>
+          </Button>
           {user.own_dashboard && (
             <Button
               variant="outline"

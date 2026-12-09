@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
-  CreditCard,
   Loader2,
   Lock,
   MapPin,
@@ -42,14 +41,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -315,18 +306,26 @@ function OrderSummaryCard({
   itemCount,
   subtotal,
   savings,
+  shipping,
+  total,
   selectedAddress,
   onSelectAddress,
-  onContinue,
+  onPay,
+  paying,
+  paymentError,
 }: {
   itemCount: number;
   subtotal: number;
   savings: number;
+  shipping: number;
+  total: number;
   selectedAddress: Address | null;
   onSelectAddress: () => void;
-  onContinue: () => void;
+  onPay: () => void;
+  paying: boolean;
+  paymentError: string | null;
 }) {
-  const freeDelivery = subtotal >= FREE_SHIPPING_THRESHOLD;
+  const freeDelivery = shipping === 0;
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
@@ -410,35 +409,47 @@ function OrderSummaryCard({
         )}
         <div className="flex items-center justify-between gap-3">
           <span className="text-muted-foreground">Delivery</span>
-          <span>{freeDelivery ? "Free" : "Calculated at payment"}</span>
+          <span>{freeDelivery ? "Free" : formatINR(shipping)}</span>
         </div>
         <div className="flex items-center justify-between gap-3">
           <span className="text-muted-foreground">Taxes</span>
-          <span>Calculated at payment</span>
+          <span>{formatINR(0)}</span>
         </div>
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-4">
-        <span className="text-sm font-medium">Estimated total</span>
-        <span className="font-display text-xl">{formatINR(subtotal)}</span>
+        <span className="text-sm font-medium">Total payable</span>
+        <span className="font-display text-xl">{formatINR(total)}</span>
       </div>
       <p className="mt-1 text-[10px] text-muted-foreground">
-        Final delivery and taxes will be calculated at payment.
+        Free delivery on orders over ₹{FREE_SHIPPING_THRESHOLD}. You will pay
+        securely through Cashfree.
       </p>
 
       <Button
         type="button"
-        onClick={onContinue}
-        disabled={!selectedAddress}
+        onClick={onPay}
+        disabled={!selectedAddress || paying}
         className="mt-5 h-11 w-full cursor-pointer rounded-full text-sm disabled:cursor-not-allowed"
       >
-        Continue to payment
-        <ArrowRight className="ml-1.5 h-4 w-4" />
+        {paying ? (
+          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+        ) : (
+          <Lock className="mr-1.5 h-4 w-4" />
+        )}
+        {paying ? "Starting payment…" : `Pay ${formatINR(total)}`}
+        {!paying && <ArrowRight className="ml-1.5 h-4 w-4" />}
       </Button>
 
       {!selectedAddress && (
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
           Select a delivery address to continue.
+        </p>
+      )}
+
+      {paymentError && (
+        <p className="mt-2 rounded-lg bg-destructive/10 px-3 py-2 text-center text-[11px] text-destructive">
+          {paymentError}
         </p>
       )}
 
@@ -471,7 +482,24 @@ export function CheckoutPage() {
   const [deleting, setDeleting] = useState(false);
 
   const [couponCode, setCouponCode] = useState("");
-  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const checkoutKeyRef = useRef<string | null>(null);
+
+  const checkoutFingerprint = useMemo(
+    () =>
+      `${selectedAddressId ?? ""}|${items
+        .map((item) => `${item.variantId}:${item.quantity}`)
+        .sort()
+        .join("|")}`,
+    [items, selectedAddressId],
+  );
+
+  useEffect(() => {
+    // A different cart or address is a new checkout intent. Reusing the old
+    // idempotency key would return the previous total/address snapshot.
+    checkoutKeyRef.current = null;
+  }, [checkoutFingerprint]);
 
   const loadAddresses = useCallback(
     async (silent = false) => {
@@ -540,6 +568,8 @@ export function CheckoutPage() {
         : total,
     0,
   );
+  const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : 49;
+  const total = Math.round((subtotal + shipping) * 100) / 100;
 
   const focusAddressSelection = () => {
     const section = document.getElementById("delivery-address");
@@ -595,6 +625,90 @@ export function CheckoutPage() {
     if (!couponCode.trim()) return;
 
     toast.info("Coupon support is coming soon. No discount was applied.");
+  };
+
+  const handlePay = async () => {
+    if (!selectedAddress || paying) return;
+
+    setPaying(true);
+    setPaymentError(null);
+
+    let checkoutCreated = false;
+
+    try {
+      const idempotencyKey =
+        checkoutKeyRef.current ??
+        (checkoutKeyRef.current =
+          globalThis.crypto?.randomUUID?.() ??
+          `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+      const response = await api.post(
+        "/checkout",
+        { addressId: selectedAddress.id },
+        { headers: { "Idempotency-Key": idempotencyKey } },
+      );
+
+      if (!response.data.success) {
+        throw new Error(
+          response.data.message || "Could not start the payment.",
+        );
+      }
+
+      const checkout = response.data.data as {
+        checkoutId: string;
+        status: string;
+        paymentSessionId: string | null;
+        cashfreeEnv: string | null;
+      };
+
+      if (checkout.status === "PAID") {
+        window.location.assign(
+          `/checkout/verify?checkout_id=${checkout.checkoutId}`,
+        );
+        return;
+      }
+
+      if (!checkout.paymentSessionId) {
+        checkoutKeyRef.current = null;
+        throw new Error("Payment session was not created. Please try again.");
+      }
+
+      checkoutCreated = true;
+
+      const { load } = await import("@cashfreepayments/cashfree-js");
+      const cashfree = await load({
+        mode:
+          checkout.cashfreeEnv === "PRODUCTION" ? "production" : "sandbox",
+      });
+
+      await cashfree.checkout({
+        paymentSessionId: checkout.paymentSessionId,
+        redirectTarget: "_modal",
+        returnUrl: `${window.location.origin}/checkout/verify?checkout_id=${checkout.checkoutId}`,
+      });
+
+      window.location.assign(
+        `/checkout/verify?checkout_id=${checkout.checkoutId}`,
+      );
+    } catch (error: any) {
+      // If the server rejected the checkout, use a fresh intent on retry. For a
+      // network failure keep the key so a retried request cannot create a
+      // second payable checkout for the same cart.
+      if (
+        !checkoutCreated &&
+        error?.response &&
+        error.response.data?.errorCode !== "CHECKOUT_IN_PROGRESS"
+      ) {
+        checkoutKeyRef.current = null;
+      }
+
+      setPaymentError(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Could not start the payment. Please try again.",
+      );
+      setPaying(false);
+    }
   };
 
   const cartLoading =
@@ -678,9 +792,13 @@ export function CheckoutPage() {
                 itemCount={itemCount}
                 subtotal={subtotal}
                 savings={savings}
+                shipping={shipping}
+                total={total}
                 selectedAddress={selectedAddress}
                 onSelectAddress={focusAddressSelection}
-                onContinue={() => setPaymentDialogOpen(true)}
+                onPay={() => void handlePay()}
+                paying={paying}
+                paymentError={paymentError}
               />
             </aside>
           </div>
@@ -693,50 +811,6 @@ export function CheckoutPage() {
         initialAddress={editingAddress}
         onSaved={handleAddressSaved}
       />
-
-      <Dialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader className="items-center text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-              <CreditCard className="h-5 w-5 text-muted-foreground" />
-            </div>
-            <DialogTitle className="mt-1 text-center">
-              You&apos;re ready for payment
-            </DialogTitle>
-            <DialogDescription className="text-center">
-              Payment is the next step and will be enabled soon. Your cart and
-              delivery address are ready.
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedAddress && (
-            <div className="rounded-xl border border-border bg-muted/25 p-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
-                  Delivering to
-                </p>
-                <span className="text-xs font-medium">
-                  {formatINR(subtotal)}
-                </span>
-              </div>
-              <p className="mt-2 text-sm font-medium">{selectedAddress.name}</p>
-              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                {formatAddress(selectedAddress)}
-              </p>
-            </div>
-          )}
-
-          <DialogFooter className="sm:justify-center">
-            <Button
-              type="button"
-              onClick={() => setPaymentDialogOpen(false)}
-              className="w-full cursor-pointer rounded-full sm:w-auto"
-            >
-              Back to review
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <AlertDialog
         open={Boolean(deleteTarget)}

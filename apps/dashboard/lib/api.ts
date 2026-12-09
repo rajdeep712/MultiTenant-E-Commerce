@@ -1,9 +1,19 @@
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth-store";
+import { useDashboard } from "@/stores/dashboard-store";
 
 export const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || "https://marketly.local/api",
   withCredentials: true,
+});
+
+api.interceptors.request.use((config) => {
+  const activeStore = useDashboard.getState().activeStore;
+  if (activeStore) {
+    config.headers = config.headers ?? {};
+    (config.headers as Record<string, string>)["x-store-id"] = activeStore;
+  }
+  return config;
 });
 
 let isRefreshing = false;
@@ -31,6 +41,32 @@ api.interceptors.response.use(
       originalRequest.url?.includes("/auth/refresh")
     ) {
       return Promise.reject(error);
+    }
+
+    // A saved store id can belong to an earlier account or a deleted store.
+    // Drop it once and retry, so the guard falls back to a store the user owns.
+    if (
+      error.response?.status === 403 &&
+      error.response?.data?.errorCode === "STORE_ACCESS_DENIED" &&
+      !originalRequest._storeRetry
+    ) {
+      originalRequest._storeRetry = true;
+
+      const sentStoreId = (
+        originalRequest.headers as Record<string, unknown> | undefined
+      )?.["x-store-id"];
+      const dashboard = useDashboard.getState();
+      if (!dashboard.activeStore || dashboard.activeStore === sentStoreId) {
+        dashboard.setActiveStore("");
+      }
+
+      if (originalRequest.headers) {
+        delete (originalRequest.headers as Record<string, unknown>)[
+          "x-store-id"
+        ];
+      }
+
+      return api(originalRequest);
     }
 
     if (error.response?.status === 401 && !originalRequest._retry) {

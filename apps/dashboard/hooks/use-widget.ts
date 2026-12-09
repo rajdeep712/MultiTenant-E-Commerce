@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useDashboard } from "@/stores/dashboard-store";
 
 interface WidgetState<T> {
   data: T | null;
@@ -20,6 +21,7 @@ export function useWidget<T>(path: string) {
     error: false,
   });
   const [reloadKey, setReloadKey] = useState(0);
+  const activeStore = useDashboard((state) => state.activeStore);
 
   const retry = useCallback(() => setReloadKey((key) => key + 1), []);
 
@@ -41,7 +43,7 @@ export function useWidget<T>(path: string) {
     return () => {
       active = false;
     };
-  }, [path, reloadKey]);
+  }, [path, reloadKey, activeStore]);
 
   return { ...state, retry };
 }

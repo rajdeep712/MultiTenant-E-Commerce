@@ -278,6 +278,7 @@ function PurchasePanel({
         quantity,
         maxQuantity: variant.quantity,
         variantStatus: variant.variantStatus,
+        returnPeriodDays: variant.returnPeriodDays,
         variant: {
           name: variant.name,
           variantValue: variant.variantValue,
@@ -289,6 +290,8 @@ function PurchasePanel({
           slug: detail.slug,
           title: detail.title,
           brand: detail.brand,
+          storeId: detail.store.id,
+          storeSlug: detail.store.slug,
           storeName: detail.store.name,
         },
       });
@@ -475,7 +478,11 @@ function PurchasePanel({
         <Highlight
           icon={<RotateCcw className="w-4 h-4" />}
           label="Returns"
-          value="7-day easy return & exchange"
+          value={
+            variant && variant.returnPeriodDays > 0
+              ? `${variant.returnPeriodDays}-day easy return & exchange`
+              : "No returns on this item"
+          }
         />
       </div>
 

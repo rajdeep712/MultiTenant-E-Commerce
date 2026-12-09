@@ -10,6 +10,8 @@ export interface OrderActions {
   canConfirm: boolean;
   canCancel: boolean;
   canUndo: boolean;
+  canShip: boolean;
+  canDeliver: boolean;
 }
 
 export interface OrderListItem {
@@ -42,6 +44,17 @@ export interface OrderDetailItem {
   quantity: number;
   unitPrice: number;
   total: number;
+  returnPeriodDays: number;
+}
+
+export interface OrderRefundDetail {
+  status: string;
+  amount: number;
+  currency: string;
+  reference: string | null;
+  reason: string | null;
+  requestedAt: string | null;
+  completedAt: string | null;
 }
 
 export interface OrderDetail {
@@ -52,6 +65,8 @@ export interface OrderDetail {
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
   cancelledAt: string | null;
   cancellationReason: string | null;
   subtotal: number;
@@ -77,6 +92,10 @@ export interface OrderDetail {
     avatar: string | null;
   };
   shippingAddress: Record<string, string> | null;
+  returnPeriodDays: number;
+  returnDeadline: string | null;
+  returnWindowExpired: boolean;
+  refund: OrderRefundDetail | null;
   items: OrderDetailItem[];
   actions: OrderActions;
 }
@@ -188,6 +207,39 @@ export interface StoreHealth {
   score: number;
   label: string;
   items: StoreHealthItem[];
+}
+
+export interface SettlementListItem {
+  id: string;
+  orderNumber: string;
+  amount: number;
+  currency: string;
+  status: string;
+  eligibleAt: string;
+  deliveredAt: string | null;
+  settledAt: string | null;
+  reference: string | null;
+  bankLast4: string | null;
+  createdAt: string;
+  orderStatus: string;
+  paymentStatus: string;
+  buyerName: string;
+}
+
+export interface SettlementPage {
+  settlements: SettlementListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    pendingAmount: number;
+    successAmount: number;
+    cancelledAmount: number;
+    pendingCount: number;
+    successCount: number;
+    cancelledCount: number;
+  };
 }
 
 export type ActivityType = "order" | "alert" | "payout" | "review";

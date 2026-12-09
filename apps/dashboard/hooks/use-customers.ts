@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ALLOWED_PAGE_SIZES } from "@/lib/pagination";
+import { useDashboard } from "@/stores/dashboard-store";
 import type { CustomersPage } from "@/lib/dashboard-types";
 
 export { ALLOWED_PAGE_SIZES };
@@ -19,11 +20,12 @@ export function usePaginatedCustomers(search: string) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const activeStore = useDashboard((state) => state.activeStore);
 
   const cacheRef = useRef(cache);
   cacheRef.current = cache;
 
-  const key = `${search}:${limit}:${page}`;
+  const key = `${activeStore}:${search}:${limit}:${page}`;
   const current = cache[key] ?? null;
 
   useEffect(() => {
@@ -55,7 +57,7 @@ export function usePaginatedCustomers(search: string) {
     return () => {
       active = false;
     };
-  }, [key, page, limit, search, reloadKey]);
+  }, [key, page, limit, search, reloadKey, activeStore]);
 
   const setLimit = useCallback((next: number) => {
     setLimitState(ALLOWED_PAGE_SIZES.includes(next) ? next : 10);

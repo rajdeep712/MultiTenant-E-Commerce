@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import {
   ArrowUpRight,
+  ClipboardList,
   UserIcon,
   CreditCardIcon,
   SettingsIcon,
@@ -187,6 +188,12 @@ export function NavAuthButtons() {
             </Avatar>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="rounded-xl">
+            <DropdownMenuItem asChild>
+              <Link href="/account/orders">
+                <ClipboardList />
+                My orders
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem>
               <UserIcon />
               Profile

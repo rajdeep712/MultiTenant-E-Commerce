@@ -6,12 +6,13 @@ import { createProductController } from "../controllers/product.controller.js";
 
 const productRouter = Router();
 
-// All dashboard routes require authentication + store ownership
-productRouter.use(authenticate, dashboardGuard);
-
-// Create a new product
+// Create a new product.
+// The guard goes on the route only. A router-level `use` would also run for
+// every other /api/dashboard/* request that this router does not handle.
 productRouter.post(
   "/products",
+  authenticate,
+  dashboardGuard,
   productUpload.any(),
   createProductController,
 );

@@ -10,6 +10,8 @@ export interface CartLineGroup {
   slug: string;
   title: string;
   brand: string;
+  storeId: string;
+  storeSlug: string;
   storeName: string;
 }
 
@@ -18,6 +20,7 @@ export interface CartLine {
   quantity: number;
   maxQuantity: number;
   variantStatus: string;
+  returnPeriodDays: number;
   variant: CartLineVariant;
   group: CartLineGroup;
 }

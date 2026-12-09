@@ -1,5 +1,14 @@
 import "dotenv/config";
 import "./documentVerification.worker.js";
 import "./vendorCreation.worker.js";
+import "./cashfreeWebhook.worker.js";
+import "./settlement.worker.js";
+import { scheduleSettlementSweep } from "../jobs/settlement.job.js";
 
-console.log("Document verification and vendor creation workers started");
+void scheduleSettlementSweep().catch((error) => {
+  console.error("Could not schedule settlement sweep:", error);
+});
+
+console.log(
+  "Document verification, vendor creation, Cashfree webhook and settlement workers started",
+);

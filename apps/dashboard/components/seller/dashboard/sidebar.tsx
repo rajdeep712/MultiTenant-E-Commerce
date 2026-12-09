@@ -49,6 +49,13 @@ export function AppSidebar() {
       window.removeEventListener("orders:changed", handleOrdersChanged);
   }, [retryOrderCounts]);
 
+  useEffect(() => {
+    if (!stores || stores.length === 0) return;
+    if (!stores.some((store) => store.id === activeStoreId)) {
+      setActiveStore(stores[0].id);
+    }
+  }, [stores, activeStoreId, setActiveStore]);
+
   const activeStore =
     stores?.find((store) => store.id === activeStoreId) ?? stores?.[0] ?? null;
 

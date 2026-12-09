@@ -11,7 +11,7 @@ export interface DashboardStore {
 export const useDashboard = create<DashboardStore>()(
   persist(
     (set) => ({
-      activeStore: "my-store",
+      activeStore: "",
       theme: "dark",
       setActiveStore: (store) => set({ activeStore: store }),
       setTheme: (theme) => set({ theme }),

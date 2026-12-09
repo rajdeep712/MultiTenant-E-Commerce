@@ -134,6 +134,7 @@ function ProductCard({ group, index }: { group: MarketplaceGroup; index: number 
         quantity: 1,
         maxQuantity: variant.quantity,
         variantStatus: variant.variantStatus,
+        returnPeriodDays: variant.returnPeriodDays,
         variant: {
           name: variant.name,
           variantValue: variant.variantValue,
@@ -145,6 +146,8 @@ function ProductCard({ group, index }: { group: MarketplaceGroup; index: number 
           slug: group.slug,
           title: group.title,
           brand: group.brand,
+          storeId: group.store.id,
+          storeSlug: group.store.slug,
           storeName: group.store.name,
         },
       });

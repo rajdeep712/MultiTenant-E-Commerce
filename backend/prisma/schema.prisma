@@ -37,6 +37,7 @@ model User {
   memberships                  StoreMember[]
   cart                         Cart?
   addresses                    Address[]
+  checkouts                    Checkout[]
 
   @@index([email])
 }
@@ -83,27 +84,29 @@ model RefreshToken {
 }
 
 model Store {
-  id          String         @id @default(cuid())
-  name        String
-  slug        String         @unique
-  description String?
-  logo        String?
-  banner      String?
-  domain      String?
-  categories  String[]
-  template    String?
-  preset      String?
-  editorState String?
-  isActive    Boolean        @default(true)
-  ownerId     String
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  orders      Order[]
-  products    ProductGroup[]
-  owner       User           @relation(fields: [ownerId], references: [id])
-  members     StoreMember[]
-  dailyStats  StoreDailyStat[]
-  payouts     Payout[]
+  id             String           @id @default(cuid())
+  name           String
+  slug           String           @unique
+  description    String?
+  logo           String?
+  banner         String?
+  domain         String?
+  categories     String[]
+  template       String?
+  preset         String?
+  editorState    String?
+  isActive       Boolean          @default(true)
+  ownerId        String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  orders         Order[]
+  products       ProductGroup[]
+  owner          User             @relation(fields: [ownerId], references: [id])
+  members        StoreMember[]
+  dailyStats     StoreDailyStat[]
+  payouts        Payout[]
+  checkoutStores CheckoutStore[]
+  settlements    Settlement[]
 
   @@index([ownerId])
   @@index([slug])
@@ -137,13 +140,13 @@ model Cart {
 }
 
 model CartItem {
-  id        String        @id @default(cuid())
+  id        String         @id @default(cuid())
   cartId    String
   variantId String
-  quantity  Int           @default(1)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
-  cart      Cart          @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  quantity  Int            @default(1)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
   variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
   @@unique([cartId, variantId])
@@ -153,12 +156,14 @@ model CartItem {
 model Order {
   id                 String        @id @default(cuid())
   orderNumber        String        @unique
+  checkoutId         String?
   buyerId            String
   storeId            String
   subtotal           Decimal       @default(0)
   taxAmount          Decimal       @default(0)
   shippingAmount     Decimal       @default(0)
   discountAmount     Decimal       @default(0)
+  platformFeeAmount  Decimal       @default(0)
   totalAmount        Decimal
   currency           String        @default("INR")
   status             OrderStatus   @default(PENDING)
@@ -170,7 +175,10 @@ model Order {
   refundReference    String?
   refundedAt         DateTime?
   confirmedAt        DateTime?
+  shippedAt          DateTime?
+  deliveredAt        DateTime?
   cancelledAt        DateTime?
+  returnPeriodDays   Int           @default(7)
   cancellationReason String?
   shippingAddress    Json
   notes              String?
@@ -178,12 +186,17 @@ model Order {
   updatedAt          DateTime      @updatedAt
   buyer              User          @relation(fields: [buyerId], references: [id])
   store              Store         @relation(fields: [storeId], references: [id])
+  checkout           Checkout?     @relation(fields: [checkoutId], references: [id])
   items              OrderItem[]
+  refunds            Refund[]
+  settlement         Settlement?
 
+  @@unique([checkoutId, storeId])
   @@index([buyerId])
   @@index([storeId])
   @@index([status])
   @@index([paymentStatus])
+  @@index([checkoutId])
 }
 
 model Category {
@@ -235,23 +248,25 @@ model ProductGroup {
 }
 
 model ProductVariant {
-  id             String        @id @default(cuid())
-  productGroupId String
-  sku            String
-  name           String
-  variantValue   String?
-  actualPrice    Decimal       @db.Decimal(10, 2)
-  sellingPrice   Decimal       @db.Decimal(10, 2)
-  specifications Json?
-  status         ProductStatus @default(PUBLISHED)
-  variantStatus  VariantStatus @default(IN_STOCK)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  inventory      Inventory?
-  orderItems     OrderItem[]
-  images         ProductImage[]
-  cartItems      CartItem[]
-  productGroup   ProductGroup  @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  id               String         @id @default(cuid())
+  productGroupId   String
+  sku              String
+  name             String
+  variantValue     String?
+  actualPrice      Decimal        @db.Decimal(10, 2)
+  sellingPrice     Decimal        @db.Decimal(10, 2)
+  returnPeriodDays Int            @default(7)
+  specifications   Json?
+  status           ProductStatus  @default(PUBLISHED)
+  variantStatus    VariantStatus  @default(IN_STOCK)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  inventory        Inventory?
+  orderItems       OrderItem[]
+  images           ProductImage[]
+  cartItems        CartItem[]
+  checkoutItems    CheckoutItem[]
+  productGroup     ProductGroup   @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
 
   @@index([productGroupId])
   @@index([sku])
@@ -302,45 +317,206 @@ model Inventory {
 }
 
 model OrderItem {
-  id        String          @id @default(cuid())
-  orderId   String
-  variantId String?
-  quantity  Int
-  unitPrice Decimal
-  total     Decimal
-  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+  id               String          @id @default(cuid())
+  orderId          String
+  variantId        String?
+  quantity         Int
+  unitPrice        Decimal
+  total            Decimal
+  returnPeriodDays Int             @default(7)
+  order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant          ProductVariant? @relation(fields: [variantId], references: [id])
 
   @@index([orderId])
   @@index([variantId])
 }
 
+model Checkout {
+  id               String          @id @default(cuid())
+  buyerId          String
+  status           CheckoutStatus  @default(PENDING)
+  subtotal         Decimal         @db.Decimal(12, 2)
+  shippingAmount   Decimal         @default(0) @db.Decimal(12, 2)
+  taxAmount        Decimal         @default(0) @db.Decimal(12, 2)
+  discountAmount   Decimal         @default(0) @db.Decimal(12, 2)
+  totalAmount      Decimal         @db.Decimal(12, 2)
+  currency         String          @default("INR")
+  cashfreeOrderId  String?         @unique
+  paymentSessionId String?
+  cashfreeEnv      String?
+  idempotencyKey   String?
+  addressSnapshot  Json
+  expiresAt        DateTime?
+  paidAt           DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  buyer            User            @relation(fields: [buyerId], references: [id])
+  stores           CheckoutStore[]
+  items            CheckoutItem[]
+  orders           Order[]
+  payments         Payment[]
+  refunds          Refund[]
+  webhookEvents    WebhookEvent[]
+
+  @@unique([buyerId, idempotencyKey])
+  @@index([buyerId])
+  @@index([status])
+  @@index([cashfreeOrderId])
+}
+
+model CheckoutStore {
+  id                 String         @id @default(cuid())
+  checkoutId         String
+  storeId            String
+  vendorId           String?
+  storeName          String
+  storeSlug          String
+  subtotal           Decimal        @db.Decimal(12, 2)
+  shippingAllocation Decimal        @default(0) @db.Decimal(12, 2)
+  taxAmount          Decimal        @default(0) @db.Decimal(12, 2)
+  totalAmount        Decimal        @db.Decimal(12, 2)
+  maxReturnDays      Int            @default(7)
+  splitAmountPaise   Int
+  checkout           Checkout       @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  store              Store          @relation(fields: [storeId], references: [id])
+  items              CheckoutItem[]
+
+  @@unique([checkoutId, storeId])
+  @@index([checkoutId])
+  @@index([storeId])
+}
+
+model CheckoutItem {
+  id               String         @id @default(cuid())
+  checkoutId       String
+  checkoutStoreId  String
+  variantId        String
+  productGroupId   String
+  title            String
+  variantName      String
+  sku              String
+  image            String?
+  sellingPrice     Decimal        @db.Decimal(10, 2)
+  actualPrice      Decimal        @db.Decimal(10, 2)
+  quantity         Int
+  lineTotal        Decimal        @db.Decimal(12, 2)
+  returnPeriodDays Int            @default(7)
+  checkout         Checkout       @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  checkoutStore    CheckoutStore  @relation(fields: [checkoutStoreId], references: [id], onDelete: Cascade)
+  variant          ProductVariant @relation(fields: [variantId], references: [id])
+
+  @@index([checkoutId])
+  @@index([checkoutStoreId])
+  @@index([variantId])
+}
+
+model Payment {
+  id          String    @id @default(cuid())
+  checkoutId  String
+  cfPaymentId String?   @unique
+  cfOrderId   String?
+  amount      Decimal   @db.Decimal(12, 2)
+  currency    String    @default("INR")
+  status      String
+  method      String?
+  rawPayload  Json?
+  capturedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  checkout    Checkout  @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@index([checkoutId])
+  @@index([cfPaymentId])
+}
+
+model Refund {
+  id           String       @id @default(cuid())
+  checkoutId   String
+  orderId      String?
+  cfRefundId   String?      @unique
+  cfOrderId    String?
+  amount       Decimal      @db.Decimal(12, 2)
+  currency     String       @default("INR")
+  status       RefundStatus @default(PENDING)
+  reason       String?
+  refundSplits Json?
+  rawPayload   Json?
+  initiatedAt  DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  checkout     Checkout     @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  order        Order?       @relation(fields: [orderId], references: [id])
+
+  @@index([checkoutId])
+  @@index([orderId])
+  @@index([cfRefundId])
+}
+
+model WebhookEvent {
+  id             String    @id @default(cuid())
+  eventId        String?   @unique
+  idempotencyKey String?   @unique
+  eventType      String
+  payloadHash    String?   @unique
+  rawBody        Json
+  processedAt    DateTime?
+  error          String?
+  createdAt      DateTime  @default(now())
+  checkoutId     String?
+  checkout       Checkout? @relation(fields: [checkoutId], references: [id], onDelete: SetNull)
+
+  @@index([eventType])
+  @@index([processedAt])
+  @@index([checkoutId])
+}
+
+model Settlement {
+  id         String           @id @default(cuid())
+  orderId    String           @unique
+  storeId    String
+  amount     Decimal          @db.Decimal(12, 2)
+  currency   String           @default("INR")
+  status     SettlementStatus @default(PENDING)
+  eligibleAt DateTime
+  settledAt  DateTime?
+  reference  String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  order      Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store      Store            @relation(fields: [storeId], references: [id])
+
+  @@index([storeId])
+  @@index([status])
+  @@index([eligibleAt])
+}
+
 model SellerApplication {
-  id                  String                         @id @default(cuid())
-  userId              String                         @unique
-  businessType        BusinessType
-  storeName           String?
-  storeSlug           String?                        @unique
-  storeDescription    String?
-  businessEmail       String?
-  businessPhone       String?
-  businessAddress     Json?
-  extraInfo           Json?
-  bankDetails         Json?
-  verificationStatus  SellerVerificationStatus       @default(ONBORARDING)
-  submissionCount     Int                            @default(0)
-  currentSubmissionId String?                        @unique
-  cashfreeVendorId       String?                     @unique
+  id                     String                         @id @default(cuid())
+  userId                 String                         @unique
+  businessType           BusinessType
+  storeName              String?
+  storeSlug              String?                        @unique
+  storeDescription       String?
+  businessEmail          String?
+  businessPhone          String?
+  businessAddress        Json?
+  extraInfo              Json?
+  bankDetails            Json?
+  verificationStatus     SellerVerificationStatus       @default(ONBORARDING)
+  submissionCount        Int                            @default(0)
+  currentSubmissionId    String?                        @unique
+  cashfreeVendorId       String?                        @unique
   cashfreeVendorStatus   String?
   cashfreeVendorError    String?
   cashfreeVendorSyncedAt DateTime?
-  reviewedAt          DateTime?
-  lastSubmissionAt    DateTime?
-  createdAt           DateTime                       @default(now())
-  updatedAt           DateTime                       @updatedAt
-  currentSubmission   SellerVerificationSubmission?  @relation("CurrentSubmission", fields: [currentSubmissionId], references: [id])
-  user                User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  submissions         SellerVerificationSubmission[]
+  reviewedAt             DateTime?
+  lastSubmissionAt       DateTime?
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @updatedAt
+  currentSubmission      SellerVerificationSubmission?  @relation("CurrentSubmission", fields: [currentSubmissionId], references: [id])
+  user                   User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  submissions            SellerVerificationSubmission[]
 
   @@index([verificationStatus])
 }
@@ -457,6 +633,30 @@ enum PaymentStatus {
   PAID
   FAILED
   REFUNDED
+  REFUND_PENDING
+  REFUND_FAILED
+}
+
+enum CheckoutStatus {
+  PENDING
+  PAID
+  EXPIRED
+  FAILED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum SettlementStatus {
+  PENDING
+  SUCCESS
+  CANCELLED
+  REVERSED
 }
 
 enum PayoutStatus {

@@ -10,6 +10,7 @@ import type {
   CashfreeCreateVendorRequest,
   CashfreeVendorResponse,
 } from "../integrations/cashfree/types.js";
+import { resolveVendorProfile } from "../integrations/cashfree/vendorProfile.js";
 
 const PENDING_VENDOR_STATUSES = new Set([
   "PENDING",
@@ -121,24 +122,12 @@ function buildVendorPayload(
   const bankDetails = (application.bankDetails || {}) as Record<string, unknown>;
   const extraInfo = (application.extraInfo || {}) as Record<string, unknown>;
 
-  const accountHolderName = String(
+  const sellerAccountHolderName = String(
     bankDetails.accountHolderName || "",
   ).trim();
-  const accountNumber = String(bankDetails.accountNumber || "").trim();
-  const ifsc = String(bankDetails.ifscCode || "").trim();
-  const pan = String(extraInfo.panNumber || "").trim().toUpperCase();
-
-  if (!accountHolderName || !accountNumber || !ifsc) {
-    throw new VendorValidationError(
-      "Bank details are incomplete. Add the account holder name, account number and IFSC code before retrying.",
-    );
-  }
-
-  if (!pan) {
-    throw new VendorValidationError(
-      "PAN number is missing from the seller application. Complete the business information and retry.",
-    );
-  }
+  const sellerAccountNumber = String(bankDetails.accountNumber || "").trim();
+  const sellerIfsc = String(bankDetails.ifscCode || "").trim();
+  const sellerPan = String(extraInfo.panNumber || "").trim().toUpperCase();
 
   const email = (application.businessEmail || application.user.email).trim();
   const phone = normalizeIndianPhone(
@@ -157,16 +146,46 @@ function buildVendorPayload(
     );
   }
 
-  const vendorName = sanitizeCashfreeName(
+  const sellerVendorName = sanitizeCashfreeName(
     application.storeName || getLegalName(application) || application.user.name,
     application.user.name,
   );
+
+  // Sandbox uses Cashfree's ACTIVE test vendor identity/bank; production uses
+  // the seller's real KYC and bank details. Contact and business details always
+  // remain the seller's own.
+  const vendorProfile = resolveVendorProfile({
+    name: sellerVendorName,
+    accountHolderName: sanitizeCashfreeName(
+      sellerAccountHolderName,
+      sellerAccountHolderName,
+    ),
+    accountNumber: sellerAccountNumber,
+    ifsc: sellerIfsc,
+    pan: sellerPan,
+  });
+
+  if (
+    !vendorProfile.accountHolderName ||
+    !vendorProfile.accountNumber ||
+    !vendorProfile.ifsc
+  ) {
+    throw new VendorValidationError(
+      "Bank details are incomplete. Add the account holder name, account number and IFSC code before retrying.",
+    );
+  }
+
+  if (!vendorProfile.pan) {
+    throw new VendorValidationError(
+      "PAN number is missing from the seller application. Complete the business information and retry.",
+    );
+  }
 
   const kycDetails: CashfreeCreateVendorRequest["kyc_details"] = {
     account_type:
       application.businessType === "INDIVIDUAL" ? "INDIVIDUAL" : "BUSINESS",
     business_type: "E-commerce",
-    pan,
+    pan: vendorProfile.pan,
   };
 
   const gst = String(extraInfo.gstNumber || "").trim().toUpperCase();
@@ -178,19 +197,16 @@ function buildVendorPayload(
   return {
     vendor_id: `app_${application.id}`,
     status: "ACTIVE",
-    name: vendorName,
+    name: vendorProfile.name,
     email,
     phone,
     verify_account: false,
     dashboard_access: false,
     schedule_option: 1,
     bank: {
-      account_number: accountNumber,
-      account_holder: sanitizeCashfreeName(
-        accountHolderName,
-        accountHolderName,
-      ),
-      ifsc,
+      account_number: vendorProfile.accountNumber,
+      account_holder: vendorProfile.accountHolderName,
+      ifsc: vendorProfile.ifsc,
     },
     kyc_details: kycDetails,
   };

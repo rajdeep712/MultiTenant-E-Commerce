@@ -16,6 +16,9 @@ import {
   confirmOrderController,
   cancelOrderController,
   undoOrderController,
+  shipOrderController,
+  deliverOrderController,
+  getSettlementsController,
   getCustomersController,
   getCustomerDetailController,
   getCustomerMetricsController,
@@ -32,10 +35,13 @@ import {
 
 const dashboardRouter = Router();
 
-// All dashboard analytics routes require authentication + store ownership
+// The store switcher must work before an active store is resolved.
+dashboardRouter.get("/stores", authenticate, getStoresController);
+
+// All remaining dashboard routes require authentication + store access.
 dashboardRouter.use(authenticate, dashboardGuard);
 
-dashboardRouter.get("/stores", getStoresController);
+dashboardRouter.get("/settlements", getSettlementsController);
 dashboardRouter.get("/orders", getOrdersController);
 dashboardRouter.get("/order-metrics", getOrderMetricsController);
 dashboardRouter.get("/order-counts", getOrderCountsController);
@@ -43,6 +49,8 @@ dashboardRouter.get("/orders/:orderNumber", getOrderDetailController);
 dashboardRouter.post("/orders/:orderNumber/confirm", confirmOrderController);
 dashboardRouter.post("/orders/:orderNumber/cancel", cancelOrderController);
 dashboardRouter.post("/orders/:orderNumber/undo", undoOrderController);
+dashboardRouter.post("/orders/:orderNumber/ship", shipOrderController);
+dashboardRouter.post("/orders/:orderNumber/deliver", deliverOrderController);
 
 dashboardRouter.get("/customers", getCustomersController);
 dashboardRouter.get("/customer-metrics", getCustomerMetricsController);
