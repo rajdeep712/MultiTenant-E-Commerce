@@ -1,6 +1,7 @@
 import prisma from "../db/prisma.js";
 import { CashfreeApiError, createCashfreeRefund, getCashfreeEnvironment, getCashfreeRefund, } from "../integrations/cashfree/client.js";
 import { AppError } from "../utils/appError.js";
+import { createRefundNotification } from "./notification.service.js";
 const round2 = (n) => Math.round(n * 100) / 100;
 const mapRefundStatus = (status) => {
     switch ((status || "").toUpperCase()) {
@@ -222,7 +223,7 @@ export const initiateOrderRefund = async (storeId, orderNumber, reason, options 
     const now = new Date();
     try {
         await prisma.$transaction(async (tx) => {
-            await tx.refund.create({
+            const refund = await tx.refund.create({
                 data: {
                     checkoutId: order.checkout.id,
                     orderId: order.id,
@@ -239,6 +240,9 @@ export const initiateOrderRefund = async (storeId, orderNumber, reason, options 
                     completedAt: status === "SUCCESS" ? now : null,
                 },
             });
+            if (options.buyerId) {
+                await createRefundNotification(tx, order.storeId, refund.id);
+            }
             await tx.order.update({
                 where: { id: order.id },
                 data: {
@@ -469,6 +473,7 @@ export const initiateItemRefund = async (storeId, orderNumber, itemId, reason, o
                 completedAt: status === "SUCCESS" ? now : null,
             };
             let alreadySucceeded = false;
+            let storedRefundId = existingRefund?.id ?? null;
             if (existingRefund) {
                 const locked = await tx.$queryRaw `
           SELECT "status" FROM "Refund" WHERE "id" = ${existingRefund.id} FOR UPDATE
@@ -481,11 +486,16 @@ export const initiateItemRefund = async (storeId, orderNumber, itemId, reason, o
                     });
                 }
                 else {
-                    await tx.refund.create({ data: refundData });
+                    const created = await tx.refund.create({ data: refundData });
+                    storedRefundId = created.id;
                 }
             }
             else {
-                await tx.refund.create({ data: refundData });
+                const created = await tx.refund.create({ data: refundData });
+                storedRefundId = created.id;
+            }
+            if (options.buyerId && storedRefundId) {
+                await createRefundNotification(tx, order.storeId, storedRefundId);
             }
             await syncOrderReturnStatus(tx, order.id);
             if (status === "SUCCESS" && !alreadySucceeded && order.settlement) {

@@ -1,5 +1,7 @@
 import { getDashboardStats, getRevenueTrend, getOrdersWeek, getRecentOrders, getStoreHealth, getActivity, getUserStores, getOrders, getOrderMetrics, getOrderCounts, getOrderDetail, confirmOrder, cancelOrder, undoOrder, shipOrder, deliverOrder, getCustomers, getCustomerDetail, getCustomerMetrics, getAnalyticsOverview, getAnalyticsRevenueTrend, getAnalyticsTraffic, getAnalyticsBreakdown, getAnalyticsTopProducts, getAnalyticsWeekday, getAnalyticsOrderValue, getAnalyticsCustomerGrowth, getAnalyticsTopCustomers, OrderActionError, } from "../services/dashboard.service.js";
 import { getSettlementDetail, getSettlements, } from "../services/settlement.service.js";
+import { getNotifications, markAllNotificationsSeen, markNotificationSeen, } from "../services/notification.service.js";
+import { getReturns } from "../services/return.service.js";
 import { AppError } from "../utils/appError.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 const storeIdOf = (req) => req.store?.id ?? null;
@@ -237,6 +239,40 @@ export const getSettlementDetailController = async (req, res) => {
     catch (error) {
         return handleOrderActionError(res, error);
     }
+};
+export const getReturnsController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
+    const data = await getReturns(storeId, { page, limit });
+    return res.status(200).json(successResponse("Returns fetched.", data));
+};
+export const getNotificationsController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const data = await getNotifications(storeId);
+    return res.status(200).json(successResponse("Notifications fetched.", data));
+};
+export const markNotificationSeenController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    await markNotificationSeen(storeId, String(req.params.notificationId));
+    return res
+        .status(200)
+        .json(successResponse("Notification marked as seen.", null));
+};
+export const markAllNotificationsSeenController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    await markAllNotificationsSeen(storeId);
+    return res
+        .status(200)
+        .json(successResponse("Notifications marked as seen.", null));
 };
 export const getCustomersController = async (req, res) => {
     const storeId = storeIdOf(req);

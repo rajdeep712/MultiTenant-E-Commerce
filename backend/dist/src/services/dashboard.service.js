@@ -403,6 +403,30 @@ const orderDetailSelect = {
     buyer: {
         select: { id: true, name: true, email: true, phone: true, avatar: true },
     },
+    store: {
+        select: {
+            id: true,
+            name: true,
+            slug: true,
+            logo: true,
+            description: true,
+            owner: {
+                select: {
+                    name: true,
+                    email: true,
+                    phone: true,
+                    sellerApplication: {
+                        select: {
+                            businessEmail: true,
+                            businessPhone: true,
+                            businessAddress: true,
+                            extraInfo: true,
+                        },
+                    },
+                },
+            },
+        },
+    },
     refunds: {
         orderBy: { createdAt: "desc" },
         select: {
@@ -447,6 +471,62 @@ const serializeRefundDetail = (refund) => ({
     requestedAt: refund.initiatedAt?.toISOString() ?? null,
     completedAt: refund.completedAt?.toISOString() ?? null,
 });
+const asRecord = (value) => value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : null;
+const nonEmptyString = (value) => {
+    if (typeof value !== "string")
+        return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+};
+const firstString = (record, keys) => {
+    if (!record)
+        return null;
+    for (const key of keys) {
+        const value = nonEmptyString(record[key]);
+        if (value)
+            return value;
+    }
+    return null;
+};
+const serializeStoreAddress = (value) => {
+    const address = asRecord(value);
+    if (!address)
+        return null;
+    const normalized = {
+        line1: firstString(address, ["fullAddress", "line1"]),
+        area: firstString(address, ["district", "area"]),
+        city: firstString(address, ["city"]),
+        state: firstString(address, ["state"]),
+        pincode: firstString(address, ["pinCode", "pincode"]),
+        country: firstString(address, ["country"]),
+    };
+    return Object.values(normalized).some(Boolean) ? normalized : null;
+};
+const serializeStoreInfo = (store) => {
+    const application = store.owner.sellerApplication;
+    const extraInfo = asRecord(application?.extraInfo);
+    return {
+        id: store.id,
+        name: store.name,
+        slug: store.slug,
+        logo: store.logo,
+        description: store.description,
+        legalName: firstString(extraInfo, [
+            "businessName",
+            "brandName",
+            "legalEntityName",
+            "fullLegalName",
+        ]) ?? store.name,
+        email: nonEmptyString(application?.businessEmail) ??
+            nonEmptyString(store.owner.email),
+        phone: nonEmptyString(application?.businessPhone) ??
+            nonEmptyString(store.owner.phone),
+        gstNumber: firstString(extraInfo, ["gstNumber", "gstin", "gst"]),
+        address: serializeStoreAddress(application?.businessAddress),
+    };
+};
 const serializeOrderDetail = (order) => {
     const returnDays = Math.max(order.returnPeriodDays, ...order.items.map((item) => item.returnPeriodDays));
     const returnDeadline = order.deliveredAt
@@ -494,6 +574,7 @@ const serializeOrderDetail = (order) => {
             phone: order.buyer.phone,
             avatar: order.buyer.avatar,
         },
+        store: serializeStoreInfo(order.store),
         shippingAddress: order.shippingAddress,
         returnPeriodDays: returnDays,
         returnDeadline: returnDeadline?.toISOString() ?? null,
@@ -687,7 +768,7 @@ export const getCustomers = async (storeId, options) => {
     ]);
     const total = allGroups.length;
     const buyerIds = groups.map((group) => group.buyerId);
-    const [users, netGroups] = await Promise.all([
+    const [users, netGroups, returnGroups] = await Promise.all([
         prisma.user.findMany({
             where: { id: { in: buyerIds } },
             select: {
@@ -709,9 +790,20 @@ export const getCustomers = async (storeId, options) => {
             },
             _sum: { totalAmount: true },
         }),
+        prisma.order.findMany({
+            where: { storeId, buyerId: { in: buyerIds } },
+            select: {
+                buyerId: true,
+                _count: { select: { refunds: true } },
+            },
+        }),
     ]);
     const userById = new Map(users.map((user) => [user.id, user]));
     const netById = new Map(netGroups.map((group) => [group.buyerId, Number(group._sum.totalAmount ?? 0)]));
+    const returnsById = new Map();
+    for (const order of returnGroups) {
+        returnsById.set(order.buyerId, (returnsById.get(order.buyerId) ?? 0) + order._count.refunds);
+    }
     const customers = groups.flatMap((group) => {
         const user = userById.get(group.buyerId);
         if (!user)
@@ -725,6 +817,7 @@ export const getCustomers = async (storeId, options) => {
                 avatar: user.avatar,
                 joinedAt: user.createdAt.toISOString(),
                 orders: group._count._all,
+                returns: returnsById.get(group.buyerId) ?? 0,
                 grossSpent: round2(Number(group._sum.totalAmount ?? 0)),
                 netSpent: round2(netById.get(group.buyerId) ?? 0),
                 lastOrderAt: (group._max.createdAt ?? user.createdAt).toISOString(),
@@ -750,7 +843,7 @@ export const getCustomerDetail = async (storeId, customerId) => {
     if (aggregate._count._all === 0) {
         throw new OrderActionError("CUSTOMER_NOT_FOUND", "Customer not found.", 404);
     }
-    const [user, netAggregate, byStatus, byPayment, latestOrder] = await Promise.all([
+    const [user, netAggregate, returnCount, byStatus, byPayment, latestOrder] = await Promise.all([
         prisma.user.findUnique({
             where: { id: customerId },
             select: {
@@ -775,6 +868,9 @@ export const getCustomerDetail = async (storeId, customerId) => {
                 paymentStatus: { not: "REFUNDED" },
             },
             _sum: { totalAmount: true },
+        }),
+        prisma.refund.count({
+            where: { order: { is: { storeId, buyerId: customerId } } },
         }),
         prisma.order.groupBy({
             by: ["status"],
@@ -811,6 +907,7 @@ export const getCustomerDetail = async (storeId, customerId) => {
         lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
         stats: {
             orders,
+            returns: returnCount,
             grossSpent,
             netSpent: round2(Number(netAggregate._sum.totalAmount ?? 0)),
             averageOrderValue: orders > 0 ? round2(grossSpent / orders) : 0,

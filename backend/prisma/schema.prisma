@@ -107,6 +107,7 @@ model Store {
   payouts        Payout[]
   checkoutStores CheckoutStore[]
   settlements    Settlement[]
+  notifications  Notification[]
 
   @@index([ownerId])
   @@index([slug])
@@ -190,6 +191,7 @@ model Order {
   items              OrderItem[]
   refunds            Refund[]
   settlement         Settlement?
+  notifications      Notification[]
 
   @@unique([checkoutId, storeId])
   @@index([buyerId])
@@ -451,11 +453,27 @@ model Refund {
   checkout         Checkout     @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
   order            Order?       @relation(fields: [orderId], references: [id])
   orderItem        OrderItem?   @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  notifications    Notification[]
 
   @@index([checkoutId])
   @@index([orderId])
   @@index([cfRefundId])
   @@index([merchantRefundId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  storeId   String
+  type      NotificationType
+  orderId   String?          @unique
+  refundId  String?          @unique
+  seenAt    DateTime?
+  createdAt DateTime         @default(now())
+  store     Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  order     Order?           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refund    Refund?          @relation(fields: [refundId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, seenAt, createdAt])
 }
 
 model WebhookEvent {
@@ -656,6 +674,11 @@ enum RefundStatus {
   SUCCESS
   FAILED
   CANCELLED
+}
+
+enum NotificationType {
+  ORDER
+  REFUND
 }
 
 enum SettlementStatus {

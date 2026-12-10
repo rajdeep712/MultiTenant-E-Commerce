@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import {
-  Eye,
+  ChevronRight,
   Search,
   Users,
   UserPlus,
@@ -18,6 +17,7 @@ import { StatsCardsSkeleton } from "@/components/seller/dashboard/pages/stats-ca
 import { EmptyState } from "@/components/seller/dashboard/empty-state";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
+import { CustomerDetailDialog } from "@/components/seller/dashboard/customer-detail-dialog";
 import { useWidget } from "@/hooks/use-widget";
 import { usePaginatedCustomers } from "@/hooks/use-customers";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -27,7 +27,10 @@ import {
   formatNumber,
   getInitials,
 } from "@/lib/format";
-import type { CustomerMetrics } from "@/lib/dashboard-types";
+import type {
+  CustomerListItem,
+  CustomerMetrics,
+} from "@/lib/dashboard-types";
 
 function CustomersTableSkeleton({ rows }: { rows: number }) {
   return (
@@ -43,11 +46,24 @@ function CustomersTableSkeleton({ rows }: { rows: number }) {
               </div>
             </div>
           </td>
-          <td className="p-3 hidden sm:table-cell"><Skeleton className="h-3.5 w-8" /></td>
-          <td className="p-3 hidden md:table-cell"><Skeleton className="h-3.5 w-20" /></td>
-          <td className="p-3 hidden md:table-cell"><Skeleton className="h-3.5 w-20" /></td>
-          <td className="p-3 hidden lg:table-cell"><Skeleton className="h-3.5 w-20" /></td>
-          <td className="p-3"><Skeleton className="ml-auto h-7 w-7" /></td>
+          <td className="hidden p-3 sm:table-cell">
+            <Skeleton className="h-3.5 w-8" />
+          </td>
+          <td className="hidden p-3 sm:table-cell">
+            <Skeleton className="h-3.5 w-8" />
+          </td>
+          <td className="hidden p-3 md:table-cell">
+            <Skeleton className="h-3.5 w-20" />
+          </td>
+          <td className="hidden p-3 lg:table-cell">
+            <Skeleton className="h-3.5 w-20" />
+          </td>
+          <td className="hidden p-3 lg:table-cell">
+            <Skeleton className="h-3.5 w-20" />
+          </td>
+          <td className="p-3">
+            <Skeleton className="ml-auto h-4 w-4" />
+          </td>
         </tr>
       ))}
     </>
@@ -56,6 +72,8 @@ function CustomersTableSkeleton({ rows }: { rows: number }) {
 
 export function CustomersPage() {
   const [searchInput, setSearchInput] = useState("");
+  const [selectedCustomer, setSelectedCustomer] =
+    useState<CustomerListItem | null>(null);
   const search = useDebouncedValue(searchInput.trim(), 300);
   const customers = usePaginatedCustomers(search);
   const metrics = useWidget<CustomerMetrics>("/dashboard/customer-metrics");
@@ -118,7 +136,7 @@ export function CustomersPage() {
           type="search"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Search by name, email or phone"
+          placeholder="Search by customer name"
           className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         />
       </div>
@@ -133,7 +151,7 @@ export function CustomersPage() {
               title={search ? "No matching customers" : "No customers yet"}
               description={
                 search
-                  ? "Try a different name, email or phone number."
+                  ? "Try a different customer name."
                   : "Customers will appear here once they place an order."
               }
             />
@@ -142,12 +160,27 @@ export function CustomersPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
-                    <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Customer</th>
-                    <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Orders</th>
-                    <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden md:table-cell">Gross Spent</th>
-                    <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden md:table-cell">Net Spent</th>
-                    <th className="p-3 text-left text-[11px] font-medium text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Last Order</th>
-                    <th className="p-3 text-right text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Actions</th>
+                    <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Customer
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:table-cell">
+                      Orders
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:table-cell">
+                      Returns
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:table-cell">
+                      Gross Spent
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground lg:table-cell">
+                      Net Spent
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground lg:table-cell">
+                      Last Order
+                    </th>
+                    <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <span className="sr-only">Details</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -155,32 +188,62 @@ export function CustomersPage() {
                     <CustomersTableSkeleton rows={limit} />
                   ) : (
                     rows.map((c) => (
-                      <tr key={c.id} className="border-b border-border/50 last:border-0 hover:bg-muted/30 transition">
+                      <tr
+                        key={c.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`View customer ${c.name}`}
+                        onClick={() => setSelectedCustomer(c)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedCustomer(c);
+                          }
+                        }}
+                        className="cursor-pointer border-b border-border/50 last:border-0 transition hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
                         <td className="p-3">
-                          <Link href={`/customers/${c.id}`} className="flex items-center gap-3">
+                          <div className="flex items-center gap-3">
                             <Avatar>
                               <AvatarFallback className="text-[11px] font-semibold text-foreground">
                                 {getInitials(c.name)}
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
-                              <p className="text-xs font-medium text-foreground">{c.name}</p>
-                              <p className="truncate text-[10px] text-muted-foreground">{c.email}</p>
+                              <p className="text-xs font-medium text-foreground">
+                                {c.name}
+                              </p>
+                              <p className="truncate text-[10px] text-muted-foreground">
+                                {c.email}
+                              </p>
                             </div>
-                          </Link>
+                          </div>
                         </td>
-                        <td className="p-3 text-xs font-semibold text-foreground hidden sm:table-cell">{c.orders}</td>
-                        <td className="p-3 text-xs font-semibold text-foreground hidden md:table-cell">{formatCurrency(c.grossSpent)}</td>
-                        <td className="p-3 text-xs text-muted-foreground hidden md:table-cell">{formatCurrency(c.netSpent)}</td>
-                        <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell">{formatDate(c.lastOrderAt)}</td>
-                        <td className="p-3 text-right">
-                          <Link
-                            href={`/customers/${c.id}`}
-                            aria-label={`View customer ${c.name}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                        <td className="hidden p-3 text-xs font-semibold text-foreground sm:table-cell">
+                          {formatNumber(c.orders)}
+                        </td>
+                        <td className="hidden p-3 text-xs sm:table-cell">
+                          <span
+                            className={
+                              c.returns > 0
+                                ? "font-semibold text-foreground"
+                                : "text-muted-foreground"
+                            }
                           >
-                            <Eye className="h-3.5 w-3.5" />
-                          </Link>
+                            {formatNumber(c.returns)}
+                          </span>
+                        </td>
+                        <td className="hidden p-3 text-xs font-semibold text-foreground md:table-cell">
+                          {formatCurrency(c.grossSpent)}
+                        </td>
+                        <td className="hidden p-3 text-xs text-muted-foreground lg:table-cell">
+                          {formatCurrency(c.netSpent)}
+                        </td>
+                        <td className="hidden p-3 text-xs text-muted-foreground lg:table-cell">
+                          {formatDate(c.lastOrderAt)}
+                        </td>
+                        <td className="p-3 text-right">
+                          <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
                         </td>
                       </tr>
                     ))
@@ -201,6 +264,16 @@ export function CustomersPage() {
           />
         </CardContent>
       </Card>
+
+      {selectedCustomer && (
+        <CustomerDetailDialog
+          customer={selectedCustomer}
+          open={Boolean(selectedCustomer)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedCustomer(null);
+          }}
+        />
+      )}
     </div>
   );
 }

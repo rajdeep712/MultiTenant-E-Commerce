@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import prisma from "../db/prisma.js";
 import { createCashfreeOrder, getCashfreeEnvironment, getCashfreeOrder, getCashfreeOrderPayments, } from "../integrations/cashfree/client.js";
 import { AppError } from "../utils/appError.js";
+import { createOrderNotification } from "./notification.service.js";
 const CURRENCY = "INR";
 const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
 const FLAT_SHIPPING_PAISE = 4900;
@@ -550,6 +551,7 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
                     eligibleAt,
                 },
             });
+            await createOrderNotification(tx, store.storeId, order.id);
         }
         // Orders exist at this point; deduct stock once per variant.
         for (const [variantId, required] of requiredByVariant) {

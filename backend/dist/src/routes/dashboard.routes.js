@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
-import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, shipOrderController, deliverOrderController, getSettlementsController, getSettlementDetailController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsTopCustomersController, } from "../controllers/dashboard.controller.js";
+import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, shipOrderController, deliverOrderController, getSettlementsController, getSettlementDetailController, getReturnsController, getNotificationsController, markNotificationSeenController, markAllNotificationsSeenController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsTopCustomersController, } from "../controllers/dashboard.controller.js";
 const dashboardRouter = Router();
 // The store switcher must work before an active store is resolved.
 dashboardRouter.get("/stores", authenticate, getStoresController);
@@ -9,6 +9,10 @@ dashboardRouter.get("/stores", authenticate, getStoresController);
 dashboardRouter.use(authenticate, dashboardGuard);
 dashboardRouter.get("/settlements", getSettlementsController);
 dashboardRouter.get("/settlements/:settlementId", getSettlementDetailController);
+dashboardRouter.get("/returns", getReturnsController);
+dashboardRouter.get("/notifications", getNotificationsController);
+dashboardRouter.patch("/notifications/seen-all", markAllNotificationsSeenController);
+dashboardRouter.patch("/notifications/:notificationId/seen", markNotificationSeenController);
 dashboardRouter.get("/orders", getOrdersController);
 dashboardRouter.get("/order-metrics", getOrderMetricsController);
 dashboardRouter.get("/order-counts", getOrderCountsController);

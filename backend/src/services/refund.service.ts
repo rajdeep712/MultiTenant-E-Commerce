@@ -11,6 +11,7 @@ import type {
   CashfreeVendorSplit,
 } from "../integrations/cashfree/types.js";
 import { AppError } from "../utils/appError.js";
+import { createRefundNotification } from "./notification.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -368,7 +369,7 @@ export const initiateOrderRefund = async (
 
   try {
     await prisma.$transaction(async (tx) => {
-      await tx.refund.create({
+      const refund = await tx.refund.create({
         data: {
           checkoutId: order.checkout!.id,
           orderId: order.id,
@@ -385,6 +386,10 @@ export const initiateOrderRefund = async (
           completedAt: status === "SUCCESS" ? now : null,
         },
       });
+
+      if (options.buyerId) {
+        await createRefundNotification(tx, order.storeId, refund.id);
+      }
 
       await tx.order.update({
         where: { id: order.id },
@@ -719,6 +724,7 @@ export const initiateItemRefund = async (
       };
 
       let alreadySucceeded = false;
+      let storedRefundId = existingRefund?.id ?? null;
 
       if (existingRefund) {
         const locked = await tx.$queryRaw<{ status: string }[]>`
@@ -732,10 +738,16 @@ export const initiateItemRefund = async (
             data: refundData,
           });
         } else {
-          await tx.refund.create({ data: refundData });
+          const created = await tx.refund.create({ data: refundData });
+          storedRefundId = created.id;
         }
       } else {
-        await tx.refund.create({ data: refundData });
+        const created = await tx.refund.create({ data: refundData });
+        storedRefundId = created.id;
+      }
+
+      if (options.buyerId && storedRefundId) {
+        await createRefundNotification(tx, order.storeId, storedRefundId);
       }
 
       await syncOrderReturnStatus(tx, order.id);

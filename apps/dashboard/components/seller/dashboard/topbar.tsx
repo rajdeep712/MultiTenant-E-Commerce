@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, Bell, ChevronRight, Sun, Moon } from "lucide-react";
-import { Separator } from "@/components/ui/separator";
+import { Search, ChevronRight, Sun, Moon } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { NotificationsMenu } from "@/components/seller/dashboard/notifications-menu";
 import { useDashboard } from "@/stores/dashboard-store";
 
 const BREADCRUMB_MAP: Record<string, string> = {
@@ -72,10 +72,7 @@ export function DashboardTopbar() {
           <input placeholder="Search..." className="bg-transparent text-xs outline-none w-40 text-foreground placeholder:text-muted-foreground" />
         </div>
 
-        <button className="relative flex h-8 w-8 items-center justify-center rounded-full border border-border transition hover:bg-muted">
-          <Bell className="h-4 w-4 text-foreground" />
-          <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-foreground border-2 border-background" />
-        </button>
+        <NotificationsMenu />
 
       </div>
     </header>

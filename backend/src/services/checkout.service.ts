@@ -13,6 +13,7 @@ import type {
   CashfreeVendorSplit,
 } from "../integrations/cashfree/types.js";
 import { AppError } from "../utils/appError.js";
+import { createOrderNotification } from "./notification.service.js";
 
 const CURRENCY = "INR";
 const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
@@ -868,6 +869,8 @@ export const finalizeCheckout = async (
           eligibleAt,
         },
       });
+
+      await createOrderNotification(tx, store.storeId, order.id);
     }
 
     // Orders exist at this point; deduct stock once per variant.

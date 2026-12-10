@@ -87,6 +87,7 @@ export const collapsibleNavGroups: CollapsibleNavGroup[] = [
       { label: "Transactions", path: "/finance/transactions" },
       { label: "Settlements", path: "/settlements" },
       { label: "Payouts", path: "/payouts" },
+      { label: "Returns", path: "/returns" },
       { label: "Invoices", path: "/finance/invoices" },
       { label: "Taxes", path: "/finance/taxes" },
     ],

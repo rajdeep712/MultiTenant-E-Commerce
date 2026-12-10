@@ -63,6 +63,28 @@ export interface OrderRefundDetail {
   completedAt: string | null;
 }
 
+export interface OrderStoreAddress {
+  line1: string | null;
+  area: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  country: string | null;
+}
+
+export interface OrderStoreInfo {
+  id: string;
+  name: string;
+  slug: string;
+  logo: string | null;
+  description: string | null;
+  legalName: string;
+  email: string | null;
+  phone: string | null;
+  gstNumber: string | null;
+  address: OrderStoreAddress | null;
+}
+
 export interface OrderDetail {
   id: string;
   orderNumber: string;
@@ -97,6 +119,7 @@ export interface OrderDetail {
     phone: string | null;
     avatar: string | null;
   };
+  store: OrderStoreInfo;
   shippingAddress: Record<string, string> | null;
   returnPeriodDays: number;
   returnDeadline: string | null;
@@ -129,6 +152,7 @@ export interface CustomerListItem {
   avatar: string | null;
   joinedAt: string;
   orders: number;
+  returns: number;
   grossSpent: number;
   netSpent: number;
   lastOrderAt: string;
@@ -156,6 +180,7 @@ export interface CustomerDetail {
   lastLoginAt: string | null;
   stats: {
     orders: number;
+    returns: number;
     grossSpent: number;
     netSpent: number;
     averageOrderValue: number;
@@ -286,6 +311,50 @@ export interface SettlementPage {
     successCount: number;
     cancelledCount: number;
   };
+}
+
+export interface ReturnListItem {
+  id: string;
+  orderNumber: string;
+  orderStatus: string;
+  buyerName: string;
+  itemName: string | null;
+  itemSku: string | null;
+  quantity: number | null;
+  amount: number;
+  currency: string;
+  status: string;
+  reason: string | null;
+  reference: string | null;
+  requestedAt: string;
+  completedAt: string | null;
+}
+
+export interface ReturnsPage {
+  returns: ReturnListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface DashboardNotification {
+  id: string;
+  type: "ORDER" | "REFUND";
+  title: string;
+  description: string;
+  orderNumber: string;
+  buyerName: string;
+  amount: number;
+  currency: string;
+  refundId: string | null;
+  refund: ReturnListItem | null;
+  createdAt: string;
+}
+
+export interface NotificationFeed {
+  notifications: DashboardNotification[];
+  unreadCount: number;
 }
 
 export type ActivityType = "order" | "alert" | "payout" | "review";

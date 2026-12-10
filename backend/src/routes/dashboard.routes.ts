@@ -20,6 +20,10 @@ import {
   deliverOrderController,
   getSettlementsController,
   getSettlementDetailController,
+  getReturnsController,
+  getNotificationsController,
+  markNotificationSeenController,
+  markAllNotificationsSeenController,
   getCustomersController,
   getCustomerDetailController,
   getCustomerMetricsController,
@@ -46,6 +50,16 @@ dashboardRouter.get("/settlements", getSettlementsController);
 dashboardRouter.get(
   "/settlements/:settlementId",
   getSettlementDetailController,
+);
+dashboardRouter.get("/returns", getReturnsController);
+dashboardRouter.get("/notifications", getNotificationsController);
+dashboardRouter.patch(
+  "/notifications/seen-all",
+  markAllNotificationsSeenController,
+);
+dashboardRouter.patch(
+  "/notifications/:notificationId/seen",
+  markNotificationSeenController,
 );
 dashboardRouter.get("/orders", getOrdersController);
 dashboardRouter.get("/order-metrics", getOrderMetricsController);
