@@ -23,6 +23,7 @@ interface CheckoutSummary {
   totalAmount: number;
   currency: string;
   paidAt: string | null;
+  expiresAt: string | null;
   orders: {
     orderNumber: string;
     storeId: string;
@@ -33,7 +34,13 @@ interface CheckoutSummary {
   }[];
 }
 
-const MAX_ATTEMPTS = 30;
+const DB_POLL_INTERVAL_MS = 2000;
+const DB_POLL_WINDOW_MS = 10000;
+
+const hasExpired = (checkout: CheckoutSummary): boolean =>
+  checkout.status === "PENDING" &&
+  checkout.expiresAt !== null &&
+  new Date(checkout.expiresAt).getTime() <= Date.now();
 
 export function CheckoutVerifyPage() {
   const searchParams = useSearchParams();
@@ -43,17 +50,101 @@ export function CheckoutVerifyPage() {
   const [checkout, setCheckout] = useState<CheckoutSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(true);
-  const attemptsRef = useRef(0);
+  const [pending, setPending] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const pollUntilRef = useRef(0);
+  const runIdRef = useRef(0);
 
   const loadCart = useCartStore((s) => s.loadCart);
 
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const applySummary = useCallback(
+    (data: CheckoutSummary): boolean => {
+      setCheckout(data);
+
+      if (data.status === "PAID") {
+        setError(null);
+        setPending(false);
+        setVerifying(false);
+        void loadCart();
+        return true;
+      }
+
+      const expired = data.status === "EXPIRED" || hasExpired(data);
+      if (data.status === "FAILED" || expired) {
+        setPending(false);
+        setVerifying(false);
+        setError(
+          expired
+            ? "This payment session expired before it was completed."
+            : "The payment did not complete.",
+        );
+        return true;
+      }
+
+      return false;
+    },
+    [loadCart],
+  );
+
+  const pollCheckout = useCallback(
+    async (id: string, runId: number) => {
+      timerRef.current = null;
+      if (runIdRef.current !== runId) return;
+
+      if (Date.now() >= pollUntilRef.current) {
+        setVerifying(false);
+        setPending(true);
+        return;
+      }
+
+      try {
+        const response = await api.get(`/checkout/${id}`);
+        if (runIdRef.current !== runId) return;
+
+        if (!response.data.success) {
+          throw new Error(
+            response.data.message || "Could not verify the payment.",
+          );
+        }
+
+        const data = response.data.data as CheckoutSummary;
+        if (applySummary(data)) return;
+
+        timerRef.current = window.setTimeout(
+          () => void pollCheckout(id, runId),
+          DB_POLL_INTERVAL_MS,
+        );
+      } catch {
+        if (runIdRef.current !== runId) return;
+        setVerifying(false);
+        setPending(true);
+      }
+    },
+    [applySummary],
+  );
+
   const verify = useCallback(async () => {
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
+    clearTimer();
+
     if (!checkoutId && !orderId) {
       setError("Missing checkout reference.");
       setVerifying(false);
+      setPending(false);
       return;
     }
+
+    setVerifying(true);
+    setPending(false);
+    setError(null);
 
     try {
       const response = await api.get("/checkout/verify", {
@@ -63,70 +154,40 @@ export function CheckoutVerifyPage() {
         },
       });
 
+      if (runIdRef.current !== runId) return;
+
       if (!response.data.success) {
         throw new Error(response.data.message || "Could not verify the payment.");
       }
 
       const data = response.data.data as CheckoutSummary;
-      setCheckout(data);
+      if (applySummary(data)) return;
 
-      if (data.status === "PAID") {
-        setVerifying(false);
-        void loadCart();
-        return;
-      }
-
-      if (data.status === "FAILED" || data.status === "EXPIRED") {
-        setVerifying(false);
-        setError(
-          data.status === "EXPIRED"
-            ? "This payment session expired before it was completed."
-            : "The payment did not complete.",
-        );
-        return;
-      }
-
-      attemptsRef.current += 1;
-      if (attemptsRef.current >= MAX_ATTEMPTS) {
-        setVerifying(false);
-        setError(
-          "We are still waiting for Cashfree to confirm this payment. Check your orders in a few minutes.",
-        );
-        return;
-      }
-
-      timerRef.current = window.setTimeout(() => {
-        void verify();
-      }, 2000);
+      pollUntilRef.current = Date.now() + DB_POLL_WINDOW_MS;
+      timerRef.current = window.setTimeout(
+        () => void pollCheckout(data.checkoutId, runId),
+        DB_POLL_INTERVAL_MS,
+      );
     } catch (verificationError: any) {
+      if (runIdRef.current !== runId) return;
       setError(
         verificationError?.response?.data?.message ||
           verificationError?.message ||
           "Could not verify the payment.",
       );
       setVerifying(false);
+      setPending(false);
     }
-  }, [checkoutId, orderId, loadCart]);
+  }, [applySummary, checkoutId, orderId, clearTimer, pollCheckout]);
 
   useEffect(() => {
     void verify();
 
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+      runIdRef.current += 1;
+      clearTimer();
     };
-  }, [verify]);
-
-  useEffect(() => {
-    if (!verifying) return;
-
-    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-
-    window.addEventListener("beforeunload", warnBeforeUnload);
-    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [verifying]);
+  }, [verify, clearTimer]);
 
   const paid = checkout?.status === "PAID";
 
@@ -147,13 +208,17 @@ export function CheckoutVerifyPage() {
                   ? "bg-emerald-500/10 text-emerald-600"
                   : error
                     ? "bg-destructive/10 text-destructive"
-                    : "bg-muted text-muted-foreground"
+                    : pending
+                      ? "bg-amber-500/10 text-amber-600"
+                      : "bg-muted text-muted-foreground"
               }`}
             >
               {paid ? (
                 <CheckCircle2 className="h-7 w-7" />
               ) : error ? (
                 <XCircle className="h-7 w-7" />
+              ) : pending ? (
+                <Clock3 className="h-7 w-7" />
               ) : (
                 <Loader2 className="h-7 w-7 animate-spin" />
               )}
@@ -164,14 +229,18 @@ export function CheckoutVerifyPage() {
                 ? "Payment confirmed"
                 : error
                   ? "Payment not confirmed"
-                  : "Verifying your payment"}
+                  : pending
+                    ? "Payment not completed yet"
+                    : "Verifying your payment"}
             </h1>
             <p className="mt-2 max-w-md text-sm text-muted-foreground">
               {paid
                 ? "Your orders have been placed. Each store fulfils its own items."
                 : error
                   ? error
-                  : "Please keep this page open while Cashfree confirms the transaction."}
+                  : pending
+                    ? "Cashfree has not confirmed this payment yet. If money was debited, check again in a few minutes or review your orders."
+                    : "Please keep this page open while Cashfree confirms the transaction."}
             </p>
 
             {verifying && (
@@ -232,9 +301,22 @@ export function CheckoutVerifyPage() {
             </div>
           )}
 
-          {!paid && error && (
+          {!paid && (error || pending) && (
             <div className="mt-7 flex flex-col gap-2 sm:flex-row sm:justify-center">
-              <Button asChild className="cursor-pointer rounded-full">
+              {pending && (
+                <Button
+                  type="button"
+                  onClick={() => void verify()}
+                  className="cursor-pointer rounded-full"
+                >
+                  Check again
+                </Button>
+              )}
+              <Button
+                asChild
+                variant={pending ? "outline" : "default"}
+                className="cursor-pointer rounded-full"
+              >
                 <Link href="/checkout">Return to checkout</Link>
               </Button>
               <Button

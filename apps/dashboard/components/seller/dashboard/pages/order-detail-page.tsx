@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { OrderStatusBadge } from "@/temp/seller-dashboard-data";
 import { PaymentStatusBadge } from "@/components/seller/dashboard/payment-status-badge";
 import { OrderActionButtons } from "@/components/seller/dashboard/order-action-buttons";
+import { ItemRefundTag } from "@/components/seller/dashboard/refund-state-tag";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { useWidget } from "@/hooks/use-widget";
 import { useOrderActions } from "@/hooks/use-order-actions";
@@ -60,6 +61,16 @@ function DetailSkeleton() {
     </div>
   );
 }
+
+const refundStatusClass = (status: string) => {
+  if (status === "SUCCESS") {
+    return "bg-sky-500/15 text-sky-700 ring-sky-500/30 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-500/40";
+  }
+  if (status === "PENDING" || status === "PROCESSING") {
+    return "bg-amber-500/15 text-amber-700 ring-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/40";
+  }
+  return "bg-red-500/15 text-red-700 ring-red-500/30 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/40";
+};
 
 function InfoRow({
   icon: Icon,
@@ -106,6 +117,29 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
 
   const data = order.data;
   const address = data.shippingAddress ?? {};
+  const itemRefunds = data.items.flatMap((item) =>
+    item.refund ? [{ item, refund: item.refund }] : [],
+  );
+  const pendingItemRefunds = itemRefunds.filter(
+    ({ refund }) =>
+      refund.status === "PENDING" || refund.status === "PROCESSING",
+  );
+  const completedItemRefunds = itemRefunds.filter(
+    ({ refund }) => refund.status === "SUCCESS",
+  );
+  const itemRefundState =
+    pendingItemRefunds.length > 0
+      ? "PENDING"
+      : completedItemRefunds.length > 0
+        ? "REFUNDED"
+        : null;
+  const itemRefundTotal = completedItemRefunds.reduce(
+    (sum, { refund }) => sum + refund.amount,
+    0,
+  );
+  const orderRefundTotal =
+    data.refund?.status === "SUCCESS" ? data.refund.amount : 0;
+  const totalRefunded = itemRefundTotal + orderRefundTotal;
 
   const breakdown = [
     { label: "Subtotal", value: data.subtotal },
@@ -128,6 +162,16 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
             </h1>
             <OrderStatusBadge status={titleCase(data.status)} />
             <PaymentStatusBadge status={data.paymentStatus} />
+            {itemRefundState && (
+              <ItemRefundTag
+                pending={itemRefundState === "PENDING"}
+                count={
+                  itemRefundState === "PENDING"
+                    ? pendingItemRefunds.length
+                    : completedItemRefunds.length
+                }
+              />
+            )}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Placed on {formatDateTime(data.createdAt)}
@@ -281,6 +325,17 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                               ? ` · ${item.returnPeriodDays}-day return`
                               : " · non-returnable"}
                           </p>
+                          {item.refund && (
+                            <span
+                              className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-medium ring-1 ring-inset ${refundStatusClass(item.refund.status)}`}
+                            >
+                              <RotateCcw className="h-2.5 w-2.5" />
+                              {item.refund.status === "SUCCESS"
+                                ? "Refunded"
+                                : titleCase(item.refund.status)}{" "}
+                              {formatCurrency(item.refund.amount)}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -327,7 +382,7 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
 
             <div className="rounded-xl border border-border bg-muted/20 p-3">
               <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                <CreditCard className="h-3 w-3" /> Refund
+                <CreditCard className="h-3 w-3" /> Order-level refund
               </div>
               {data.refund ? (
                 <div className="mt-1 space-y-1 text-[11px] text-muted-foreground">
@@ -370,6 +425,35 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                     </p>
                   )}
                 </div>
+              ) : itemRefunds.length > 0 ? (
+                <div className="mt-1 space-y-1 text-[11px] text-muted-foreground">
+                  <p className="text-xs font-medium text-foreground">
+                    {pendingItemRefunds.length > 0
+                      ? `${pendingItemRefunds.length} item${pendingItemRefunds.length === 1 ? "" : "s"} refund pending`
+                      : `${completedItemRefunds.length} item${completedItemRefunds.length === 1 ? "" : "s"} refunded`}
+                  </p>
+                  {completedItemRefunds.length > 0 && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>Refunded total</span>
+                      <span className="font-medium text-foreground">
+                        {formatCurrency(itemRefundTotal)}
+                      </span>
+                    </div>
+                  )}
+                  {pendingItemRefunds.length > 0 &&
+                    completedItemRefunds.length > 0 && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span>Pending</span>
+                        <span className="font-medium text-foreground">
+                          {pendingItemRefunds.length} item
+                          {pendingItemRefunds.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    )}
+                  <p className="pt-1 text-[10px]">
+                    Item-level details are listed below.
+                  </p>
+                </div>
               ) : (
                 <>
                   <p className="mt-1 text-xs font-medium text-foreground">
@@ -382,6 +466,58 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
               )}
             </div>
           </div>
+
+          {itemRefunds.length > 0 && (
+            <div className="overflow-hidden rounded-xl border border-border">
+              <div className="border-b border-border bg-muted/30 px-3 py-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                Item refunds
+              </div>
+              <div className="divide-y divide-border">
+                {itemRefunds.map(({ item, refund }) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-col gap-2 px-3 py-2.5 text-[11px] sm:flex-row sm:items-start sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-xs font-medium text-foreground">
+                        {item.productTitle ?? item.name}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {item.sku ?? "—"} · Qty {item.quantity}
+                      </p>
+                      {refund.reason && (
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          Reason: {refund.reason}
+                        </p>
+                      )}
+                      {refund.reference && (
+                        <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                          {refund.reference}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[9px] font-medium ring-1 ring-inset ${refundStatusClass(refund.status)}`}
+                      >
+                        {refund.status === "SUCCESS"
+                          ? "Refunded"
+                          : titleCase(refund.status)}
+                      </span>
+                      <span className="text-xs font-semibold text-foreground">
+                        {formatCurrency(refund.amount)}
+                      </span>
+                      {refund.completedAt && (
+                        <span className="text-[10px] text-muted-foreground">
+                          {formatDateTime(refund.completedAt)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -477,6 +613,20 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
               <span>Total</span>
               <span>{formatCurrency(data.totalAmount)}</span>
             </div>
+            {totalRefunded > 0 && (
+              <>
+                <div className="flex items-center justify-between text-xs text-sky-700 dark:text-sky-300">
+                  <span>Refunds</span>
+                  <span>− {formatCurrency(totalRefunded)}</span>
+                </div>
+                <div className="flex items-center justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
+                  <span>Net after refunds</span>
+                  <span>
+                    {formatCurrency(data.totalAmount - totalRefunded)}
+                  </span>
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>

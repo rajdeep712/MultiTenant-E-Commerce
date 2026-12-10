@@ -123,6 +123,7 @@ export interface CheckoutSummary {
   totalAmount: number;
   currency: string;
   paidAt: string | null;
+  expiresAt: string | null;
   stores: CheckoutStoreSummary[];
   orders: {
     orderNumber: string;
@@ -146,6 +147,7 @@ const serializeCheckout = (checkout: {
   totalAmount: unknown;
   currency: string;
   paidAt: Date | null;
+  expiresAt: Date | null;
   stores: {
     storeId: string;
     storeName: string;
@@ -175,6 +177,7 @@ const serializeCheckout = (checkout: {
   totalAmount: round2(Number(checkout.totalAmount)),
   currency: checkout.currency,
   paidAt: checkout.paidAt?.toISOString() ?? null,
+  expiresAt: checkout.expiresAt?.toISOString() ?? null,
   stores: checkout.stores.map((store) => ({
     storeId: store.storeId,
     storeName: store.storeName,
@@ -1015,11 +1018,18 @@ export const verifyCheckout = async (
     return finalizeCheckout(checkout.id, { payment, cashfreeOrder });
   }
 
-  if (cashfreeOrder.order_status === "EXPIRED") {
-    await prisma.checkout.update({
-      where: { id: checkout.id },
-      data: { status: "EXPIRED" },
-    });
+  const expiredLocally =
+    checkout.status === "PENDING" &&
+    checkout.expiresAt instanceof Date &&
+    checkout.expiresAt.getTime() <= Date.now();
+
+  if (cashfreeOrder.order_status === "EXPIRED" || expiredLocally) {
+    if (checkout.status !== "EXPIRED") {
+      await prisma.checkout.update({
+        where: { id: checkout.id },
+        data: { status: "EXPIRED" },
+      });
+    }
   }
 
   return getCheckoutSummary(userId, checkout.id);

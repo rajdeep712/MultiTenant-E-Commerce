@@ -26,6 +26,7 @@ const mapCart = (rows) => {
             quantity,
             maxQuantity,
             variantStatus: row.variant.variantStatus,
+            returnPeriodDays: row.variant.returnPeriodDays,
             variant: {
                 name: row.variant.name,
                 variantValue: row.variant.variantValue,
@@ -37,6 +38,8 @@ const mapCart = (rows) => {
                 slug: row.variant.productGroup.slug,
                 title: row.variant.productGroup.title,
                 brand: row.variant.productGroup.brand,
+                storeId: row.variant.productGroup.store.id,
+                storeSlug: row.variant.productGroup.store.slug,
                 storeName: row.variant.productGroup.store.name,
             },
         };
@@ -56,7 +59,7 @@ const includeForCart = {
                     slug: true,
                     title: true,
                     brand: true,
-                    store: { select: { name: true } },
+                    store: { select: { id: true, name: true, slug: true } },
                 },
             },
             inventory: { select: { quantity: true } },
@@ -126,12 +129,24 @@ export const updateQuantity = async (userId, variantId, quantity) => {
         await prisma.cartItem.delete({ where: { id: item.id } });
         return getCart(userId);
     }
-    const variant = await prisma.productVariant.findUnique({
-        where: { id: variantId },
+    const variant = await prisma.productVariant.findFirst({
+        where: {
+            id: variantId,
+            status: "PUBLISHED",
+            productGroup: { status: "PUBLISHED" },
+        },
         include: { inventory: { select: { quantity: true } } },
     });
-    const available = availableStock(variant?.inventory?.quantity ?? 0);
-    const clamped = available > 0 ? Math.min(qty, available) : Math.min(qty, MAX_CART_QUANTITY);
+    if (!variant) {
+        throw new AppError("Variant not found or unavailable.", "VARIANT_NOT_FOUND", 404);
+    }
+    const available = availableStock(variant.inventory?.quantity ?? 0);
+    if (variant.variantStatus === "OUT_OF_STOCK" || available <= 0) {
+        throw new AppError("This variant is currently out of stock.", "VARIANT_OUT_OF_STOCK", 409);
+    }
+    // The database inventory is the source of truth; never accept a cart
+    // quantity above what is actually available.
+    const clamped = Math.min(qty, available);
     await prisma.cartItem.update({ where: { id: item.id }, data: { quantity: clamped } });
     return getCart(userId);
 };

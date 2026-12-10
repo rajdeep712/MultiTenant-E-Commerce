@@ -1,4 +1,5 @@
 import prisma from "../db/prisma.js";
+import { initiateOrderRefund } from "./refund.service.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXCLUDED_REVENUE_STATUSES = ["CANCELLED", "RETURNED"];
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -298,8 +299,9 @@ const deriveActions = (order) => {
     return {
         canConfirm: isPending && isPaid,
         canCancel: isPending && isPaid,
-        canUndo: (order.status === "PROCESSING" && order.confirmedAt !== null) ||
-            (order.status === "CANCELLED" && order.cancelledAt !== null),
+        canUndo: order.status === "PROCESSING" && order.confirmedAt !== null,
+        canShip: order.status === "PROCESSING",
+        canDeliver: order.status === "SHIPPED",
     };
 };
 export class OrderActionError extends Error {
@@ -335,22 +337,37 @@ export const getOrders = async (storeId, options) => {
                 createdAt: true,
                 buyer: { select: { name: true, email: true } },
                 _count: { select: { items: true } },
+                refunds: {
+                    where: { orderItemId: { not: null } },
+                    select: { status: true },
+                },
             },
         }),
         prisma.order.count({ where }),
     ]);
     return {
-        orders: orders.map((order) => ({
-            id: order.orderNumber,
-            customer: order.buyer?.name ?? "Guest",
-            email: order.buyer?.email ?? null,
-            items: order._count.items,
-            amount: round2(Number(order.totalAmount)),
-            status: order.status,
-            paymentStatus: order.paymentStatus,
-            createdAt: order.createdAt.toISOString(),
-            actions: deriveActions(order),
-        })),
+        orders: orders.map((order) => {
+            const pendingRefundCount = order.refunds.filter((refund) => refund.status === "PENDING" || refund.status === "PROCESSING").length;
+            const refundedItemCount = order.refunds.filter((refund) => refund.status === "SUCCESS").length;
+            return {
+                id: order.orderNumber,
+                customer: order.buyer?.name ?? "Guest",
+                email: order.buyer?.email ?? null,
+                items: order._count.items,
+                amount: round2(Number(order.totalAmount)),
+                status: order.status,
+                paymentStatus: order.paymentStatus,
+                createdAt: order.createdAt.toISOString(),
+                actions: deriveActions(order),
+                itemRefundState: pendingRefundCount > 0
+                    ? "PENDING"
+                    : refundedItemCount > 0
+                        ? "REFUNDED"
+                        : null,
+                refundedItemCount,
+                pendingRefundCount,
+            };
+        }),
         total,
         page,
         limit,
@@ -364,8 +381,11 @@ const orderDetailSelect = {
     createdAt: true,
     updatedAt: true,
     confirmedAt: true,
+    shippedAt: true,
+    deliveredAt: true,
     cancelledAt: true,
     cancellationReason: true,
+    returnPeriodDays: true,
     subtotal: true,
     taxAmount: true,
     shippingAmount: true,
@@ -383,12 +403,26 @@ const orderDetailSelect = {
     buyer: {
         select: { id: true, name: true, email: true, phone: true, avatar: true },
     },
+    refunds: {
+        orderBy: { createdAt: "desc" },
+        select: {
+            status: true,
+            amount: true,
+            currency: true,
+            cfRefundId: true,
+            reason: true,
+            initiatedAt: true,
+            completedAt: true,
+            orderItemId: true,
+        },
+    },
     items: {
         select: {
             id: true,
             quantity: true,
             unitPrice: true,
             total: true,
+            returnPeriodDays: true,
             variant: {
                 select: {
                     name: true,
@@ -404,52 +438,88 @@ const orderDetailSelect = {
         },
     },
 };
-const serializeOrderDetail = (order) => ({
-    id: order.orderNumber,
-    orderNumber: order.orderNumber,
-    status: order.status,
-    paymentStatus: order.paymentStatus,
-    createdAt: order.createdAt.toISOString(),
-    updatedAt: order.updatedAt.toISOString(),
-    confirmedAt: order.confirmedAt?.toISOString() ?? null,
-    cancelledAt: order.cancelledAt?.toISOString() ?? null,
-    cancellationReason: order.cancellationReason,
-    subtotal: round2(Number(order.subtotal)),
-    taxAmount: round2(Number(order.taxAmount)),
-    shippingAmount: round2(Number(order.shippingAmount)),
-    discountAmount: round2(Number(order.discountAmount)),
-    totalAmount: round2(Number(order.totalAmount)),
-    currency: order.currency,
-    notes: order.notes,
-    payment: {
-        method: order.paymentMethod,
-        reference: order.paymentReference,
-        gatewayOrderId: order.gatewayOrderId,
-        paidAt: order.paidAt?.toISOString() ?? null,
-        refundReference: order.refundReference,
-        refundedAt: order.refundedAt?.toISOString() ?? null,
-    },
-    buyer: {
-        id: order.buyer.id,
-        name: order.buyer.name,
-        email: order.buyer.email,
-        phone: order.buyer.phone,
-        avatar: order.buyer.avatar,
-    },
-    shippingAddress: order.shippingAddress,
-    items: order.items.map((item) => ({
-        id: item.id,
-        name: item.variant?.name ?? "Item",
-        sku: item.variant?.sku ?? null,
-        productTitle: item.variant?.productGroup.title ?? null,
-        brand: item.variant?.productGroup.brand ?? null,
-        image: item.variant?.images[0]?.url ?? null,
-        quantity: item.quantity,
-        unitPrice: round2(Number(item.unitPrice)),
-        total: round2(Number(item.total)),
-    })),
-    actions: deriveActions(order),
+const serializeRefundDetail = (refund) => ({
+    status: refund.status,
+    amount: round2(Number(refund.amount)),
+    currency: refund.currency,
+    reference: refund.cfRefundId,
+    reason: refund.reason,
+    requestedAt: refund.initiatedAt?.toISOString() ?? null,
+    completedAt: refund.completedAt?.toISOString() ?? null,
 });
+const serializeOrderDetail = (order) => {
+    const returnDays = Math.max(order.returnPeriodDays, ...order.items.map((item) => item.returnPeriodDays));
+    const returnDeadline = order.deliveredAt
+        ? new Date(order.deliveredAt.getTime() + returnDays * 24 * 60 * 60 * 1000)
+        : null;
+    const refund = order.refunds.find((itemRefund) => itemRefund.orderItemId === null) ??
+        null;
+    const itemRefunds = new Map(order.refunds
+        .filter((itemRefund) => itemRefund.orderItemId !== null)
+        .map((itemRefund) => [
+        itemRefund.orderItemId,
+        itemRefund,
+    ]));
+    return ({
+        id: order.orderNumber,
+        orderNumber: order.orderNumber,
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        createdAt: order.createdAt.toISOString(),
+        updatedAt: order.updatedAt.toISOString(),
+        confirmedAt: order.confirmedAt?.toISOString() ?? null,
+        shippedAt: order.shippedAt?.toISOString() ?? null,
+        deliveredAt: order.deliveredAt?.toISOString() ?? null,
+        cancelledAt: order.cancelledAt?.toISOString() ?? null,
+        cancellationReason: order.cancellationReason,
+        subtotal: round2(Number(order.subtotal)),
+        taxAmount: round2(Number(order.taxAmount)),
+        shippingAmount: round2(Number(order.shippingAmount)),
+        discountAmount: round2(Number(order.discountAmount)),
+        totalAmount: round2(Number(order.totalAmount)),
+        currency: order.currency,
+        notes: order.notes,
+        payment: {
+            method: order.paymentMethod,
+            reference: order.paymentReference,
+            gatewayOrderId: order.gatewayOrderId,
+            paidAt: order.paidAt?.toISOString() ?? null,
+            refundReference: order.refundReference,
+            refundedAt: order.refundedAt?.toISOString() ?? null,
+        },
+        buyer: {
+            id: order.buyer.id,
+            name: order.buyer.name,
+            email: order.buyer.email,
+            phone: order.buyer.phone,
+            avatar: order.buyer.avatar,
+        },
+        shippingAddress: order.shippingAddress,
+        returnPeriodDays: returnDays,
+        returnDeadline: returnDeadline?.toISOString() ?? null,
+        returnWindowExpired: returnDeadline
+            ? Date.now() > returnDeadline.getTime()
+            : false,
+        refund: refund ? serializeRefundDetail(refund) : null,
+        items: order.items.map((item) => {
+            const itemRefund = itemRefunds.get(item.id) ?? null;
+            return {
+                id: item.id,
+                name: item.variant?.name ?? "Item",
+                sku: item.variant?.sku ?? null,
+                productTitle: item.variant?.productGroup.title ?? null,
+                brand: item.variant?.productGroup.brand ?? null,
+                image: item.variant?.images[0]?.url ?? null,
+                quantity: item.quantity,
+                unitPrice: round2(Number(item.unitPrice)),
+                total: round2(Number(item.total)),
+                returnPeriodDays: item.returnPeriodDays,
+                refund: itemRefund ? serializeRefundDetail(itemRefund) : null,
+            };
+        }),
+        actions: deriveActions(order),
+    });
+};
 export const getOrderDetail = async (storeId, orderNumber) => {
     const order = await prisma.order.findFirst({
         where: { storeId, orderNumber },
@@ -478,28 +548,7 @@ export const confirmOrder = async (storeId, orderNumber) => {
     return getOrderDetail(storeId, orderNumber);
 };
 export const cancelOrder = async (storeId, orderNumber, reason) => {
-    const order = await prisma.order.findFirst({
-        where: { storeId, orderNumber },
-        select: { id: true, status: true, paymentStatus: true },
-    });
-    if (!order) {
-        throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
-    }
-    if (order.status !== "PENDING" || order.paymentStatus !== "PAID") {
-        throw new OrderActionError("ORDER_NOT_CANCELLABLE", "Only pending orders with confirmed payment can be cancelled.", 409);
-    }
-    const now = new Date();
-    await prisma.order.update({
-        where: { id: order.id },
-        data: {
-            status: "CANCELLED",
-            paymentStatus: "REFUNDED",
-            cancelledAt: now,
-            refundedAt: now,
-            refundReference: `rfnd_${orderNumber.toLowerCase()}`,
-            cancellationReason: reason?.trim() ? reason.trim() : null,
-        },
-    });
+    await initiateOrderRefund(storeId, orderNumber, reason);
     return getOrderDetail(storeId, orderNumber);
 };
 export const undoOrder = async (storeId, orderNumber) => {
@@ -518,25 +567,63 @@ export const undoOrder = async (storeId, orderNumber) => {
     if (order.status === "PROCESSING" && order.confirmedAt !== null) {
         await prisma.order.update({
             where: { id: order.id },
-            data: { status: "PENDING", confirmedAt: null },
-        });
-    }
-    else if (order.status === "CANCELLED" && order.cancelledAt !== null) {
-        await prisma.order.update({
-            where: { id: order.id },
-            data: {
-                status: "PENDING",
-                paymentStatus: "PAID",
-                cancelledAt: null,
-                cancellationReason: null,
-                refundedAt: null,
-                refundReference: null,
-            },
+            data: { status: "PENDING", confirmedAt: null, shippedAt: null },
         });
     }
     else {
-        throw new OrderActionError("ORDER_NOT_UNDOABLE", "This order can no longer be undone.", 409);
+        throw new OrderActionError("ORDER_NOT_UNDOABLE", "This order can no longer be undone. Cancelled orders require a new refund.", 409);
     }
+    return getOrderDetail(storeId, orderNumber);
+};
+export const shipOrder = async (storeId, orderNumber) => {
+    const order = await prisma.order.findFirst({
+        where: { storeId, orderNumber },
+        select: { id: true, status: true },
+    });
+    if (!order) {
+        throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
+    }
+    if (order.status !== "PROCESSING") {
+        throw new OrderActionError("ORDER_NOT_SHIPPABLE", "Only processing orders can be marked as shipped.", 409);
+    }
+    await prisma.order.update({
+        where: { id: order.id },
+        data: { status: "SHIPPED", shippedAt: new Date() },
+    });
+    return getOrderDetail(storeId, orderNumber);
+};
+export const deliverOrder = async (storeId, orderNumber) => {
+    const order = await prisma.order.findFirst({
+        where: { storeId, orderNumber },
+        select: {
+            id: true,
+            status: true,
+            returnPeriodDays: true,
+            settlement: { select: { id: true, status: true, eligibleAt: true } },
+        },
+    });
+    if (!order) {
+        throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
+    }
+    if (order.status !== "SHIPPED") {
+        throw new OrderActionError("ORDER_NOT_DELIVERABLE", "Only shipped orders can be marked as delivered.", 409);
+    }
+    const deliveredAt = new Date();
+    await prisma.$transaction(async (tx) => {
+        await tx.order.update({
+            where: { id: order.id },
+            data: { status: "DELIVERED", deliveredAt },
+        });
+        if (order.settlement && order.settlement.status === "PENDING") {
+            await tx.settlement.update({
+                where: { id: order.settlement.id },
+                data: {
+                    eligibleAt: new Date(deliveredAt.getTime() +
+                        order.returnPeriodDays * 24 * 60 * 60 * 1000),
+                },
+            });
+        }
+    });
     return getOrderDetail(storeId, orderNumber);
 };
 export const getOrderMetrics = async (storeId) => {

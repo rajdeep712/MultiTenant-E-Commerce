@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { sellerStatusController, sellerAccountSetupController, sellerBusinessInfoController, sellerDocumentUploadController, sellerPreviousSubmissionDetailsController, } from "../controllers/seller.controller.js";
+import { sellerStatusController, sellerAccountSetupController, sellerBusinessInfoController, sellerDocumentUploadController, sellerPreviousSubmissionDetailsController, sellerVendorRetryController, } from "../controllers/seller.controller.js";
 import { getCategoriesController, proceedToStoreSetupController, generateLogosController, setupStoreController, saveCustomizationController, } from "../controllers/storeSetup.controller.js";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { requireOnboardingStep } from "../middleware/sellerOnboarding.middleware.js";
@@ -12,6 +12,8 @@ sellerRouter.use(authenticate);
 sellerRouter.get("/previous-submission-details/:submissionNumber", sellerPreviousSubmissionDetailsController);
 // Step 0: Check seller status / onboarding progress
 sellerRouter.get("/status", sellerStatusController);
+// Retry Cashfree vendor creation
+sellerRouter.post("/vendor/retry", sellerVendorRetryController);
 // Step 1: Account setup (business type, phone)
 sellerRouter.post("/account-setup", sellerAccountSetupValidate, sellerAccountSetupController);
 // Step 2: Business info

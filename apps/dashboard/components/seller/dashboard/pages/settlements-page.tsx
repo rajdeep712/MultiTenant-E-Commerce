@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   BadgeIndianRupee,
+  ChevronRight,
   Clock3,
   Info,
   RotateCcw,
@@ -14,6 +15,7 @@ import { StatsCard } from "@/components/seller/dashboard/stats-card";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { EmptyState } from "@/components/seller/dashboard/empty-state";
 import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
+import { SettlementDetailDialog } from "@/components/seller/dashboard/settlement-detail-dialog";
 import { useWidget } from "@/hooks/use-widget";
 import { formatCurrency, formatDate, titleCase } from "@/lib/format";
 import type { SettlementPage } from "@/lib/dashboard-types";
@@ -38,6 +40,9 @@ export function SettlementsPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("all");
+  const [selectedSettlementId, setSelectedSettlementId] = useState<
+    string | null
+  >(null);
 
   const query = `/dashboard/settlements?page=${page}&limit=${limit}${
     status !== "all" ? `&status=${status}` : ""
@@ -159,13 +164,26 @@ export function SettlementsPage() {
                     <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground lg:table-cell">
                       Reference
                     </th>
+                    <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <span className="sr-only">Details</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr
                       key={row.id}
-                      className="border-b border-border/50 last:border-0 hover:bg-muted/30"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`View settlement breakdown for ${row.orderNumber}`}
+                      onClick={() => setSelectedSettlementId(row.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedSettlementId(row.id);
+                        }
+                      }}
+                      className="cursor-pointer border-b border-border/50 last:border-0 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
                       <td className="p-3">
                         <p className="text-xs font-semibold text-foreground">
@@ -176,7 +194,12 @@ export function SettlementsPage() {
                         </p>
                       </td>
                       <td className="p-3 text-xs font-semibold text-foreground">
-                        {formatCurrency(row.amount)}
+                        <p>{formatCurrency(row.amount)}</p>
+                        {row.refundedAmount > 0 && (
+                          <p className="text-[10px] font-medium text-sky-700 dark:text-sky-300">
+                            − {formatCurrency(row.refundedAmount)} refunded
+                          </p>
+                        )}
                       </td>
                       <td className="p-3">
                         <span
@@ -212,6 +235,9 @@ export function SettlementsPage() {
                       <td className="hidden p-3 font-mono text-[10px] text-muted-foreground lg:table-cell">
                         {row.reference ?? "—"}
                       </td>
+                      <td className="p-3 text-right">
+                        <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -243,6 +269,16 @@ export function SettlementsPage() {
           {data.summary.pendingCount === 1 ? "" : "s"} waiting for delivery or
           the return window.
         </div>
+      )}
+
+      {selectedSettlementId && (
+        <SettlementDetailDialog
+          settlementId={selectedSettlementId}
+          open={Boolean(selectedSettlementId)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedSettlementId(null);
+          }}
+        />
       )}
     </div>
   );

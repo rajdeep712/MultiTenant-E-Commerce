@@ -13,30 +13,23 @@ import {
   RotateCcw,
   ShoppingBag,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import { api } from "@/lib/api";
 import { formatINR, toHttps } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const RETURN_REASONS = [
-  "Changed my mind",
-  "Item is damaged",
-  "Wrong item received",
-  "Item does not match description",
-] as const;
+interface BuyerRefund {
+  status: string;
+  amount: number;
+  reference: string | null;
+  requestedAt: string | null;
+  completedAt: string | null;
+  reason: string | null;
+}
 
 interface BuyerOrderItem {
   id: string;
@@ -46,15 +39,9 @@ interface BuyerOrderItem {
   quantity: number;
   total: number;
   returnPeriodDays: number;
-}
-
-interface BuyerRefund {
-  status: string;
-  amount: number;
-  reference: string | null;
-  requestedAt: string | null;
-  completedAt: string | null;
-  reason: string | null;
+  returnDeadline: string | null;
+  canReturn: boolean;
+  refund: BuyerRefund | null;
 }
 
 interface BuyerOrder {
@@ -130,6 +117,9 @@ const paymentCopy = (order: BuyerOrder) => {
   if (order.refund?.status === "FAILED") return "Refund failed";
   if (order.refund?.status === "CANCELLED") return "Refund cancelled";
   if (order.refund) return "Refund in progress";
+  if (order.paymentStatus === "REFUNDED") return "Refunded";
+  if (order.paymentStatus === "REFUND_FAILED") return "Refund failed";
+  if (order.paymentStatus === "REFUND_PENDING") return "Refund in progress";
   return null;
 };
 
@@ -141,10 +131,6 @@ export function AccountOrdersPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [returnTarget, setReturnTarget] = useState<BuyerOrder | null>(null);
-  const [returnReason, setReturnReason] = useState<string>(RETURN_REASONS[0]);
-  const [returnNotes, setReturnNotes] = useState("");
-  const [returning, setReturning] = useState(false);
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -195,56 +181,18 @@ export function AccountOrdersPage() {
     return [...map.entries()];
   }, [data]);
 
-  const canReturnNow = (order: BuyerOrder) => {
-    if (!order.canReturn || !order.returnDeadline) return false;
-    if (now === null) return true;
-    return now < new Date(order.returnDeadline).getTime();
+  const itemReturnable = (item: BuyerOrderItem) => {
+    if (!item.canReturn) return false;
+    if (!item.returnDeadline || now === null) return true;
+    return now < new Date(item.returnDeadline).getTime();
   };
 
-  const daysLeft = (order: BuyerOrder) => {
-    if (!order.returnDeadline || now === null) return null;
+  const daysLeftUntil = (deadline: string | null) => {
+    if (!deadline || now === null) return null;
     return Math.max(
       0,
-      Math.ceil((new Date(order.returnDeadline).getTime() - now) / DAY_MS),
+      Math.ceil((new Date(deadline).getTime() - now) / DAY_MS),
     );
-  };
-
-  const openReturn = (order: BuyerOrder) => {
-    setReturnReason(RETURN_REASONS[0]);
-    setReturnNotes("");
-    setReturnTarget(order);
-  };
-
-  const submitReturn = async () => {
-    if (!returnTarget || returning) return;
-
-    setReturning(true);
-    try {
-      const reason = [returnReason, returnNotes.trim()]
-        .filter(Boolean)
-        .join(" — ");
-      const response = await api.post(
-        `/orders/${returnTarget.orderNumber}/return`,
-        { reason },
-      );
-
-      if (!response.data?.success) {
-        throw new Error(response.data?.message || "Could not request a return.");
-      }
-
-      toast.success("Return requested. Your refund has been started.");
-      setReturnTarget(null);
-      setReturnNotes("");
-      await load();
-    } catch (submitError: any) {
-      toast.error(
-        submitError?.response?.data?.message ||
-          submitError?.message ||
-          "Could not request a return.",
-      );
-    } finally {
-      setReturning(false);
-    }
   };
 
   return (
@@ -356,12 +304,15 @@ export function AccountOrdersPage() {
                   <div className="divide-y divide-border">
                     {orders.map((order) => {
                       const refundLabel = paymentCopy(order);
-                      const remaining = daysLeft(order);
-                      const returnable = canReturnNow(order);
-                      const expired =
-                        Boolean(order.returnDeadline) &&
-                        now !== null &&
-                        now >= new Date(order.returnDeadline!).getTime();
+                      const returnableItems = order.items.filter(
+                        itemReturnable,
+                      );
+                      const nextReturnDeadline =
+                        returnableItems
+                          .map((item) => item.returnDeadline)
+                          .filter((value): value is string => Boolean(value))
+                          .sort()[0] ?? null;
+                      const remaining = daysLeftUntil(nextReturnDeadline);
 
                       return (
                         <article key={order.orderNumber} className="p-5">
@@ -378,33 +329,45 @@ export function AccountOrdersPage() {
                                   order.store.name.charAt(0)
                                 )}
                               </div>
-                              <div>
+                              <div className="min-w-0">
                                 <Link
                                   href={`/store/${order.store.slug}`}
-                                  className="text-sm font-medium hover:underline"
+                                  className="block truncate text-sm font-medium hover:underline"
                                 >
                                   {order.store.name}
                                 </Link>
-                                <p className="font-mono text-[10px] text-muted-foreground">
+                                <Link
+                                  href={`/account/orders/${order.orderNumber}`}
+                                  className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground transition hover:text-foreground hover:underline"
+                                >
                                   {order.orderNumber}
-                                </p>
+                                </Link>
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`rounded-full px-2.5 py-1 text-[10px] font-medium ${
-                                  STATUS_STYLES[order.status] ??
-                                  "bg-muted text-muted-foreground"
-                                }`}
+                            <div className="flex flex-col items-end gap-1.5">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`rounded-full px-2.5 py-1 text-[10px] font-medium ${
+                                    STATUS_STYLES[order.status] ??
+                                    "bg-muted text-muted-foreground"
+                                  }`}
+                                >
+                                  {order.status === "RETURNED" && refundLabel
+                                    ? refundLabel
+                                    : (STATUS_COPY[order.status] ?? order.status)}
+                                </span>
+                                <span className="text-sm font-semibold">
+                                  {formatINR(order.totalAmount)}
+                                </span>
+                              </div>
+                              <Link
+                                href={`/account/orders/${order.orderNumber}`}
+                                className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
                               >
-                                {order.status === "RETURNED" && refundLabel
-                                  ? refundLabel
-                                  : (STATUS_COPY[order.status] ?? order.status)}
-                              </span>
-                              <span className="text-sm font-semibold">
-                                {formatINR(order.totalAmount)}
-                              </span>
+                                View order details
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </Link>
                             </div>
                           </div>
 
@@ -432,10 +395,27 @@ export function AccountOrdersPage() {
                                   <p className="text-[10px] text-muted-foreground">
                                     Qty {item.quantity} · {formatINR(item.total)}
                                   </p>
-                                  <p className="text-[9px] text-muted-foreground">
-                                    {item.returnPeriodDays > 0
-                                      ? `${item.returnPeriodDays}-day return period`
-                                      : "Non-returnable"}
+                                  <p
+                                    className={`text-[9px] ${
+                                      item.refund
+                                        ? item.refund.status === "SUCCESS"
+                                          ? "text-emerald-700"
+                                          : item.refund.status === "FAILED" ||
+                                              item.refund.status ===
+                                                "CANCELLED"
+                                            ? "text-destructive"
+                                            : "text-amber-700"
+                                        : "text-muted-foreground"
+                                    }`}
+                                  >
+                                    {item.refund
+                                      ? (REFUND_COPY[item.refund.status] ??
+                                        item.refund.status)
+                                      : item.returnPeriodDays > 0
+                                        ? item.returnDeadline
+                                          ? `Return by ${formatDate(item.returnDeadline)}`
+                                          : `${item.returnPeriodDays}-day return period`
+                                        : "Non-returnable"}
                                   </p>
                                 </div>
                               </div>
@@ -489,68 +469,73 @@ export function AccountOrdersPage() {
                                   </span>
                                 )}
                             </div>
-                          ) : (
+                          ) : null}
+
+                          {returnableItems.length > 0 ? (
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
                               <div className="flex items-start gap-2 text-[11px] text-muted-foreground">
                                 <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                                 <div>
-                                  {order.status === "DELIVERED" &&
-                                  order.returnDeadline ? (
-                                    returnable ? (
-                                      <>
-                                        <p className="font-medium text-foreground">
-                                          Return window open
-                                        </p>
-                                        <p>
-                                          Return by{" "}
-                                          {formatDate(order.returnDeadline)}
-                                          {remaining !== null
-                                            ? ` · ${remaining} day${remaining === 1 ? "" : "s"} left`
-                                            : ""}
-                                        </p>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <p className="font-medium text-foreground">
-                                          Return window closed
-                                        </p>
-                                        <p>
-                                          Closed on{" "}
-                                          {formatDate(order.returnDeadline)}.
-                                        </p>
-                                      </>
-                                    )
-                                  ) : order.returnPeriodDays > 0 ? (
+                                  <p className="font-medium text-foreground">
+                                    {returnableItems.length} item
+                                    {returnableItems.length === 1 ? "" : "s"} can
+                                    still be returned
+                                  </p>
+                                  {nextReturnDeadline && (
                                     <p>
-                                      {order.returnPeriodDays}-day return window
-                                      starts after delivery.
+                                      Return by{" "}
+                                      {formatDate(nextReturnDeadline)}
+                                      {remaining !== null
+                                        ? ` · ${remaining} day${remaining === 1 ? "" : "s"} left`
+                                        : ""}
                                     </p>
-                                  ) : (
-                                    <p>This order is not eligible for returns.</p>
                                   )}
                                 </div>
                               </div>
 
-                              {returnable && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => openReturn(order)}
-                                  className="cursor-pointer rounded-full"
+                              <Button
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                className="cursor-pointer rounded-full"
+                              >
+                                <Link
+                                  href={`/account/orders/${order.orderNumber}`}
                                 >
                                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                                  Return or refund
-                                </Button>
-                              )}
+                                  Return items
+                                </Link>
+                              </Button>
                             </div>
-                          )}
-
-                          {expired && !returnable && !order.refund && (
-                            <p className="mt-2 text-[10px] text-muted-foreground">
-                              Returns are no longer available for this order.
-                            </p>
-                          )}
+                          ) : !order.refund &&
+                            !order.items.some((item) => item.refund) ? (
+                            <div className="mt-4 flex items-start gap-2 border-t border-border/70 pt-3 text-[11px] text-muted-foreground">
+                              <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <div>
+                                {order.status === "DELIVERED" &&
+                                order.returnDeadline ? (
+                                  <>
+                                    <p className="font-medium text-foreground">
+                                      Return window closed
+                                    </p>
+                                    <p>
+                                      Closed on{" "}
+                                      {formatDate(order.returnDeadline)}.
+                                    </p>
+                                  </>
+                                ) : order.returnPeriodDays > 0 ? (
+                                  <p>
+                                    The {order.returnPeriodDays}-day return
+                                    window starts after delivery.
+                                  </p>
+                                ) : (
+                                  <p>
+                                    This order is not eligible for returns.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          ) : null}
                         </article>
                       );
                     })}
@@ -589,99 +574,6 @@ export function AccountOrdersPage() {
           </div>
         )}
       </main>
-
-      <Dialog
-        open={Boolean(returnTarget)}
-        onOpenChange={(open) => {
-          if (!open && !returning) setReturnTarget(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Return order {returnTarget?.orderNumber}</DialogTitle>
-            <DialogDescription>
-              {returnTarget?.store.name} · {returnTarget ? formatINR(returnTarget.totalAmount) : ""}
-              {returnTarget?.returnDeadline
-                ? ` · return by ${formatDate(returnTarget.returnDeadline)}`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="rounded-xl border border-border bg-muted/30 p-3 text-[11px] text-muted-foreground">
-              The seller will arrange the return. Once approved, the full order
-              amount is refunded to your original payment method, usually within
-              5–7 business days.
-            </div>
-
-            <div>
-              <p className="mb-2 text-xs font-medium text-foreground">
-                Why are you returning this order?
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {RETURN_REASONS.map((reason) => (
-                  <button
-                    key={reason}
-                    type="button"
-                    onClick={() => setReturnReason(reason)}
-                    className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
-                      returnReason === reason
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border text-muted-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {reason}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="return-notes"
-                className="text-xs font-medium text-foreground"
-              >
-                Additional details{" "}
-                <span className="text-muted-foreground">(optional)</span>
-              </label>
-              <textarea
-                id="return-notes"
-                value={returnNotes}
-                onChange={(event) => setReturnNotes(event.target.value)}
-                rows={3}
-                maxLength={350}
-                placeholder="Tell the seller what happened so they can process the return quickly."
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={returning}
-              onClick={() => setReturnTarget(null)}
-              className="cursor-pointer rounded-full"
-            >
-              Keep order
-            </Button>
-            <Button
-              type="button"
-              disabled={returning}
-              onClick={() => void submitReturn()}
-              className="cursor-pointer rounded-full"
-            >
-              {returning ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-              ) : (
-                <RotateCcw className="mr-1.5 h-4 w-4" />
-              )}
-              {returning ? "Starting refund…" : "Request return & refund"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

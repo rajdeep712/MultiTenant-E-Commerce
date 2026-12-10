@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import {
   getBuyerOrderDetail,
   getBuyerOrders,
+  requestBuyerItemReturn,
   requestBuyerReturn,
 } from "../services/buyerOrder.service.js";
 import { AppError } from "../utils/appError.js";
@@ -51,6 +52,33 @@ export const requestBuyerReturnController = async (
       : undefined;
 
   const data = await requestBuyerReturn(userId, orderNumber, reason);
+  return res
+    .status(200)
+    .json(successResponse("Return requested. Refund started.", data));
+};
+
+export const requestBuyerItemReturnController = async (
+  req: Request,
+  res: Response,
+) => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError("Unauthorized.", "UNAUTHORIZED", 401);
+  }
+
+  const orderNumber = String(req.params.orderNumber);
+  const itemId = String(req.params.itemId);
+  const reason =
+    typeof req.body?.reason === "string"
+      ? req.body.reason.trim().slice(0, 500)
+      : undefined;
+
+  const data = await requestBuyerItemReturn(
+    userId,
+    orderNumber,
+    itemId,
+    reason,
+  );
   return res
     .status(200)
     .json(successResponse("Return requested. Refund started.", data));

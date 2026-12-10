@@ -7,6 +7,12 @@ import productRouter from "./routes/product.routes.js";
 import dashboardRouter from "./routes/dashboard.routes.js";
 import marketplaceRouter from "./routes/marketplace.routes.js";
 import cartRouter from "./routes/cart.routes.js";
+import checkoutRouter from "./routes/checkout.routes.js";
+import orderRouter from "./routes/order.routes.js";
+import webhookRouter from "./routes/webhook.routes.js";
+import addressRouter from "./routes/address.routes.js";
+import locationRouter from "./routes/location.routes.js";
+import adminRouter from "./routes/admin.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import cors from "cors";
 import { serverAdapter } from "../bullBoard.js";
@@ -18,6 +24,8 @@ app.use(cors({
     credentials: true,
 }));
 app.use(cookieParser());
+// Cashfree signs the exact raw bytes, so this mount must precede express.json().
+app.use("/api/webhooks", express.raw({ type: () => true, limit: "2mb" }), webhookRouter);
 app.use(express.json());
 app.get("/", (req, res) => {
     res.send("Hello World 123");
@@ -29,6 +37,11 @@ app.use("/api/dashboard", productRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/marketplace", marketplaceRouter);
 app.use("/api/cart", cartRouter);
+app.use("/api/checkout", checkoutRouter);
+app.use("/api/orders", orderRouter);
+app.use("/api/addresses", addressRouter);
+app.use("/api/location", locationRouter);
+app.use("/api/admin", adminRouter);
 app.use("/admin/queues", serverAdapter.getRouter());
 app.use(errorHandler);
 app.listen(PORT, () => {

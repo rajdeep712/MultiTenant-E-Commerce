@@ -14,6 +14,14 @@ export const authenticate = (req, res, next) => {
         return res.status(401).json(errorResponse("Invalid or expired access token.", "ACCESS_TOKEN_INVALID", 401));
     }
 };
+export const requireAdmin = (req, res, next) => {
+    if (req.user?.role !== "ADMIN") {
+        return res
+            .status(403)
+            .json(errorResponse("Admin access required.", "ADMIN_REQUIRED", 403));
+    }
+    next();
+};
 export const signupFormValidate = (req, res, next) => {
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+.[a-zA-Z]{2,}$/;
     const passwordRegex = /.{8,}/;

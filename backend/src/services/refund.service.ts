@@ -1,7 +1,10 @@
+import type { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import {
+  CashfreeApiError,
   createCashfreeRefund,
   getCashfreeEnvironment,
+  getCashfreeRefund,
 } from "../integrations/cashfree/client.js";
 import type {
   CashfreeRefundEntity,
@@ -11,9 +14,14 @@ import { AppError } from "../utils/appError.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-const mapRefundStatus = (
-  status: string | undefined,
-): "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | "CANCELLED" => {
+type LocalRefundStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "SUCCESS"
+  | "FAILED"
+  | "CANCELLED";
+
+const mapRefundStatus = (status: string | undefined): LocalRefundStatus => {
   switch ((status || "").toUpperCase()) {
     case "SUCCESS":
       return "SUCCESS";
@@ -33,7 +41,7 @@ const mapRefundStatus = (
 };
 
 const paymentStatusForRefund = (
-  status: "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | "CANCELLED",
+  status: LocalRefundStatus,
 ): "REFUND_PENDING" | "REFUNDED" | "REFUND_FAILED" => {
   if (status === "SUCCESS") return "REFUNDED";
   if (status === "FAILED" || status === "CANCELLED") return "REFUND_FAILED";
@@ -56,6 +64,115 @@ interface RefundRequestOptions {
   /** When supplied, the order must belong to this buyer. */
   buyerId?: string;
 }
+
+interface ItemRefundOptions {
+  buyerId?: string;
+}
+
+const applySettlementDeduction = async (
+  tx: Prisma.TransactionClient,
+  settlementId: string,
+  refundAmount: number,
+) => {
+  const rows = await tx.$queryRaw<
+    { amount: unknown; refundedAmount: unknown; status: string }[]
+  >`SELECT "amount", "refundedAmount", "status" FROM "Settlement" WHERE "id" = ${settlementId} FOR UPDATE`;
+  const settlement = rows[0];
+  if (!settlement) return;
+
+  const currentAmount = round2(Number(settlement.amount));
+  const deduction = round2(
+    Math.min(currentAmount, Math.max(0, refundAmount)),
+  );
+  if (deduction <= 0) return;
+
+  const remaining = round2(currentAmount - deduction);
+  await tx.settlement.update({
+    where: { id: settlementId },
+    data: {
+      amount: remaining,
+      refundedAmount: round2(
+        Number(settlement.refundedAmount) + deduction,
+      ),
+      ...(remaining <= 0
+        ? { status: settlementStatusForRefund(settlement.status) }
+        : {}),
+    },
+  });
+};
+
+const syncOrderReturnStatus = async (
+  tx: Prisma.TransactionClient,
+  orderId: string,
+) => {
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: {
+      status: true,
+      items: {
+        select: {
+          id: true,
+          refund: {
+            select: { status: true, cfRefundId: true },
+          },
+        },
+      },
+      refunds: {
+        where: { orderItemId: null },
+        select: { id: true },
+      },
+    },
+  });
+
+  if (!order || order.refunds.length > 0 || order.items.length === 0) return;
+
+  const itemRefunds = order.items.map((item) => item.refund);
+  if (itemRefunds.some((refund) => !refund)) return;
+
+  const statuses = itemRefunds.map((refund) => refund!.status);
+  const hasProcessing = statuses.some(
+    (status) => status === "PENDING" || status === "PROCESSING",
+  );
+  const allSucceeded = statuses.every((status) => status === "SUCCESS");
+
+  if (hasProcessing) {
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: "RETURNED",
+        paymentStatus: "REFUND_PENDING",
+        refundedAt: null,
+      },
+    });
+    return;
+  }
+
+  if (allSucceeded) {
+    const reference =
+      itemRefunds.find((refund) => refund?.cfRefundId)?.cfRefundId ?? null;
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: "RETURNED",
+        paymentStatus: "REFUNDED",
+        refundedAt: new Date(),
+        refundReference: reference,
+      },
+    });
+    return;
+  }
+
+  await tx.order.update({
+    where: { id: orderId },
+    data: {
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      refundedAt: null,
+    },
+  });
+};
 
 /**
  * Initiates a real Cashfree refund for one internal store order, persists the
@@ -93,8 +210,7 @@ export const initiateOrderRefund = async (
       items: { select: { returnPeriodDays: true } },
       refunds: {
         orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { status: true },
+        select: { status: true, orderItemId: true },
       },
     },
   });
@@ -103,13 +219,30 @@ export const initiateOrderRefund = async (
     throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
   }
 
+  const latestOrderRefund = order.refunds.find(
+    (refund) => !refund.orderItemId,
+  );
   const terminalStatus = kind === "RETURN" ? "RETURNED" : "CANCELLED";
-  if (order.status === terminalStatus && order.refunds[0]) {
+  if (order.status === terminalStatus && latestOrderRefund) {
     // A double-click must not create a second Cashfree refund request.
-    return order.refunds[0].status;
+    return latestOrderRefund.status;
   }
 
   if (kind === "RETURN") {
+    const hasOpenItemReturn = order.refunds.some(
+      (refund) =>
+        refund.orderItemId &&
+        refund.status !== "FAILED" &&
+        refund.status !== "CANCELLED",
+    );
+    if (hasOpenItemReturn) {
+      throw new AppError(
+        "This order already has item-level returns. Return the remaining items from the order page.",
+        "ITEM_RETURNS_REQUIRED",
+        409,
+      );
+    }
+
     if (order.status !== "DELIVERED" || order.paymentStatus !== "PAID") {
       throw new AppError(
         "Only delivered orders with confirmed payment can be returned.",
@@ -240,6 +373,7 @@ export const initiateOrderRefund = async (
           checkoutId: order.checkout!.id,
           orderId: order.id,
           cfRefundId,
+          merchantRefundId: refundId,
           cfOrderId: order.checkout!.cashfreeOrderId,
           amount: order.totalAmount,
           currency: order.currency,
@@ -292,6 +426,349 @@ export const initiateOrderRefund = async (
 };
 
 /**
+ * Initiates an item-level return. Cashfree receives only the item total in
+ * refund_splits so the seller's original split is debited for that item.
+ */
+export const initiateItemRefund = async (
+  storeId: string,
+  orderNumber: string,
+  itemId: string,
+  reason?: string,
+  options: ItemRefundOptions = {},
+) => {
+  const order = await prisma.order.findFirst({
+    where: {
+      storeId,
+      orderNumber,
+      ...(options.buyerId ? { buyerId: options.buyerId } : {}),
+    },
+    include: {
+      checkout: {
+        select: {
+          id: true,
+          cashfreeOrderId: true,
+          cashfreeEnv: true,
+          stores: {
+            where: { storeId },
+            select: { vendorId: true, totalAmount: true },
+          },
+        },
+      },
+      settlement: {
+        select: {
+          id: true,
+          status: true,
+          amount: true,
+          refundedAmount: true,
+        },
+      },
+      items: {
+        include: {
+          refund: {
+            select: {
+              id: true,
+              status: true,
+              amount: true,
+              cfRefundId: true,
+              merchantRefundId: true,
+              updatedAt: true,
+            },
+          },
+          variant: {
+            select: {
+              name: true,
+              productGroup: { select: { title: true } },
+            },
+          },
+        },
+      },
+      refunds: {
+        where: { orderItemId: null },
+        select: { status: true },
+      },
+    },
+  });
+
+  if (!order) {
+    throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
+  }
+
+  const item = order.items.find((entry) => entry.id === itemId);
+  if (!item) {
+    throw new AppError("Order item not found.", "ORDER_ITEM_NOT_FOUND", 404);
+  }
+
+  const existingRefund = item.refund;
+  if (
+    existingRefund &&
+    existingRefund.status !== "FAILED" &&
+    existingRefund.status !== "CANCELLED"
+  ) {
+    return existingRefund.status;
+  }
+
+  if (
+    order.refunds.some(
+      (refund) =>
+        refund.status === "PENDING" ||
+        refund.status === "PROCESSING" ||
+        refund.status === "SUCCESS",
+    )
+  ) {
+    throw new AppError(
+      "This order already has an order-level refund in progress.",
+      "ORDER_REFUNDED",
+      409,
+    );
+  }
+
+  const retrying = Boolean(existingRefund);
+  const orderReturnable =
+    (order.status === "DELIVERED" && order.paymentStatus === "PAID") ||
+    (retrying &&
+      order.status === "DELIVERED" &&
+      (order.paymentStatus === "REFUND_PENDING" ||
+        order.paymentStatus === "REFUND_FAILED")) ||
+    (retrying &&
+      order.status === "RETURNED" &&
+      (order.paymentStatus === "PAID" ||
+        order.paymentStatus === "REFUND_PENDING" ||
+        order.paymentStatus === "REFUND_FAILED"));
+
+  if (!orderReturnable) {
+    throw new AppError(
+      "Only delivered orders with confirmed payment can have items returned.",
+      "ORDER_NOT_RETURNABLE",
+      409,
+    );
+  }
+
+  if (item.returnPeriodDays <= 0) {
+    throw new AppError(
+      "This item is not eligible for returns.",
+      "RETURN_NOT_AVAILABLE",
+      409,
+    );
+  }
+
+  if (!order.deliveredAt) {
+    throw new AppError(
+      "The delivery date is missing, so the return window cannot be verified.",
+      "RETURN_WINDOW_UNAVAILABLE",
+      409,
+    );
+  }
+
+  const returnDeadline = new Date(
+    order.deliveredAt.getTime() + item.returnPeriodDays * DAY_MS,
+  );
+
+  if (Date.now() > returnDeadline.getTime()) {
+    throw new AppError(
+      `The return window for this item closed on ${returnDeadline.toLocaleDateString(
+        "en-IN",
+        { day: "numeric", month: "short", year: "numeric" },
+      )}.`,
+      "RETURN_WINDOW_EXPIRED",
+      409,
+    );
+  }
+
+  if (!order.checkout?.cashfreeOrderId) {
+    throw new AppError(
+      "This order has no Cashfree payment reference and cannot be refunded online.",
+      "REFUND_NOT_AVAILABLE",
+      409,
+    );
+  }
+
+  if (
+    order.checkout.cashfreeEnv &&
+    order.checkout.cashfreeEnv !== getCashfreeEnvironment().toUpperCase()
+  ) {
+    throw new AppError(
+      "This order belongs to a different payment environment.",
+      "REFUND_ENV_MISMATCH",
+      409,
+    );
+  }
+
+  const checkoutStore = order.checkout.stores[0];
+  if (!checkoutStore?.vendorId) {
+    throw new AppError(
+      "This order was not split to a Cashfree vendor. Refund it manually from Cashfree.",
+      "REFUND_SPLIT_UNAVAILABLE",
+      409,
+    );
+  }
+
+  const itemAmount = round2(Number(item.total));
+  if (itemAmount <= 0) {
+    throw new AppError(
+      "This item has no refundable amount.",
+      "REFUND_AMOUNT_INVALID",
+      409,
+    );
+  }
+
+  if (itemAmount - round2(Number(checkoutStore.totalAmount)) > 0.009) {
+    throw new AppError(
+      "The stored payment split does not cover this item.",
+      "REFUND_SPLIT_MISMATCH",
+      409,
+    );
+  }
+
+  const alreadyRefunded = order.items.reduce((sum, entry) => {
+    if (entry.id === item.id) return sum;
+    const refund = entry.refund;
+    if (
+      refund &&
+      (refund.status === "PENDING" ||
+        refund.status === "PROCESSING" ||
+        refund.status === "SUCCESS")
+    ) {
+      return sum + round2(Number(refund.amount));
+    }
+    return sum;
+  }, 0);
+
+  if (
+    alreadyRefunded + itemAmount - round2(Number(checkoutStore.totalAmount)) >
+    0.009
+  ) {
+    throw new AppError(
+      "The refund amount would exceed the captured payment for this store.",
+      "REFUND_AMOUNT_EXCEEDED",
+      409,
+    );
+  }
+
+  const refundSplits: CashfreeVendorSplit[] = [
+    { vendor_id: checkoutStore.vendorId, amount: itemAmount },
+  ];
+
+  if (existingRefund?.merchantRefundId) {
+    let previous: CashfreeRefundEntity | null = null;
+    try {
+      previous = await getCashfreeRefund(
+        order.checkout.cashfreeOrderId,
+        existingRefund.merchantRefundId,
+      );
+    } catch (error) {
+      if (!(error instanceof CashfreeApiError) || error.status !== 404) {
+        throw error;
+      }
+    }
+
+    if (previous) {
+      const previousStatus = mapRefundStatus(previous.refund_status);
+      if (previousStatus !== "FAILED" && previousStatus !== "CANCELLED") {
+        await applyRefundUpdate(previous);
+        return previousStatus;
+      }
+    }
+  }
+
+  const refundId = existingRefund
+    ? `rfi_${item.id.slice(-12)}_${existingRefund.updatedAt.getTime().toString(36)}`
+    : `rfi_${item.id}`;
+  const itemTitle =
+    item.variant?.productGroup.title ?? item.variant?.name ?? "item";
+  const trimmedReason = reason?.trim() ?? "";
+  const refundNote = (
+    trimmedReason.length >= 3
+      ? trimmedReason
+      : `Return: ${itemTitle}`
+  ).slice(0, 100);
+
+  const refundEntity = await createCashfreeRefund(
+    order.checkout.cashfreeOrderId,
+    {
+      refund_id: refundId,
+      refund_amount: itemAmount,
+      refund_note: refundNote,
+      refund_splits: refundSplits,
+    },
+    refundId,
+  );
+
+  const status = mapRefundStatus(refundEntity.refund_status);
+  const cfRefundId = refundEntity.cf_refund_id
+    ? String(refundEntity.cf_refund_id)
+    : null;
+  const now = new Date();
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const refundData = {
+        checkoutId: order.checkout!.id,
+        orderId: order.id,
+        orderItemId: item.id,
+        cfRefundId,
+        merchantRefundId: refundId,
+        cfOrderId: order.checkout!.cashfreeOrderId,
+        amount: itemAmount,
+        currency: order.currency,
+        status,
+        reason: reason?.trim() || null,
+        refundSplits: refundSplits as object,
+        rawPayload: refundEntity as object,
+        initiatedAt: now,
+        completedAt: status === "SUCCESS" ? now : null,
+      };
+
+      let alreadySucceeded = false;
+
+      if (existingRefund) {
+        const locked = await tx.$queryRaw<{ status: string }[]>`
+          SELECT "status" FROM "Refund" WHERE "id" = ${existingRefund.id} FOR UPDATE
+        `;
+        alreadySucceeded = locked[0]?.status === "SUCCESS";
+
+        if (locked[0]) {
+          await tx.refund.update({
+            where: { id: existingRefund.id },
+            data: refundData,
+          });
+        } else {
+          await tx.refund.create({ data: refundData });
+        }
+      } else {
+        await tx.refund.create({ data: refundData });
+      }
+
+      await syncOrderReturnStatus(tx, order.id);
+
+      if (status === "SUCCESS" && !alreadySucceeded && order.settlement) {
+        await applySettlementDeduction(
+          tx,
+          order.settlement.id,
+          itemAmount,
+        );
+      }
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      const existing = await prisma.refund.findFirst({
+        where: {
+          OR: [
+            ...(cfRefundId ? [{ cfRefundId }] : []),
+            { merchantRefundId: refundId },
+            { orderItemId: item.id },
+          ],
+        },
+        select: { status: true },
+      });
+      if (existing) return existing.status;
+    }
+    throw error;
+  }
+
+  return status;
+};
+
+/**
  * Applies a refund status webhook/response to local records. Idempotent.
  */
 export const applyRefundUpdate = async (
@@ -309,11 +786,13 @@ export const applyRefundUpdate = async (
     where: {
       ...(cfRefundId
         ? { cfRefundId }
-        : merchantOrderId
-          ? { orderId: merchantOrderId, cfOrderId: orderId ?? undefined }
-          : orderId
-            ? { checkout: { cashfreeOrderId: orderId } }
-            : { id: "__no_match__" }),
+        : merchantRefundId
+          ? { merchantRefundId }
+          : merchantOrderId
+            ? { orderId: merchantOrderId, cfOrderId: orderId ?? undefined }
+            : orderId
+              ? { checkout: { cashfreeOrderId: orderId } }
+              : { id: "__no_match__" }),
     },
     orderBy: { createdAt: "desc" },
     include: { order: { include: { settlement: true } } },
@@ -322,6 +801,13 @@ export const applyRefundUpdate = async (
   if (!refund) return false;
   if (merchantOrderId && refund.orderId !== merchantOrderId) return false;
   if (orderId && refund.cfOrderId && refund.cfOrderId !== orderId) return false;
+  if (
+    merchantRefundId &&
+    refund.merchantRefundId &&
+    refund.merchantRefundId !== merchantRefundId
+  ) {
+    return false;
+  }
 
   const incomingAmount = refundEntity.refund_amount;
   if (incomingAmount != null) {
@@ -362,10 +848,24 @@ export const applyRefundUpdate = async (
   }
 
   await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ status: string }[]>`
+      SELECT "status" FROM "Refund" WHERE "id" = ${refund.id} FOR UPDATE
+    `;
+    const previousStatus = locked[0]?.status ?? refund.status;
+
+    if (previousStatus === "SUCCESS" && status !== "SUCCESS") return;
+    if (
+      (previousStatus === "FAILED" || previousStatus === "CANCELLED") &&
+      (status === "PENDING" || status === "PROCESSING")
+    ) {
+      return;
+    }
+
     await tx.refund.update({
       where: { id: refund.id },
       data: {
         cfRefundId: cfRefundId ?? refund.cfRefundId,
+        merchantRefundId: merchantRefundId ?? refund.merchantRefundId,
         status,
         rawPayload: refundEntity as object,
         completedAt: status === "SUCCESS" ? now : refund.completedAt,
@@ -373,23 +873,43 @@ export const applyRefundUpdate = async (
     });
 
     if (refund.orderId) {
-      await tx.order.update({
-        where: { id: refund.orderId },
-        data: {
-          paymentStatus: paymentStatusForRefund(status),
-          refundedAt: status === "SUCCESS" ? now : null,
-          refundReference:
-            cfRefundId ?? refundEntity.refund_id ?? refund.order?.refundReference,
-        },
-      });
+      if (refund.orderItemId) {
+        await syncOrderReturnStatus(tx, refund.orderId);
 
-      if (refund.order?.settlement) {
-        await tx.settlement.update({
-          where: { id: refund.order.settlement.id },
+        if (
+          status === "SUCCESS" &&
+          previousStatus !== "SUCCESS" &&
+          refund.order?.settlement
+        ) {
+          await applySettlementDeduction(
+            tx,
+            refund.order.settlement.id,
+            round2(Number(refund.amount)),
+          );
+        }
+      } else {
+        await tx.order.update({
+          where: { id: refund.orderId },
           data: {
-            status: settlementStatusForRefund(refund.order.settlement.status),
+            paymentStatus: paymentStatusForRefund(status),
+            refundedAt: status === "SUCCESS" ? now : null,
+            refundReference:
+              cfRefundId ??
+              refundEntity.refund_id ??
+              refund.order?.refundReference,
           },
         });
+
+        if (refund.order?.settlement) {
+          await tx.settlement.update({
+            where: { id: refund.order.settlement.id },
+            data: {
+              status: settlementStatusForRefund(
+                refund.order.settlement.status,
+              ),
+            },
+          });
+        }
       }
     }
   });

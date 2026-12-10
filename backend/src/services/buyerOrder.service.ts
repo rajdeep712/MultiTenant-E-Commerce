@@ -1,6 +1,9 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
-import { initiateOrderRefund } from "./refund.service.js";
+import {
+  initiateItemRefund,
+  initiateOrderRefund,
+} from "./refund.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,6 +19,9 @@ export interface BuyerOrderItem {
   unitPrice: number;
   total: number;
   returnPeriodDays: number;
+  returnDeadline: string | null;
+  canReturn: boolean;
+  refund: BuyerRefund | null;
 }
 
 export interface BuyerRefund {
@@ -62,6 +68,83 @@ const maxReturnDays = (order: {
     ...order.items.map((item) => item.returnPeriodDays),
   );
 
+const itemReturnDeadline = (
+  deliveredAt: Date | null,
+  returnPeriodDays: number,
+): string | null =>
+  deliveredAt && returnPeriodDays > 0
+    ? new Date(deliveredAt.getTime() + returnPeriodDays * DAY_MS).toISOString()
+    : null;
+
+const toBuyerRefund = (
+  refund:
+    | {
+        status: string;
+        amount: unknown;
+        cfRefundId: string | null;
+        initiatedAt: Date | null;
+        completedAt: Date | null;
+        reason: string | null;
+      }
+    | null
+    | undefined,
+): BuyerRefund | null =>
+  refund
+    ? {
+        status: refund.status,
+        amount: round2(Number(refund.amount)),
+        reference: refund.cfRefundId,
+        requestedAt: refund.initiatedAt?.toISOString() ?? null,
+        completedAt: refund.completedAt?.toISOString() ?? null,
+        reason: refund.reason,
+      }
+    : null;
+
+const canReturnItem = (
+  order: {
+    status: string;
+    paymentStatus: string;
+    deliveredAt: Date | null;
+  },
+  item: {
+    returnPeriodDays: number;
+    refund: { status: string } | null;
+  },
+  now: number,
+) => {
+  if (item.returnPeriodDays <= 0 || !order.deliveredAt) return false;
+
+  const deadline =
+    order.deliveredAt.getTime() + item.returnPeriodDays * DAY_MS;
+  if (now > deadline) return false;
+
+  const refund = item.refund;
+  if (refund && refund.status !== "FAILED" && refund.status !== "CANCELLED") {
+    return false;
+  }
+
+  if (order.status === "DELIVERED") {
+    return (
+      order.paymentStatus === "PAID" ||
+      Boolean(refund && order.paymentStatus !== "REFUNDED")
+    );
+  }
+
+  if (
+    order.status === "RETURNED" &&
+    refund &&
+    (refund.status === "FAILED" || refund.status === "CANCELLED")
+  ) {
+    return (
+      order.paymentStatus === "PAID" ||
+      order.paymentStatus === "REFUND_PENDING" ||
+      order.paymentStatus === "REFUND_FAILED"
+    );
+  }
+
+  return false;
+};
+
 export const getBuyerOrders = async (
   buyerId: string,
   options: { page: number; limit: number },
@@ -78,6 +161,7 @@ export const getBuyerOrders = async (
         store: { select: { name: true, slug: true, logo: true } },
         refunds: {
           orderBy: { createdAt: "desc" },
+          where: { orderItemId: null },
           take: 1,
           select: {
             status: true,
@@ -90,6 +174,16 @@ export const getBuyerOrders = async (
         },
         items: {
           include: {
+            refund: {
+              select: {
+                status: true,
+                amount: true,
+                cfRefundId: true,
+                initiatedAt: true,
+                completedAt: true,
+                reason: true,
+              },
+            },
             variant: {
               select: {
                 name: true,
@@ -124,8 +218,6 @@ export const getBuyerOrders = async (
         Boolean(returnDeadline) &&
         now <= returnDeadline!.getTime();
 
-      const refund = order.refunds[0];
-
       return {
         orderNumber: order.orderNumber,
         checkoutId: order.checkoutId,
@@ -139,16 +231,7 @@ export const getBuyerOrders = async (
         returnPeriodDays: returnDays,
         returnDeadline: returnDeadline?.toISOString() ?? null,
         canReturn,
-        refund: refund
-          ? {
-              status: refund.status,
-              amount: round2(Number(refund.amount)),
-              reference: refund.cfRefundId,
-              requestedAt: refund.initiatedAt?.toISOString() ?? null,
-              completedAt: refund.completedAt?.toISOString() ?? null,
-              reason: refund.reason,
-            }
-          : null,
+        refund: toBuyerRefund(order.refunds[0]),
         store: order.store,
         items: order.items.map((item) => ({
           id: item.id,
@@ -160,6 +243,12 @@ export const getBuyerOrders = async (
           unitPrice: round2(Number(item.unitPrice)),
           total: round2(Number(item.total)),
           returnPeriodDays: item.returnPeriodDays,
+          returnDeadline: itemReturnDeadline(
+            order.deliveredAt,
+            item.returnPeriodDays,
+          ),
+          canReturn: canReturnItem(order, item, now),
+          refund: toBuyerRefund(item.refund),
         })),
       };
     }),
@@ -337,9 +426,22 @@ export const getBuyerOrderDetail = async (
     where: { orderNumber, buyerId },
     include: {
       store: { select: { name: true, slug: true, logo: true } },
-      refunds: { orderBy: { createdAt: "desc" } },
+      refunds: {
+        orderBy: { createdAt: "desc" },
+        where: { orderItemId: null },
+      },
       items: {
         include: {
+          refund: {
+            select: {
+              status: true,
+              amount: true,
+              cfRefundId: true,
+              initiatedAt: true,
+              completedAt: true,
+              reason: true,
+            },
+          },
           variant: {
             select: {
               name: true,
@@ -386,13 +488,13 @@ export const getBuyerOrderDetail = async (
   const returnDeadline = order.deliveredAt
     ? new Date(order.deliveredAt.getTime() + returnDays * DAY_MS)
     : null;
-  const refund = order.refunds[0];
   const canReturn =
     order.status === "DELIVERED" &&
     order.paymentStatus === "PAID" &&
     returnDays > 0 &&
     Boolean(returnDeadline) &&
     Date.now() <= returnDeadline!.getTime();
+  const now = Date.now();
 
   const payment = order.checkout?.payments[0];
 
@@ -461,16 +563,7 @@ export const getBuyerOrderDetail = async (
       requestedAt: item.initiatedAt?.toISOString() ?? null,
       completedAt: item.completedAt?.toISOString() ?? null,
     })),
-    refund: refund
-      ? {
-          status: refund.status,
-          amount: round2(Number(refund.amount)),
-          reference: refund.cfRefundId,
-          requestedAt: refund.initiatedAt?.toISOString() ?? null,
-          completedAt: refund.completedAt?.toISOString() ?? null,
-          reason: refund.reason,
-        }
-      : null,
+    refund: toBuyerRefund(order.refunds[0]),
     store: order.store,
     items: order.items.map((item) => ({
       id: item.id,
@@ -482,6 +575,12 @@ export const getBuyerOrderDetail = async (
       unitPrice: round2(Number(item.unitPrice)),
       total: round2(Number(item.total)),
       returnPeriodDays: item.returnPeriodDays,
+      returnDeadline: itemReturnDeadline(
+        order.deliveredAt,
+        item.returnPeriodDays,
+      ),
+      canReturn: canReturnItem(order, item, now),
+      refund: toBuyerRefund(item.refund),
     })),
   };
 };
@@ -505,6 +604,32 @@ export const requestBuyerReturn = async (
     orderNumber,
     reason,
     { kind: "RETURN", buyerId },
+  );
+
+  return { status };
+};
+
+export const requestBuyerItemReturn = async (
+  buyerId: string,
+  orderNumber: string,
+  itemId: string,
+  reason?: string,
+) => {
+  const order = await prisma.order.findFirst({
+    where: { orderNumber, buyerId },
+    select: { storeId: true },
+  });
+
+  if (!order) {
+    throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
+  }
+
+  const status = await initiateItemRefund(
+    order.storeId,
+    orderNumber,
+    itemId,
+    reason,
+    { buyerId },
   );
 
   return { status };

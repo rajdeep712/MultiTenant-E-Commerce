@@ -19,6 +19,7 @@ import {
   shipOrderController,
   deliverOrderController,
   getSettlementsController,
+  getSettlementDetailController,
   getCustomersController,
   getCustomerDetailController,
   getCustomerMetricsController,
@@ -42,6 +43,10 @@ dashboardRouter.get("/stores", authenticate, getStoresController);
 dashboardRouter.use(authenticate, dashboardGuard);
 
 dashboardRouter.get("/settlements", getSettlementsController);
+dashboardRouter.get(
+  "/settlements/:settlementId",
+  getSettlementDetailController,
+);
 dashboardRouter.get("/orders", getOrdersController);
 dashboardRouter.get("/order-metrics", getOrderMetricsController);
 dashboardRouter.get("/order-counts", getOrderCountsController);

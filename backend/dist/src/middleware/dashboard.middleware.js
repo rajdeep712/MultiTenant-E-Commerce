@@ -7,14 +7,34 @@ export const dashboardGuard = async (req, res, next) => {
             .status(401)
             .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
     }
-    const store = await prisma.store.findFirst({
-        where: { ownerId: userId },
-        select: { id: true, name: true, slug: true },
-    });
+    const requestedStoreId = req.header("x-store-id")?.trim();
+    const store = requestedStoreId
+        ? await prisma.store.findFirst({
+            where: {
+                id: requestedStoreId,
+                OR: [
+                    { ownerId: userId },
+                    { members: { some: { userId } } },
+                ],
+            },
+            select: { id: true, name: true, slug: true },
+        })
+        : await prisma.store.findFirst({
+            where: {
+                OR: [
+                    { ownerId: userId },
+                    { members: { some: { userId } } },
+                ],
+            },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, name: true, slug: true },
+        });
     if (!store) {
         return res
             .status(403)
-            .json(errorResponse("No store found. Complete seller onboarding first.", "STORE_NOT_FOUND", 403));
+            .json(errorResponse(requestedStoreId
+            ? "You do not have access to this store."
+            : "No store found. Complete seller onboarding first.", requestedStoreId ? "STORE_ACCESS_DENIED" : "STORE_NOT_FOUND", 403));
     }
     req.store = store;
     next();

@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { OrderStatusBadge } from "@/temp/seller-dashboard-data";
 import { PaymentStatusBadge } from "@/components/seller/dashboard/payment-status-badge";
 import { OrderActionButtons } from "@/components/seller/dashboard/order-action-buttons";
+import { ItemRefundTag } from "@/components/seller/dashboard/refund-state-tag";
 import { formatCurrency, formatDate, titleCase } from "@/lib/format";
 import type { OrderListItem } from "@/lib/dashboard-types";
 import type { OrderActionKind } from "@/hooks/use-order-actions";
@@ -84,7 +85,21 @@ export function OrdersTable({ rows, loading, limit, actions }: OrdersTableProps)
                 <td className="p-3 hidden lg:table-cell">
                   <PaymentStatusBadge status={o.paymentStatus} />
                 </td>
-                <td className="p-3"><OrderStatusBadge status={titleCase(o.status)} /></td>
+                <td className="p-3">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <OrderStatusBadge status={titleCase(o.status)} />
+                    {o.itemRefundState && (
+                      <ItemRefundTag
+                        pending={o.itemRefundState === "PENDING"}
+                        count={
+                          o.itemRefundState === "PENDING"
+                            ? o.pendingRefundCount
+                            : o.refundedItemCount
+                        }
+                      />
+                    )}
+                  </div>
+                </td>
                 <td className="p-3 text-xs text-muted-foreground hidden sm:table-cell">{formatDate(o.createdAt)}</td>
                 <td className="p-3 text-right">
                   <div className="flex items-center justify-end gap-1">

@@ -636,30 +636,40 @@ export function CheckoutPage() {
     let checkoutCreated = false;
 
     try {
-      const idempotencyKey =
-        checkoutKeyRef.current ??
-        (checkoutKeyRef.current =
-          globalThis.crypto?.randomUUID?.() ??
-          `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const createCheckoutIntent = async (freshIntent = false) => {
+        if (freshIntent) checkoutKeyRef.current = null;
 
-      const response = await api.post(
-        "/checkout",
-        { addressId: selectedAddress.id },
-        { headers: { "Idempotency-Key": idempotencyKey } },
-      );
+        const idempotencyKey =
+          checkoutKeyRef.current ??
+          (checkoutKeyRef.current =
+            globalThis.crypto?.randomUUID?.() ??
+            `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-      if (!response.data.success) {
-        throw new Error(
-          response.data.message || "Could not start the payment.",
+        const response = await api.post(
+          "/checkout",
+          { addressId: selectedAddress.id },
+          { headers: { "Idempotency-Key": idempotencyKey } },
         );
-      }
 
-      const checkout = response.data.data as {
-        checkoutId: string;
-        status: string;
-        paymentSessionId: string | null;
-        cashfreeEnv: string | null;
+        if (!response.data.success) {
+          throw new Error(
+            response.data.message || "Could not start the payment.",
+          );
+        }
+
+        return response.data.data as {
+          checkoutId: string;
+          status: string;
+          paymentSessionId: string | null;
+          cashfreeEnv: string | null;
+        };
       };
+
+      let checkout = await createCheckoutIntent();
+
+      if (checkout.status === "FAILED" || checkout.status === "EXPIRED") {
+        checkout = await createCheckoutIntent(true);
+      }
 
       if (checkout.status === "PAID") {
         window.location.assign(
@@ -681,11 +691,59 @@ export function CheckoutPage() {
           checkout.cashfreeEnv === "PRODUCTION" ? "production" : "sandbox",
       });
 
-      await cashfree.checkout({
+      const result = await cashfree.checkout({
         paymentSessionId: checkout.paymentSessionId,
         redirectTarget: "_modal",
         returnUrl: `${window.location.origin}/checkout/verify?checkout_id=${checkout.checkoutId}`,
       });
+
+      if (result?.redirect) {
+        // Cashfree is handling the redirect (for example, an in-app browser).
+        return;
+      }
+
+      if (result?.error) {
+        // The modal was closed or the SDK failed. Cashfree can still report a
+        // successful payment after an error, so verify once before deciding.
+        let verifiedStatus: string | null = null;
+        try {
+          const verification = await api.get("/checkout/verify", {
+            params: { checkout_id: checkout.checkoutId },
+          });
+          if (verification.data.success) {
+            verifiedStatus =
+              (verification.data.data as { status?: string } | undefined)
+                ?.status ?? null;
+          }
+        } catch {
+          setPaymentError(
+            "We could not confirm the payment. Check your orders before trying again.",
+          );
+          setPaying(false);
+          return;
+        }
+
+        if (verifiedStatus === "PAID") {
+          window.location.assign(
+            `/checkout/verify?checkout_id=${checkout.checkoutId}`,
+          );
+          return;
+        }
+
+        if (verifiedStatus === "FAILED" || verifiedStatus === "EXPIRED") {
+          checkoutKeyRef.current = null;
+        }
+
+        setPaymentError(
+          verifiedStatus === "EXPIRED"
+            ? "This payment session expired. Please try again."
+            : verifiedStatus === "FAILED"
+              ? "Payment did not complete. Your cart is unchanged. Please try again."
+              : "Payment was not completed. Your cart is unchanged. If money was debited, check your orders before trying again.",
+        );
+        setPaying(false);
+        return;
+      }
 
       window.location.assign(
         `/checkout/verify?checkout_id=${checkout.checkoutId}`,

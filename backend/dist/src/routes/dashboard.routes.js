@@ -1,11 +1,14 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
-import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsTopCustomersController, } from "../controllers/dashboard.controller.js";
+import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, shipOrderController, deliverOrderController, getSettlementsController, getSettlementDetailController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsTopCustomersController, } from "../controllers/dashboard.controller.js";
 const dashboardRouter = Router();
-// All dashboard analytics routes require authentication + store ownership
+// The store switcher must work before an active store is resolved.
+dashboardRouter.get("/stores", authenticate, getStoresController);
+// All remaining dashboard routes require authentication + store access.
 dashboardRouter.use(authenticate, dashboardGuard);
-dashboardRouter.get("/stores", getStoresController);
+dashboardRouter.get("/settlements", getSettlementsController);
+dashboardRouter.get("/settlements/:settlementId", getSettlementDetailController);
 dashboardRouter.get("/orders", getOrdersController);
 dashboardRouter.get("/order-metrics", getOrderMetricsController);
 dashboardRouter.get("/order-counts", getOrderCountsController);
@@ -13,6 +16,8 @@ dashboardRouter.get("/orders/:orderNumber", getOrderDetailController);
 dashboardRouter.post("/orders/:orderNumber/confirm", confirmOrderController);
 dashboardRouter.post("/orders/:orderNumber/cancel", cancelOrderController);
 dashboardRouter.post("/orders/:orderNumber/undo", undoOrderController);
+dashboardRouter.post("/orders/:orderNumber/ship", shipOrderController);
+dashboardRouter.post("/orders/:orderNumber/deliver", deliverOrderController);
 dashboardRouter.get("/customers", getCustomersController);
 dashboardRouter.get("/customer-metrics", getCustomerMetricsController);
 dashboardRouter.get("/customers/:customerId", getCustomerDetailController);

@@ -1,6 +1,7 @@
 import prisma from "../db/prisma.js";
 import { sellerAccountSetup, getSellerStatus, sellerBusinessInfo, sellerDocumentUpload, getSellerPreviousSubmissionDetail, } from "../services/seller.service.js";
-import { errorResponse } from "../utils/apiResponse.js";
+import { errorResponse, successResponse } from "../utils/apiResponse.js";
+import { retryVendorCreation } from "../services/vendor.service.js";
 // ═══════════════════════════════════════════════════════════════
 // GET /api/seller/status — get current user's seller status
 // ═══════════════════════════════════════════════════════════════
@@ -13,6 +14,24 @@ export const sellerStatusController = async (req, res) => {
     }
     const result = await getSellerStatus(userId);
     return res.status(result.statusCode).json(result);
+};
+// ═══════════════════════════════════════════════════════════════
+// POST /api/seller/vendor/retry — retry Cashfree vendor creation
+// ═══════════════════════════════════════════════════════════════
+export const sellerVendorRetryController = async (req, res) => {
+    const userId = req.user?.userId;
+    if (!userId) {
+        return res
+            .status(401)
+            .json(errorResponse("Unauthorized.", "UNAUTHORIZED", 401));
+    }
+    const result = await retryVendorCreation(userId);
+    if (!result.success) {
+        return res
+            .status(result.statusCode)
+            .json(errorResponse(result.message, result.errorCode, result.statusCode));
+    }
+    return res.status(200).json(successResponse(result.message, result.data));
 };
 // ═══════════════════════════════════════════════════════════════
 // GET /api/seller/previous-submission-details — get previous submission details

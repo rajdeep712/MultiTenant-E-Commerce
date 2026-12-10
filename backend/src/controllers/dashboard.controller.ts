@@ -30,7 +30,10 @@ import {
   getAnalyticsTopCustomers,
   OrderActionError,
 } from "../services/dashboard.service.js";
-import { getSettlements } from "../services/settlement.service.js";
+import {
+  getSettlementDetail,
+  getSettlements,
+} from "../services/settlement.service.js";
 import { AppError } from "../utils/appError.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
@@ -305,6 +308,26 @@ export const getSettlementsController = async (
 
   const data = await getSettlements(storeId, { page, limit, status });
   return res.status(200).json(successResponse("Settlements fetched.", data));
+};
+
+export const getSettlementDetailController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  try {
+    const data = await getSettlementDetail(
+      storeId,
+      String(req.params.settlementId),
+    );
+    return res
+      .status(200)
+      .json(successResponse("Settlement fetched.", data));
+  } catch (error) {
+    return handleOrderActionError(res, error);
+  }
 };
 
 export const getCustomersController = async (req: Request, res: Response) => {

@@ -14,6 +14,8 @@ export interface OrderActions {
   canDeliver: boolean;
 }
 
+export type ItemRefundState = "PENDING" | "REFUNDED";
+
 export interface OrderListItem {
   id: string;
   customer: string;
@@ -24,6 +26,9 @@ export interface OrderListItem {
   paymentStatus: string;
   createdAt: string;
   actions: OrderActions;
+  itemRefundState: ItemRefundState | null;
+  refundedItemCount: number;
+  pendingRefundCount: number;
 }
 
 export interface OrdersPage {
@@ -45,6 +50,7 @@ export interface OrderDetailItem {
   unitPrice: number;
   total: number;
   returnPeriodDays: number;
+  refund: OrderRefundDetail | null;
 }
 
 export interface OrderRefundDetail {
@@ -213,6 +219,7 @@ export interface SettlementListItem {
   id: string;
   orderNumber: string;
   amount: number;
+  refundedAmount: number;
   currency: string;
   status: string;
   eligibleAt: string;
@@ -224,6 +231,45 @@ export interface SettlementListItem {
   orderStatus: string;
   paymentStatus: string;
   buyerName: string;
+}
+
+export interface SettlementRefundLine {
+  id: string;
+  itemName: string | null;
+  amount: number;
+  currency: string;
+  status: string;
+  reason: string | null;
+  reference: string | null;
+  requestedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface SettlementDetail {
+  id: string;
+  orderNumber: string;
+  amount: number;
+  refundedAmount: number;
+  grossAmount: number;
+  currency: string;
+  status: string;
+  eligibleAt: string;
+  deliveredAt: string | null;
+  settledAt: string | null;
+  reference: string | null;
+  bankLast4: string | null;
+  createdAt: string;
+  orderStatus: string;
+  paymentStatus: string;
+  buyerName: string;
+  breakdown: {
+    subtotal: number;
+    shippingAmount: number;
+    taxAmount: number;
+    discountAmount: number;
+    orderTotal: number;
+  };
+  refunds: SettlementRefundLine[];
 }
 
 export interface SettlementPage {

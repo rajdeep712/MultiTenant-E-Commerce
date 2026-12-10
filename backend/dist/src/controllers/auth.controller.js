@@ -187,22 +187,43 @@ export const resetPasswordController = async (req, res) => {
     }
 };
 //=============================================GoogleAuthUrl=========================================================
+const getSafeRedirectPath = (value) => {
+    if (typeof value !== "string")
+        return null;
+    if (!value.startsWith("/") ||
+        value.startsWith("//") ||
+        value.includes("\\") ||
+        /[\r\n]/.test(value)) {
+        return null;
+    }
+    return value;
+};
+const getRedirectQuery = (value) => {
+    const redirectPath = getSafeRedirectPath(value);
+    return redirectPath
+        ? `&redirect_url=${encodeURIComponent(redirectPath)}`
+        : "";
+};
 export const googleAuthUrlController = (req, res) => {
+    const redirectPath = getSafeRedirectPath(req.query.redirect_url);
     const url = googleClient.generateAuthUrl({
         access_type: "offline",
         scope: ["openid", "email", "profile"],
         prompt: "consent",
+        ...(redirectPath ? { state: redirectPath } : {}),
     });
     res.redirect(url);
 };
 export const googleCallbackController = async (req, res) => {
     const code = req.query.code;
+    const redirectPath = getSafeRedirectPath(req.query.state);
+    const redirectQuery = getRedirectQuery(req.query.state);
     let frontendUrl = process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:3000";
     if (!frontendUrl || frontendUrl === "undefined" || !frontendUrl.startsWith("http")) {
         frontendUrl = "http://localhost:3000";
     }
     if (!code) {
-        return res.redirect(`${frontendUrl}/login?error=true&errorCode=GOOGLE_ERROR&message=${encodeURIComponent("Missing authorization code.")}`);
+        return res.redirect(`${frontendUrl}/login?error=true&errorCode=GOOGLE_ERROR&message=${encodeURIComponent("Missing authorization code.")}${redirectQuery}`);
     }
     const result = await googleLogin(code, req.headers["user-agent"], req.ip);
     if (!result.success) {
@@ -211,12 +232,12 @@ export const googleCallbackController = async (req, res) => {
         const email = errorData?.email || "";
         const name = errorData?.name || "";
         const avatar = errorData?.avatar || "";
-        return res.redirect(`${frontendUrl}/login?error=true&errorCode=${result.errorCode || "GOOGLE_ERROR"}&message=${encodeURIComponent(result.message || "")}&mergeToken=${encodeURIComponent(mergeToken)}&email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}&avatar=${encodeURIComponent(avatar)}`);
+        return res.redirect(`${frontendUrl}/login?error=true&errorCode=${result.errorCode || "GOOGLE_ERROR"}&message=${encodeURIComponent(result.message || "")}&mergeToken=${encodeURIComponent(mergeToken)}&email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}&avatar=${encodeURIComponent(avatar)}${redirectQuery}`);
     }
     const data = result.data;
     setAccessCookie(res, data.accessToken);
     setRefreshCookie(res, data.refreshToken);
-    return res.redirect(frontendUrl);
+    return res.redirect(redirectPath ? `${frontendUrl}${redirectPath}` : frontendUrl);
 };
 //======================================mergeGoogleAccountController========================================
 export const mergeGoogleAccountController = async (req, res) => {

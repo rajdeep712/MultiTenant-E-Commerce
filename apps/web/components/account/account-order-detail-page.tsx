@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
-  AlertCircle,
   ArrowLeft,
   CalendarClock,
   Check,
@@ -16,7 +15,6 @@ import {
   Loader2,
   MapPin,
   Package,
-  Receipt,
   RotateCcw,
   Truck,
 } from "lucide-react";
@@ -27,8 +25,23 @@ import { formatINR, toHttps } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const RETURN_REASONS = [
+  "Changed my mind",
+  "Item is damaged",
+  "Wrong item received",
+  "Item does not match description",
+] as const;
 
 interface TimelineStep {
   key: string;
@@ -36,6 +49,15 @@ interface TimelineStep {
   detail: string | null;
   at: string | null;
   state: "DONE" | "CURRENT" | "UPCOMING";
+}
+
+interface BuyerRefund {
+  status: string;
+  amount: number;
+  reference: string | null;
+  requestedAt: string | null;
+  completedAt: string | null;
+  reason: string | null;
 }
 
 interface OrderItemLine {
@@ -48,18 +70,9 @@ interface OrderItemLine {
   unitPrice: number;
   total: number;
   returnPeriodDays: number;
-}
-
-interface OrderRefundDetail {
-  id: string;
-  status: string;
-  amount: number;
-  currency: string;
-  reference: string | null;
-  cfOrderId: string | null;
-  reason: string | null;
-  requestedAt: string | null;
-  completedAt: string | null;
+  returnDeadline: string | null;
+  canReturn: boolean;
+  refund: BuyerRefund | null;
 }
 
 interface OrderDetail {
@@ -80,7 +93,6 @@ interface OrderDetail {
   store: { name: string; slug: string; logo: string | null };
   items: OrderItemLine[];
   timeline: TimelineStep[];
-  refunds: OrderRefundDetail[];
   shippingAddress: Record<string, unknown> | null;
   payment: {
     method: string | null;
@@ -201,12 +213,13 @@ function DetailRow({
 }
 
 function Timeline({ steps }: { steps: TimelineStep[] }) {
-  const doneIndex = steps.reduce(
+  const lastDoneIndex = steps.reduce(
     (last, step, index) => (step.state === "DONE" ? index : last),
-    0,
+    -1,
   );
   const currentIndex = steps.findIndex((step) => step.state === "CURRENT");
-  const progressIndex = Math.max(doneIndex, currentIndex === 0 ? 0 : -1);
+  const progressIndex =
+    currentIndex >= 0 ? currentIndex : Math.max(lastDoneIndex, 0);
   const progress =
     steps.length > 1 ? (progressIndex / (steps.length - 1)) * 100 : 100;
 
@@ -231,6 +244,8 @@ function Timeline({ steps }: { steps: TimelineStep[] }) {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.08 * index, duration: 0.35 }}
+                title={step.detail ?? undefined}
+                aria-current={current ? "step" : undefined}
                 className="flex w-full flex-col items-center text-center"
               >
                 <span
@@ -284,6 +299,10 @@ export function AccountOrderDetailPage() {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [returnTarget, setReturnTarget] = useState<OrderItemLine | null>(null);
+  const [returnReason, setReturnReason] = useState<string>(RETURN_REASONS[0]);
+  const [returnNotes, setReturnNotes] = useState("");
+  const [returning, setReturning] = useState(false);
 
   const load = useCallback(async () => {
     if (!isAuthenticated || !orderNumber) return;
@@ -313,7 +332,6 @@ export function AccountOrderDetailPage() {
     void load();
   }, [load]);
 
-  const latestRefund = order?.refunds[0] ?? null;
   const address = order?.shippingAddress ?? null;
   const addressText = address
     ? [
@@ -328,15 +346,70 @@ export function AccountOrderDetailPage() {
         .join(", ")
     : null;
 
-  const daysLeft =
-    order?.returnDeadline && order.deliveredAt
-      ? Math.max(
-          0,
-          Math.ceil(
-            (new Date(order.returnDeadline).getTime() - Date.now()) / DAY_MS,
-          ),
-        )
-      : null;
+  const openReturn = (item: OrderItemLine) => {
+    setReturnReason(RETURN_REASONS[0]);
+    setReturnNotes("");
+    setReturnTarget(item);
+  };
+
+  const submitReturn = async () => {
+    if (!order || !returnTarget || returning) return;
+
+    setReturning(true);
+    try {
+      const reason = [returnReason, returnNotes.trim()]
+        .filter(Boolean)
+        .join(" — ");
+      const response = await api.post(
+        `/orders/${order.orderNumber}/items/${returnTarget.id}/return`,
+        { reason },
+      );
+
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "Could not request a return.");
+      }
+
+      toast.success("Return requested. Your refund has been started.");
+      setReturnTarget(null);
+      setReturnNotes("");
+      await load();
+    } catch (submitError: any) {
+      toast.error(
+        submitError?.response?.data?.message ||
+          submitError?.message ||
+          "Could not request a return.",
+      );
+    } finally {
+      setReturning(false);
+    }
+  };
+
+  const itemReturnOpen = (item: OrderItemLine) =>
+    item.canReturn &&
+    (!item.returnDeadline ||
+      Date.now() <= new Date(item.returnDeadline).getTime());
+
+  const itemReturnLabel = (item: OrderItemLine) => {
+    if (item.refund) {
+      if (
+        item.refund.status === "FAILED" ||
+        item.refund.status === "CANCELLED"
+      ) {
+        return itemReturnOpen(item) ? "Retry refund" : "Return closed";
+      }
+      return REFUND_COPY[item.refund.status] ?? "Refund started";
+    }
+    if (itemReturnOpen(item)) return "Return item";
+    if (item.returnPeriodDays <= 0) return "Non-returnable";
+    if (!order?.deliveredAt) return "Return after delivery";
+    if (
+      item.returnDeadline &&
+      Date.now() > new Date(item.returnDeadline).getTime()
+    ) {
+      return "Return closed";
+    }
+    return "Return unavailable";
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -451,7 +524,10 @@ export function AccountOrderDetailPage() {
 
               <div className="divide-y divide-border">
                 {order.items.map((item) => (
-                  <div key={item.id} className="flex gap-3 p-4">
+                  <div
+                    key={item.id}
+                    className="flex flex-col gap-3 p-4 sm:flex-row"
+                  >
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
                       {item.image ? (
                         <img
@@ -482,23 +558,53 @@ export function AccountOrderDetailPage() {
                       <p className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
                         <CalendarClock className="h-3 w-3" />
                         {item.returnPeriodDays > 0
-                          ? `${item.returnPeriodDays}-day return period${
-                              order.deliveredAt
-                                ? ` · return by ${formatDate(
-                                    new Date(
-                                      new Date(order.deliveredAt).getTime() +
-                                        item.returnPeriodDays * DAY_MS,
-                                    ).toISOString(),
-                                  )}`
-                                : ""
-                            }`
+                          ? item.returnDeadline
+                            ? `${item.returnPeriodDays}-day return period · return by ${formatDate(
+                                item.returnDeadline,
+                              )}`
+                            : `${item.returnPeriodDays}-day return window starts after delivery`
                           : "Non-returnable"}
                       </p>
+                      {item.refund && (
+                        <p
+                          className={`mt-0.5 flex items-center gap-1 text-[10px] ${
+                            item.refund.status === "SUCCESS"
+                              ? "text-emerald-700"
+                              : item.refund.status === "FAILED" ||
+                                  item.refund.status === "CANCELLED"
+                                ? "text-destructive"
+                                : "text-amber-700"
+                          }`}
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          {REFUND_COPY[item.refund.status] ??
+                            item.refund.status}
+                          {` · ${formatINR(item.refund.amount)}`}
+                          {item.refund.completedAt
+                            ? ` · ${formatDate(item.refund.completedAt)}`
+                            : item.refund.requestedAt
+                              ? ` · requested ${formatDate(item.refund.requestedAt)}`
+                              : ""}
+                        </p>
+                      )}
                     </div>
 
-                    <p className="text-sm font-semibold">
-                      {formatINR(item.total)}
-                    </p>
+                    <div className="flex shrink-0 flex-col items-end justify-start gap-2">
+                      <p className="text-sm font-semibold">
+                        {formatINR(item.total)}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!itemReturnOpen(item) || returning}
+                        onClick={() => openReturn(item)}
+                        className="cursor-pointer rounded-full disabled:cursor-not-allowed"
+                      >
+                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                        {itemReturnLabel(item)}
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -559,6 +665,12 @@ export function AccountOrderDetailPage() {
               </div>
 
               <DetailRow
+                label="Store order ID"
+                value={order.orderNumber}
+                mono
+                copy
+              />
+              <DetailRow
                 label="Payment reference"
                 value={order.payment.reference ?? "—"}
                 mono
@@ -577,6 +689,10 @@ export function AccountOrderDetailPage() {
                 copy={Boolean(order.checkoutId)}
               />
               <DetailRow
+                label="Checkout status"
+                value={order.payment.checkoutStatus ?? "—"}
+              />
+              <DetailRow
                 label="Payment method"
                 value={
                   order.payment.method
@@ -585,7 +701,11 @@ export function AccountOrderDetailPage() {
                     : "—"
                 }
               />
-              <DetailRow label="Payment status" value={order.payment.status} />
+              <DetailRow label="Gateway status" value={order.payment.status} />
+              <DetailRow
+                label="Order payment status"
+                value={order.paymentStatus}
+              />
               <DetailRow
                 label="Amount verified"
                 value={`${formatINR(order.payment.amount)} ${order.payment.currency}`}
@@ -600,108 +720,14 @@ export function AccountOrderDetailPage() {
                       : "—"
                 }
               />
-
-              <p className="mt-3 flex items-start gap-1.5 rounded-xl bg-muted/40 px-3 py-2 text-[10px] text-muted-foreground">
-                <Receipt className="mt-0.5 h-3 w-3 shrink-0" />
-                The backend matched this payment amount and currency against the
-                stored checkout before the order was created.
-              </p>
-            </section>
-
-            <section
-              className={`rounded-2xl border p-5 ${
-                latestRefund
-                  ? latestRefund.status === "SUCCESS"
-                    ? "border-emerald-500/25 bg-emerald-500/5"
-                    : latestRefund.status === "FAILED" ||
-                        latestRefund.status === "CANCELLED"
-                      ? "border-destructive/25 bg-destructive/5"
-                      : "border-amber-500/25 bg-amber-500/5"
-                  : "border-border bg-card"
-              }`}
-            >
-              <div className="mb-2 flex items-center gap-2">
-                <RotateCcw className="h-4 w-4 text-muted-foreground" />
-                <h2 className="text-sm font-semibold">Return and refund</h2>
-              </div>
-
-              {latestRefund ? (
-                <>
-                  <p className="text-[11px] text-muted-foreground">
-                    {REFUND_COPY[latestRefund.status] ?? latestRefund.status}
-                  </p>
-                  <div className="mt-2">
-                    <DetailRow
-                      label="Refund reference"
-                      value={latestRefund.reference ?? "—"}
-                      mono
-                      copy={Boolean(latestRefund.reference)}
-                    />
-                    <DetailRow
-                      label="Refund amount"
-                      value={`${formatINR(latestRefund.amount)} ${latestRefund.currency}`}
-                    />
-                    <DetailRow
-                      label="Return requested"
-                      value={
-                        latestRefund.requestedAt
-                          ? formatDateTime(latestRefund.requestedAt)
-                          : "—"
-                      }
-                    />
-                    <DetailRow
-                      label="Refund completed"
-                      value={
-                        latestRefund.completedAt
-                          ? formatDateTime(latestRefund.completedAt)
-                          : "In progress"
-                      }
-                    />
-                    {latestRefund.reason && (
-                      <DetailRow label="Reason" value={latestRefund.reason} />
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-start gap-2 text-[11px] text-muted-foreground">
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <div>
-                    {order.status === "DELIVERED" && order.returnDeadline ? (
-                      order.canReturn ? (
-                        <>
-                          <p className="font-medium text-foreground">
-                            Return window open
-                          </p>
-                          <p>
-                            Return this order by{" "}
-                            {formatDate(order.returnDeadline)}
-                            {daysLeft !== null
-                              ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left`
-                              : ""}
-                            . Start the return from the orders list.
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="font-medium text-foreground">
-                            Return window closed
-                          </p>
-                          <p>
-                            Returns closed on {formatDate(order.returnDeadline)}.
-                          </p>
-                        </>
-                      )
-                    ) : order.returnPeriodDays > 0 ? (
-                      <p>
-                        The {order.returnPeriodDays}-day return window starts on
-                        delivery.
-                      </p>
-                    ) : (
-                      <p>This order is not eligible for returns.</p>
-                    )}
-                  </div>
-                </div>
-              )}
+              <DetailRow
+                label="Captured on"
+                value={
+                  order.payment.capturedAt
+                    ? formatDateTime(order.payment.capturedAt)
+                    : "—"
+                }
+              />
             </section>
 
             <div className="grid gap-5 sm:grid-cols-2">
@@ -762,8 +788,8 @@ export function AccountOrderDetailPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted/20 px-5 py-3.5">
               <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                Every amount on this page comes from the backend and the
-                database.
+                You can come back to this page whenever you need the order
+                details.
               </p>
               <Button
                 asChild
@@ -780,6 +806,101 @@ export function AccountOrderDetailPage() {
           </div>
         )}
       </main>
+
+      <Dialog
+        open={Boolean(returnTarget)}
+        onOpenChange={(open) => {
+          if (!open && !returning) setReturnTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Return {returnTarget?.name}</DialogTitle>
+            <DialogDescription>
+              {order?.store.name}
+              {returnTarget
+                ? ` · ${formatINR(returnTarget.total)}`
+                : ""}
+              {returnTarget?.returnDeadline
+                ? ` · return by ${formatDate(returnTarget.returnDeadline)}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border bg-muted/30 p-3 text-[11px] text-muted-foreground">
+              The refund starts right away and goes back to your original
+              payment method, usually within 5-7 business days.
+            </div>
+
+            <div>
+              <p className="mb-2 text-xs font-medium text-foreground">
+                Why are you returning this item?
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {RETURN_REASONS.map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => setReturnReason(reason)}
+                    className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
+                      returnReason === reason
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-border text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="item-return-notes"
+                className="text-xs font-medium text-foreground"
+              >
+                Additional details{" "}
+                <span className="text-muted-foreground">(optional)</span>
+              </label>
+              <textarea
+                id="item-return-notes"
+                value={returnNotes}
+                onChange={(event) => setReturnNotes(event.target.value)}
+                rows={3}
+                maxLength={350}
+                placeholder="Tell the seller what happened so they can process the return quickly."
+                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={returning}
+              onClick={() => setReturnTarget(null)}
+              className="cursor-pointer rounded-full"
+            >
+              Keep item
+            </Button>
+            <Button
+              type="button"
+              disabled={returning}
+              onClick={() => void submitReturn()}
+              className="cursor-pointer rounded-full"
+            >
+              {returning ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="mr-1.5 h-4 w-4" />
+              )}
+              {returning ? "Starting refund…" : "Request return & refund"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

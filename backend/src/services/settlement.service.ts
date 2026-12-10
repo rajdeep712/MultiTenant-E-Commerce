@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 
 import prisma from "../db/prisma.js";
 import { resolveSettlementBankLast4 } from "../integrations/cashfree/vendorProfile.js";
+import { AppError } from "../utils/appError.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,6 +31,7 @@ export interface SettlementListItem {
   id: string;
   orderNumber: string;
   amount: number;
+  refundedAmount: number;
   currency: string;
   status: string;
   eligibleAt: string;
@@ -57,6 +59,45 @@ export interface SettlementPage {
     successCount: number;
     cancelledCount: number;
   };
+}
+
+export interface SettlementRefundLine {
+  id: string;
+  itemName: string | null;
+  amount: number;
+  currency: string;
+  status: string;
+  reason: string | null;
+  reference: string | null;
+  requestedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface SettlementDetail {
+  id: string;
+  orderNumber: string;
+  amount: number;
+  refundedAmount: number;
+  grossAmount: number;
+  currency: string;
+  status: string;
+  eligibleAt: string;
+  deliveredAt: string | null;
+  settledAt: string | null;
+  reference: string | null;
+  bankLast4: string | null;
+  createdAt: string;
+  orderStatus: string;
+  paymentStatus: string;
+  buyerName: string;
+  breakdown: {
+    subtotal: number;
+    shippingAmount: number;
+    taxAmount: number;
+    discountAmount: number;
+    orderTotal: number;
+  };
+  refunds: SettlementRefundLine[];
 }
 
 export interface SettlementSweepResult {
@@ -154,6 +195,7 @@ export const getSettlements = async (
         id: row.id,
         orderNumber: row.order.orderNumber,
         amount: round2(Number(row.amount)),
+        refundedAmount: round2(Number(row.refundedAmount)),
         currency: row.currency,
         status: row.status,
         eligibleAt: (
@@ -186,6 +228,124 @@ export const getSettlements = async (
   };
 };
 
+export const getSettlementDetail = async (
+  storeId: string,
+  settlementId: string,
+): Promise<SettlementDetail> => {
+  const row = await prisma.settlement.findFirst({
+    where: { id: settlementId, storeId },
+    include: {
+      order: {
+        select: {
+          orderNumber: true,
+          status: true,
+          paymentStatus: true,
+          deliveredAt: true,
+          subtotal: true,
+          taxAmount: true,
+          shippingAmount: true,
+          discountAmount: true,
+          totalAmount: true,
+          buyer: { select: { name: true } },
+          refunds: {
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              status: true,
+              amount: true,
+              currency: true,
+              cfRefundId: true,
+              reason: true,
+              initiatedAt: true,
+              completedAt: true,
+              orderItem: {
+                select: {
+                  variant: {
+                    select: {
+                      name: true,
+                      productGroup: { select: { title: true } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      store: {
+        select: {
+          owner: {
+            select: {
+              sellerApplication: { select: { bankDetails: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!row) {
+    throw new AppError(
+      "Settlement not found.",
+      "SETTLEMENT_NOT_FOUND",
+      404,
+    );
+  }
+
+  const amount = round2(Number(row.amount));
+  const refundedAmount = round2(Number(row.refundedAmount));
+
+  return {
+    id: row.id,
+    orderNumber: row.order.orderNumber,
+    amount,
+    refundedAmount,
+    grossAmount: round2(amount + refundedAmount),
+    currency: row.currency,
+    status: row.status,
+    eligibleAt: row.eligibleAt.toISOString(),
+    deliveredAt: row.order.deliveredAt?.toISOString() ?? null,
+    settledAt: row.settledAt?.toISOString() ?? null,
+    reference: row.reference,
+    bankLast4: bankLast4From(
+      row.store.owner.sellerApplication?.bankDetails,
+    ),
+    createdAt: row.createdAt.toISOString(),
+    orderStatus: row.order.status,
+    paymentStatus: row.order.paymentStatus,
+    buyerName: row.order.buyer?.name ?? "Guest",
+    breakdown: {
+      subtotal: round2(Number(row.order.subtotal)),
+      shippingAmount: round2(Number(row.order.shippingAmount)),
+      taxAmount: round2(Number(row.order.taxAmount)),
+      discountAmount: round2(Number(row.order.discountAmount)),
+      orderTotal: round2(Number(row.order.totalAmount)),
+    },
+    refunds: row.order.refunds.map((refund) => {
+      const variant = refund.orderItem?.variant;
+      const itemName = variant
+        ? variant.productGroup.title === variant.name
+          ? variant.productGroup.title
+          : [variant.productGroup.title, variant.name]
+              .filter(Boolean)
+              .join(" · ")
+        : null;
+
+      return {
+        id: refund.id,
+        itemName: itemName || null,
+        amount: round2(Number(refund.amount)),
+        currency: refund.currency,
+        status: refund.status,
+        reason: refund.reason,
+        reference: refund.cfRefundId,
+        requestedAt: refund.initiatedAt?.toISOString() ?? null,
+        completedAt: refund.completedAt?.toISOString() ?? null,
+      };
+    }),
+  };
+};
+
 /**
  * Simulated settlement sweep. This is intentionally database-only: Cashfree's
  * test environment does not support on-demand settlement payouts.
@@ -208,6 +368,9 @@ export const settleEligibleSettlements = async (
           paymentStatus: "PAID",
           status: "DELIVERED",
           deliveredAt: { not: null },
+          refunds: {
+            none: { status: { in: ["PENDING", "PROCESSING"] } },
+          },
         },
       },
     },

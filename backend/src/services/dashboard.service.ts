@@ -425,6 +425,8 @@ export interface OrderActions {
   canDeliver: boolean;
 }
 
+export type ItemRefundState = "PENDING" | "REFUNDED";
+
 export interface OrderListItem {
   id: string;
   customer: string;
@@ -435,6 +437,9 @@ export interface OrderListItem {
   paymentStatus: string;
   createdAt: string;
   actions: OrderActions;
+  itemRefundState: ItemRefundState | null;
+  refundedItemCount: number;
+  pendingRefundCount: number;
 }
 
 export interface PaginatedOrders {
@@ -456,6 +461,7 @@ export interface OrderDetailItem {
   unitPrice: number;
   total: number;
   returnPeriodDays: number;
+  refund: OrderRefundDetail | null;
 }
 
 export interface OrderRefundDetail {
@@ -584,23 +590,45 @@ export const getOrders = async (
         createdAt: true,
         buyer: { select: { name: true, email: true } },
         _count: { select: { items: true } },
+        refunds: {
+          where: { orderItemId: { not: null } },
+          select: { status: true },
+        },
       },
     }),
     prisma.order.count({ where }),
   ]);
 
   return {
-    orders: orders.map((order) => ({
-      id: order.orderNumber,
-      customer: order.buyer?.name ?? "Guest",
-      email: order.buyer?.email ?? null,
-      items: order._count.items,
-      amount: round2(Number(order.totalAmount)),
-      status: order.status,
-      paymentStatus: order.paymentStatus,
-      createdAt: order.createdAt.toISOString(),
-      actions: deriveActions(order),
-    })),
+    orders: orders.map((order) => {
+      const pendingRefundCount = order.refunds.filter(
+        (refund) =>
+          refund.status === "PENDING" || refund.status === "PROCESSING",
+      ).length;
+      const refundedItemCount = order.refunds.filter(
+        (refund) => refund.status === "SUCCESS",
+      ).length;
+
+      return {
+        id: order.orderNumber,
+        customer: order.buyer?.name ?? "Guest",
+        email: order.buyer?.email ?? null,
+        items: order._count.items,
+        amount: round2(Number(order.totalAmount)),
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        createdAt: order.createdAt.toISOString(),
+        actions: deriveActions(order),
+        itemRefundState:
+          pendingRefundCount > 0
+            ? ("PENDING" as const)
+            : refundedItemCount > 0
+              ? ("REFUNDED" as const)
+              : null,
+        refundedItemCount,
+        pendingRefundCount,
+      };
+    }),
     total,
     page,
     limit,
@@ -639,7 +667,6 @@ const orderDetailSelect = {
   },
   refunds: {
     orderBy: { createdAt: "desc" as const },
-    take: 1,
     select: {
       status: true,
       amount: true,
@@ -648,6 +675,7 @@ const orderDetailSelect = {
       reason: true,
       initiatedAt: true,
       completedAt: true,
+      orderItemId: true,
     },
   },
   items: {
@@ -673,6 +701,24 @@ const orderDetailSelect = {
   },
 } satisfies Prisma.OrderSelect;
 
+const serializeRefundDetail = (refund: {
+  status: string;
+  amount: unknown;
+  currency: string;
+  cfRefundId: string | null;
+  reason: string | null;
+  initiatedAt: Date | null;
+  completedAt: Date | null;
+}): OrderRefundDetail => ({
+  status: refund.status,
+  amount: round2(Number(refund.amount)),
+  currency: refund.currency,
+  reference: refund.cfRefundId,
+  reason: refund.reason,
+  requestedAt: refund.initiatedAt?.toISOString() ?? null,
+  completedAt: refund.completedAt?.toISOString() ?? null,
+});
+
 const serializeOrderDetail = (
   order: Prisma.OrderGetPayload<{ select: typeof orderDetailSelect }>,
 ): OrderDetail => {
@@ -683,7 +729,17 @@ const serializeOrderDetail = (
   const returnDeadline = order.deliveredAt
     ? new Date(order.deliveredAt.getTime() + returnDays * 24 * 60 * 60 * 1000)
     : null;
-  const refund = order.refunds[0] ?? null;
+  const refund =
+    order.refunds.find((itemRefund) => itemRefund.orderItemId === null) ??
+    null;
+  const itemRefunds = new Map(
+    order.refunds
+      .filter((itemRefund) => itemRefund.orderItemId !== null)
+      .map((itemRefund) => [
+        itemRefund.orderItemId as string,
+        itemRefund,
+      ]),
+  );
 
   return ({
   id: order.orderNumber,
@@ -725,29 +781,24 @@ const serializeOrderDetail = (
   returnWindowExpired: returnDeadline
     ? Date.now() > returnDeadline.getTime()
     : false,
-  refund: refund
-    ? {
-        status: refund.status,
-        amount: round2(Number(refund.amount)),
-        currency: refund.currency,
-        reference: refund.cfRefundId,
-        reason: refund.reason,
-        requestedAt: refund.initiatedAt?.toISOString() ?? null,
-        completedAt: refund.completedAt?.toISOString() ?? null,
-      }
-    : null,
-  items: order.items.map((item) => ({
-    id: item.id,
-    name: item.variant?.name ?? "Item",
-    sku: item.variant?.sku ?? null,
-    productTitle: item.variant?.productGroup.title ?? null,
-    brand: item.variant?.productGroup.brand ?? null,
-    image: item.variant?.images[0]?.url ?? null,
-    quantity: item.quantity,
-    unitPrice: round2(Number(item.unitPrice)),
-    total: round2(Number(item.total)),
-    returnPeriodDays: item.returnPeriodDays,
-  })),
+  refund: refund ? serializeRefundDetail(refund) : null,
+  items: order.items.map((item) => {
+    const itemRefund = itemRefunds.get(item.id) ?? null;
+
+    return {
+      id: item.id,
+      name: item.variant?.name ?? "Item",
+      sku: item.variant?.sku ?? null,
+      productTitle: item.variant?.productGroup.title ?? null,
+      brand: item.variant?.productGroup.brand ?? null,
+      image: item.variant?.images[0]?.url ?? null,
+      quantity: item.quantity,
+      unitPrice: round2(Number(item.unitPrice)),
+      total: round2(Number(item.total)),
+      returnPeriodDays: item.returnPeriodDays,
+      refund: itemRefund ? serializeRefundDetail(itemRefund) : null,
+    };
+  }),
   actions: deriveActions(order),
   });
 };
