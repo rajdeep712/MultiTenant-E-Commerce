@@ -8,11 +8,20 @@ import {
   createProductController,
   deleteProductsController,
   exportProductsController,
+  getGroupDetailController,
   getProductOptionsController,
   getProductsController,
+  getVariantDetailController,
   updateProductsCategoryController,
   updateProductsStatusController,
+  updateVariantController,
 } from "../controllers/product.controller.js";
+import {
+  getBrandsController,
+  getCategoriesController,
+  getInventoryController,
+  updateInventoryController,
+} from "../controllers/catalog.controller.js";
 import {
   getBulkImportController,
   listBulkImportsController,
@@ -29,6 +38,38 @@ productRouter.get(
   authenticate,
   dashboardGuard,
   getProductOptionsController,
+);
+
+productRouter.get(
+  "/products/groups/:id",
+  authenticate,
+  dashboardGuard,
+  getGroupDetailController,
+);
+
+productRouter.get(
+  "/products/variants/:id",
+  authenticate,
+  dashboardGuard,
+  getVariantDetailController,
+);
+
+productRouter.patch(
+  "/products/variants/:id",
+  authenticate,
+  dashboardGuard,
+  productUpload.any(),
+  updateVariantController,
+);
+
+productRouter.get("/categories", authenticate, dashboardGuard, getCategoriesController);
+productRouter.get("/brands", authenticate, dashboardGuard, getBrandsController);
+productRouter.get("/inventory", authenticate, dashboardGuard, getInventoryController);
+productRouter.patch(
+  "/inventory/:id",
+  authenticate,
+  dashboardGuard,
+  updateInventoryController,
 );
 
 // Export runs before the bulk-import routes so "export" is never read as an id.

@@ -1,0 +1,614 @@
+import { Prisma } from "../../generated/prisma/client.js";
+import prisma from "../db/prisma.js";
+import { AppError } from "../utils/appError.js";
+
+export type CategorySort = "products" | "name" | "stock" | "sales";
+export type BrandSort = "products" | "name" | "stock" | "sales";
+export type InventorySort = "updated" | "stock" | "stock_desc" | "name" | "sales";
+export type InventoryStockFilter = "all" | "in" | "low" | "out";
+
+export interface CategoryOverviewRow {
+  id: string;
+  name: string;
+  slug: string;
+  type: "GROUP" | "LEAF";
+  parentName: string | null;
+  productCount: number;
+  variantCount: number;
+  publishedCount: number;
+  draftCount: number;
+  archivedCount: number;
+  totalStock: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  sales: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+}
+
+export interface CategoryOverview {
+  categories: CategoryOverviewRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    categories: number;
+    products: number;
+    units: number;
+    lowStock: number;
+    outOfStock: number;
+  };
+}
+
+export interface BrandOverviewRow {
+  name: string;
+  productCount: number;
+  variantCount: number;
+  categoryCount: number;
+  totalStock: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  sales: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+}
+
+export interface BrandOverview {
+  brands: BrandOverviewRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    brands: number;
+    products: number;
+    units: number;
+    lowStock: number;
+    outOfStock: number;
+  };
+}
+
+export interface InventoryRow {
+  id: string;
+  name: string;
+  sku: string;
+  variantValue: string | null;
+  title: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  price: number;
+  quantity: number;
+  lowStockThreshold: number;
+  sales: number;
+  status: string;
+  variantStatus: string;
+  image: string | null;
+  stockUpdatedAt: string;
+}
+
+export interface InventoryPage {
+  variants: InventoryRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    variants: number;
+    units: number;
+    lowStock: number;
+    outOfStock: number;
+    stockValue: number;
+  };
+}
+
+interface RawCategoryRow {
+  id: string;
+  name: string;
+  slug: string;
+  type: "GROUP" | "LEAF";
+  parentName: string | null;
+  productCount: number;
+  variantCount: number;
+  publishedCount: number;
+  draftCount: number;
+  archivedCount: number;
+  totalStock: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  sales: number;
+  minPrice: unknown;
+  maxPrice: unknown;
+  total?: number;
+}
+
+interface RawBrandRow {
+  name: string;
+  productCount: number;
+  variantCount: number;
+  categoryCount: number;
+  totalStock: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  sales: number;
+  minPrice: unknown;
+  maxPrice: unknown;
+  total?: number;
+}
+
+interface RawInventoryRow {
+  id: string;
+  name: string;
+  sku: string;
+  variantValue: string | null;
+  title: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  price: unknown;
+  quantity: number;
+  lowStockThreshold: number;
+  sales: number;
+  status: string;
+  variantStatus: string;
+  image: string | null;
+  stockUpdatedAt: Date;
+  total?: number;
+}
+
+interface RawCountRow {
+  total: number;
+}
+
+const searchFilter = (search: string, column: string) =>
+  Prisma.sql`${Prisma.raw(column)} ILIKE ${`%${search}%`}`;
+
+export const getCategoryOverview = async (
+  storeId: string,
+  options: {
+    page: number;
+    limit: number;
+    search?: string;
+    sort: CategorySort;
+  },
+): Promise<CategoryOverview> => {
+  const { page, limit, search, sort } = options;
+  const offset = (page - 1) * limit;
+
+  const filters: Prisma.Sql[] = [];
+  if (search) filters.push(searchFilter(search, "s.name"));
+  const where = filters.length
+    ? Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}`
+    : Prisma.empty;
+
+  const orderBy =
+    sort === "name"
+      ? Prisma.raw(`s.name ASC`)
+      : sort === "stock"
+        ? Prisma.raw(`s."totalStock" DESC, s.name ASC`)
+        : sort === "sales"
+          ? Prisma.raw(`s.sales DESC, s.name ASC`)
+          : Prisma.raw(`s."productCount" DESC, s.name ASC`);
+
+  const [rows, summaryRows] = await Promise.all([
+    prisma.$queryRaw<RawCategoryRow[]>(Prisma.sql`
+      WITH stats AS (
+        SELECT
+          c.id,
+          c.name,
+          c.slug,
+          c.type::text AS type,
+          p.name AS "parentName",
+          COUNT(DISTINCT pg.id)::int AS "productCount",
+          COUNT(pv.id)::int AS "variantCount",
+          COUNT(pv.id) FILTER (WHERE pv.status = 'PUBLISHED')::int AS "publishedCount",
+          COUNT(pv.id) FILTER (WHERE pv.status = 'DRAFT')::int AS "draftCount",
+          COUNT(pv.id) FILTER (WHERE pv.status = 'ARCHIVED')::int AS "archivedCount",
+          COALESCE(SUM(i.quantity), 0)::int AS "totalStock",
+          COUNT(pv.id) FILTER (
+            WHERE COALESCE(i.quantity, 0) > 0
+              AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+          )::int AS "lowStockCount",
+          COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStockCount",
+          COALESCE((
+            SELECT SUM(oi.quantity)
+            FROM "OrderItem" oi
+            JOIN "ProductVariant" pv2 ON pv2.id = oi."variantId"
+            JOIN "ProductGroup" pg2 ON pg2.id = pv2."productGroupId"
+            WHERE pg2."categoryId" = c.id AND pg2."storeId" = ${storeId}
+          ), 0)::int AS sales,
+          MIN(pv."sellingPrice") AS "minPrice",
+          MAX(pv."sellingPrice") AS "maxPrice"
+        FROM "ProductGroup" pg
+        JOIN "Category" c ON c.id = pg."categoryId"
+        LEFT JOIN "Category" p ON p.id = c."parentId"
+        LEFT JOIN "ProductVariant" pv ON pv."productGroupId" = pg.id
+        LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
+        WHERE pg."storeId" = ${storeId}
+        GROUP BY c.id, c.name, c.slug, c.type, p.name
+      )
+      SELECT s.*, CAST(COUNT(*) OVER() AS int) AS "total"
+      FROM stats s
+      ${where}
+      ORDER BY ${orderBy}
+      LIMIT ${limit} OFFSET ${offset}
+    `),
+    prisma.$queryRaw<
+      {
+        categories: number;
+        products: number;
+        units: number;
+        lowStock: number;
+        outOfStock: number;
+      }[]
+    >(Prisma.sql`
+      SELECT
+        COUNT(DISTINCT c.id)::int AS "categories",
+        COUNT(DISTINCT pg.id)::int AS "products",
+        COALESCE(SUM(i.quantity), 0)::int AS "units",
+        COUNT(pv.id) FILTER (
+          WHERE COALESCE(i.quantity, 0) > 0
+            AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+        )::int AS "lowStock",
+        COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStock"
+      FROM "ProductGroup" pg
+      JOIN "Category" c ON c.id = pg."categoryId"
+      LEFT JOIN "ProductVariant" pv ON pv."productGroupId" = pg.id
+      LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
+      WHERE pg."storeId" = ${storeId}
+    `),
+  ]);
+
+  const summary = summaryRows[0] ?? {
+    categories: 0,
+    products: 0,
+    units: 0,
+    lowStock: 0,
+    outOfStock: 0,
+  };
+  const total = rows[0]?.total ?? 0;
+
+  return {
+    categories: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      type: row.type,
+      parentName: row.parentName,
+      productCount: row.productCount,
+      variantCount: row.variantCount,
+      publishedCount: row.publishedCount,
+      draftCount: row.draftCount,
+      archivedCount: row.archivedCount,
+      totalStock: row.totalStock,
+      lowStockCount: row.lowStockCount,
+      outOfStockCount: row.outOfStockCount,
+      sales: row.sales,
+      minPrice: row.minPrice === null ? null : Number(row.minPrice),
+      maxPrice: row.maxPrice === null ? null : Number(row.maxPrice),
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    summary,
+  };
+};
+
+export const getBrandOverview = async (
+  storeId: string,
+  options: {
+    page: number;
+    limit: number;
+    search?: string;
+    sort: BrandSort;
+  },
+): Promise<BrandOverview> => {
+  const { page, limit, search, sort } = options;
+  const offset = (page - 1) * limit;
+
+  const filters: Prisma.Sql[] = [];
+  if (search) filters.push(searchFilter(search, "s.name"));
+  const where = filters.length
+    ? Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}`
+    : Prisma.empty;
+
+  const orderBy =
+    sort === "name"
+      ? Prisma.raw(`s.name ASC`)
+      : sort === "stock"
+        ? Prisma.raw(`s."totalStock" DESC, s.name ASC`)
+        : sort === "sales"
+          ? Prisma.raw(`s.sales DESC, s.name ASC`)
+          : Prisma.raw(`s."productCount" DESC, s.name ASC`);
+
+  const [rows, summaryRows] = await Promise.all([
+    prisma.$queryRaw<RawBrandRow[]>(Prisma.sql`
+      WITH stats AS (
+        SELECT
+          pg.brand AS name,
+          COUNT(DISTINCT pg.id)::int AS "productCount",
+          COUNT(pv.id)::int AS "variantCount",
+          COUNT(DISTINCT pg."categoryId")::int AS "categoryCount",
+          COALESCE(SUM(i.quantity), 0)::int AS "totalStock",
+          COUNT(pv.id) FILTER (
+            WHERE COALESCE(i.quantity, 0) > 0
+              AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+          )::int AS "lowStockCount",
+          COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStockCount",
+          COALESCE((
+            SELECT SUM(oi.quantity)
+            FROM "OrderItem" oi
+            JOIN "ProductVariant" pv3 ON pv3.id = oi."variantId"
+            JOIN "ProductGroup" pg3 ON pg3.id = pv3."productGroupId"
+            WHERE pg3."brand" = pg.brand AND pg3."storeId" = ${storeId}
+          ), 0)::int AS sales,
+          MIN(pv."sellingPrice") AS "minPrice",
+          MAX(pv."sellingPrice") AS "maxPrice"
+        FROM "ProductGroup" pg
+        LEFT JOIN "ProductVariant" pv ON pv."productGroupId" = pg.id
+        LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
+        WHERE pg."storeId" = ${storeId}
+        GROUP BY pg.brand
+      )
+      SELECT s.*, CAST(COUNT(*) OVER() AS int) AS "total"
+      FROM stats s
+      ${where}
+      ORDER BY ${orderBy}
+      LIMIT ${limit} OFFSET ${offset}
+    `),
+    prisma.$queryRaw<
+      {
+        brands: number;
+        products: number;
+        units: number;
+        lowStock: number;
+        outOfStock: number;
+      }[]
+    >(Prisma.sql`
+      SELECT
+        COUNT(DISTINCT pg.brand)::int AS "brands",
+        COUNT(DISTINCT pg.id)::int AS "products",
+        COALESCE(SUM(i.quantity), 0)::int AS "units",
+        COUNT(pv.id) FILTER (
+          WHERE COALESCE(i.quantity, 0) > 0
+            AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+        )::int AS "lowStock",
+        COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStock"
+      FROM "ProductGroup" pg
+      LEFT JOIN "ProductVariant" pv ON pv."productGroupId" = pg.id
+      LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
+      WHERE pg."storeId" = ${storeId}
+    `),
+  ]);
+
+  const summary = summaryRows[0] ?? {
+    brands: 0,
+    products: 0,
+    units: 0,
+    lowStock: 0,
+    outOfStock: 0,
+  };
+  const total = rows[0]?.total ?? 0;
+
+  return {
+    brands: rows.map((row) => ({
+      name: row.name,
+      productCount: row.productCount,
+      variantCount: row.variantCount,
+      categoryCount: row.categoryCount,
+      totalStock: row.totalStock,
+      lowStockCount: row.lowStockCount,
+      outOfStockCount: row.outOfStockCount,
+      sales: row.sales,
+      minPrice: row.minPrice === null ? null : Number(row.minPrice),
+      maxPrice: row.maxPrice === null ? null : Number(row.maxPrice),
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    summary,
+  };
+};
+
+export const getInventoryPage = async (
+  storeId: string,
+  options: {
+    page: number;
+    limit: number;
+    search?: string;
+    stock: InventoryStockFilter;
+    categoryId?: string;
+    brand?: string;
+    sort: InventorySort;
+  },
+): Promise<InventoryPage> => {
+  const { page, limit, search, stock, categoryId, brand, sort } = options;
+  const offset = (page - 1) * limit;
+
+  const filters: Prisma.Sql[] = [Prisma.sql`pg."storeId" = ${storeId}`];
+  if (search) {
+    const like = `%${search}%`;
+    filters.push(Prisma.sql`(
+      pv.name ILIKE ${like}
+      OR pv.sku ILIKE ${like}
+      OR pg.title ILIKE ${like}
+      OR pg.brand ILIKE ${like}
+      OR c.name ILIKE ${like}
+    )`);
+  }
+  if (categoryId) filters.push(Prisma.sql`pg."categoryId" = ${categoryId}`);
+  if (brand) filters.push(Prisma.sql`pg.brand = ${brand}`);
+  if (stock === "in") {
+    filters.push(
+      Prisma.sql`COALESCE(i.quantity, 0) > COALESCE(i."lowStockThreshold", 5)`,
+    );
+  } else if (stock === "low") {
+    filters.push(
+      Prisma.sql`COALESCE(i.quantity, 0) > 0 AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)`,
+    );
+  } else if (stock === "out") {
+    filters.push(Prisma.sql`COALESCE(i.quantity, 0) <= 0`);
+  }
+  const where = Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}`;
+
+  const orderBy =
+    sort === "stock"
+      ? Prisma.raw(`r.quantity ASC, r.name ASC`)
+      : sort === "stock_desc"
+        ? Prisma.raw(`r.quantity DESC, r.name ASC`)
+        : sort === "name"
+          ? Prisma.raw(`r.name ASC`)
+          : sort === "sales"
+            ? Prisma.raw(`r.sales DESC, r.name ASC`)
+            : Prisma.raw(`r."stockUpdatedAt" DESC, r.name ASC`);
+
+  const [rows, summaryRows] = await Promise.all([
+    prisma.$queryRaw<RawInventoryRow[]>(Prisma.sql`
+      WITH rows AS (
+        SELECT
+          pv.id,
+          pv.name,
+          pv.sku,
+          pv."variantValue",
+          pv.status::text AS status,
+          pv."variantStatus"::text AS "variantStatus",
+          pv."sellingPrice" AS price,
+          pg.id AS "groupId",
+          pg.title,
+          pg.brand,
+          pg."categoryId" AS "categoryId",
+          c.name AS "categoryName",
+          COALESCE(i.quantity, 0)::int AS quantity,
+          COALESCE(i."lowStockThreshold", 5)::int AS "lowStockThreshold",
+          COALESCE((
+            SELECT SUM(oi.quantity)
+            FROM "OrderItem" oi
+            WHERE oi."variantId" = pv.id
+          ), 0)::int AS sales,
+          COALESCE(i."updatedAt", pv."updatedAt") AS "stockUpdatedAt",
+          (
+            SELECT pi.url
+            FROM "ProductImage" pi
+            WHERE pi."productVariantId" = pv.id
+            ORDER BY pi."isCover" DESC, pi."createdAt" ASC
+            LIMIT 1
+          ) AS image
+        FROM "ProductVariant" pv
+        JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+        JOIN "Category" c ON c.id = pg."categoryId"
+        LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
+        ${where}
+      )
+      SELECT r.*, CAST(COUNT(*) OVER() AS int) AS "total"
+      FROM rows r
+      ORDER BY ${orderBy}
+      LIMIT ${limit} OFFSET ${offset}
+    `),
+    prisma.$queryRaw<
+      {
+        variants: number;
+        units: number;
+        lowStock: number;
+        outOfStock: number;
+        stockValue: number;
+      }[]
+    >(Prisma.sql`
+      SELECT
+        COUNT(pv.id)::int AS variants,
+        COALESCE(SUM(COALESCE(i.quantity, 0)), 0)::int AS units,
+        COUNT(pv.id) FILTER (
+          WHERE COALESCE(i.quantity, 0) > 0
+            AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+        )::int AS "lowStock",
+        COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStock",
+        COALESCE(SUM(COALESCE(i.quantity, 0) * pv."sellingPrice"), 0)::float8 AS "stockValue"
+      FROM "ProductVariant" pv
+      JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+      LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
+      WHERE pg."storeId" = ${storeId}
+    `),
+  ]);
+
+  const summary = summaryRows[0] ?? {
+    variants: 0,
+    units: 0,
+    lowStock: 0,
+    outOfStock: 0,
+    stockValue: 0,
+  };
+  const total = rows[0]?.total ?? 0;
+
+  return {
+    variants: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      sku: row.sku,
+      variantValue: row.variantValue,
+      title: row.title,
+      brand: row.brand,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      price: Number(row.price),
+      quantity: row.quantity,
+      lowStockThreshold: row.lowStockThreshold,
+      sales: row.sales,
+      status: row.status,
+      variantStatus: row.variantStatus,
+      image: row.image,
+      stockUpdatedAt: new Date(row.stockUpdatedAt).toISOString(),
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    summary,
+  };
+};
+
+export const updateVariantInventory = async (
+  storeId: string,
+  variantId: string,
+  data: { quantity: number; lowStockThreshold: number },
+) => {
+  const variant = await prisma.productVariant.findFirst({
+    where: { id: variantId, productGroup: { storeId } },
+    select: { id: true },
+  });
+
+  if (!variant) {
+    throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
+  }
+
+  const quantity = Math.max(0, Math.trunc(data.quantity));
+  const lowStockThreshold = Math.max(0, Math.trunc(data.lowStockThreshold));
+  const variantStatus =
+    quantity <= 0
+      ? "OUT_OF_STOCK"
+      : quantity <= lowStockThreshold
+        ? "LOW_STOCK"
+        : "IN_STOCK";
+
+  return prisma.$transaction(async (tx) => {
+    const inventory = await tx.inventory.upsert({
+      where: { productVariantId: variantId },
+      update: { quantity, lowStockThreshold },
+      create: { productVariantId: variantId, quantity, lowStockThreshold },
+    });
+
+    await tx.productVariant.update({
+      where: { id: variantId },
+      data: { variantStatus },
+    });
+
+    return {
+      id: variantId,
+      quantity: inventory.quantity,
+      lowStockThreshold: inventory.lowStockThreshold,
+      variantStatus,
+      updatedAt: inventory.updatedAt.toISOString(),
+    };
+  });
+};

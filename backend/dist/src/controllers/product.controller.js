@@ -1,5 +1,5 @@
-import { bulkArchiveSchema, bulkCategorySchema, bulkDeleteSchema, bulkStatusSchema, createProductSchema, } from "../utils/productSchema.js";
-import { archiveProductVariants, createProduct, deleteProductVariants, getProductOptions, getProducts, updateProductVariantsCategory, updateProductVariantsStatus, } from "../services/product.service.js";
+import { bulkArchiveSchema, bulkCategorySchema, bulkDeleteSchema, bulkStatusSchema, createProductSchema, updateVariantSchema, } from "../utils/productSchema.js";
+import { archiveProductVariants, createProduct, deleteProductVariants, getGroupDetail, getProductOptions, getProducts, getVariantDetail, updateProductVariantsCategory, updateProductVariantsStatus, updateVariant, } from "../services/product.service.js";
 import { exportProductsCsv } from "../services/productExport.service.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 import { formatZodErrors } from "../utils/formatZodErrors.js";
@@ -211,5 +211,40 @@ export const createProductController = async (req, res) => {
         }
     }
     const result = await createProduct(store.id, parsed.data, filesByVariant);
+    return res.status(result.statusCode).json(result);
+};
+export const getVariantDetailController = async (req, res) => {
+    const store = req.store;
+    if (!store)
+        return noStore(res);
+    const data = await getVariantDetail(store.id, String(req.params.id));
+    return res.status(200).json(successResponse("Product fetched.", data));
+};
+export const getGroupDetailController = async (req, res) => {
+    const store = req.store;
+    if (!store)
+        return noStore(res);
+    const data = await getGroupDetail(store.id, String(req.params.id));
+    return res.status(200).json(successResponse("Product group fetched.", data));
+};
+export const updateVariantController = async (req, res) => {
+    const store = req.store;
+    if (!store)
+        return noStore(res);
+    let productData;
+    try {
+        productData = JSON.parse(req.body.productData);
+    }
+    catch {
+        return res
+            .status(400)
+            .json(errorResponse("Invalid product data JSON.", "INVALID_JSON", 400));
+    }
+    const parsed = updateVariantSchema.safeParse(productData);
+    if (!parsed.success) {
+        return validationError(res, formatZodErrors(parsed.error));
+    }
+    const files = req.files ?? [];
+    const result = await updateVariant(store.id, String(req.params.id), parsed.data, files);
     return res.status(result.statusCode).json(result);
 };

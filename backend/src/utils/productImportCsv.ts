@@ -13,6 +13,8 @@ export const IMPORT_COLUMNS = [
   "tags",
   "seo_title",
   "seo_description",
+  "manufacturer",
+  "warranty",
   "status",
   "variant_type",
   "variant_value",
@@ -22,6 +24,7 @@ export const IMPORT_COLUMNS = [
   "return_period_days",
   "quantity",
   "low_stock_threshold",
+  "specifications",
   "variant_status",
   "images",
 ] as const;
@@ -49,6 +52,10 @@ const COLUMN_ALIASES: Record<string, string> = {
   stock_left: "quantity",
   image: "images",
   image_files: "images",
+  manufacturing_details: "manufacturer",
+  warranty_details: "warranty",
+  specs: "specifications",
+  specification: "specifications",
 };
 
 const normaliseHeader = (value: string) =>
@@ -74,6 +81,62 @@ const splitList = (value: string) =>
     .split(/[;,|]/)
     .map((part) => part.trim())
     .filter(Boolean);
+
+// Extra details use one simple text pattern in a cell:
+//   "Name: Value; Name: Value"
+// Specifications also accept an optional section name:
+//   "Section > Name: Value; Name: Value"
+const splitPairs = (value: string) =>
+  value
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+const parseFlatPairs = (value: string): [string, string][] | null => {
+  const pairs: [string, string][] = [];
+
+  for (const part of splitPairs(value)) {
+    const colon = part.indexOf(":");
+    if (colon <= 0) return null;
+
+    const key = part.slice(0, colon).trim();
+    const item = part.slice(colon + 1).trim();
+    if (!key) return null;
+    if (item) pairs.push([key, item]);
+  }
+
+  return pairs;
+};
+
+const parseSpecifications = (
+  value: string,
+): Record<string, Record<string, string>> | null => {
+  const pairs = parseFlatPairs(value);
+  if (!pairs) return null;
+
+  const sections: Record<string, Record<string, string>> = {};
+
+  for (const [label, item] of pairs) {
+    const arrow = label.indexOf(">");
+    const section =
+      (arrow >= 0 ? label.slice(0, arrow) : "General").trim() || "General";
+    const key = (arrow >= 0 ? label.slice(arrow + 1) : label).trim();
+    if (!key) return null;
+
+    if (!sections[section]) sections[section] = {};
+    sections[section][key] = item;
+  }
+
+  return sections;
+};
+
+const pairsToManufacturer = (pairs: [string, string][]) => {
+  const manufacturer: Record<string, Record<string, string>> = {};
+  pairs.forEach(([key, item], index) => {
+    manufacturer[String(index)] = { [key]: item };
+  });
+  return manufacturer;
+};
 
 const normaliseStatus = (value: string) => {
   const status = value.trim().toUpperCase();
@@ -101,6 +164,7 @@ export interface ImportVariantRow {
   quantity: number;
   lowStockThreshold: number;
   variantStatus: "IN_STOCK" | "OUT_OF_STOCK" | "LOW_STOCK";
+  specifications: Record<string, Record<string, string>>;
   images: string[];
 }
 
@@ -114,6 +178,8 @@ export interface ImportGroup {
   tags: string[];
   seoTitle: string;
   seoDescription: string;
+  manufacturer: Record<string, Record<string, string>>;
+  warranty: Record<string, string>;
   status: "DRAFT" | "PUBLISHED";
   firstRowNumber: number;
   variants: ImportVariantRow[];
@@ -202,6 +268,30 @@ export const parseProductCsv = (input: string): ParsedProductCsv => {
 
     const returnDays = toInteger(get(cells, "return_period_days"), 7);
 
+    const manufacturerPairs = parseFlatPairs(get(cells, "manufacturer"));
+    if (manufacturerPairs === null) {
+      problems.push(
+        `Row ${rowNumber}: manufacturer must look like "Name: Value; Name: Value".`,
+      );
+      continue;
+    }
+
+    const warrantyPairs = parseFlatPairs(get(cells, "warranty"));
+    if (warrantyPairs === null) {
+      problems.push(
+        `Row ${rowNumber}: warranty must look like "Name: Value; Name: Value".`,
+      );
+      continue;
+    }
+
+    const specifications = parseSpecifications(get(cells, "specifications"));
+    if (specifications === null) {
+      problems.push(
+        `Row ${rowNumber}: specifications must look like "Section > Name: Value; Name: Value".`,
+      );
+      continue;
+    }
+
     const variant: ImportVariantRow = {
       rowNumber,
       variantType: get(cells, "variant_type"),
@@ -213,6 +303,7 @@ export const parseProductCsv = (input: string): ParsedProductCsv => {
       quantity: toInteger(get(cells, "quantity"), 0),
       lowStockThreshold: toInteger(get(cells, "low_stock_threshold"), 5),
       variantStatus: normaliseVariantStatus(get(cells, "variant_status")),
+      specifications,
       images: splitList(get(cells, "images")),
     };
 
@@ -232,6 +323,8 @@ export const parseProductCsv = (input: string): ParsedProductCsv => {
         tags: splitList(get(cells, "tags")),
         seoTitle: get(cells, "seo_title"),
         seoDescription: get(cells, "seo_description"),
+        manufacturer: pairsToManufacturer(manufacturerPairs),
+        warranty: Object.fromEntries(warrantyPairs),
         status: normaliseStatus(get(cells, "status")),
         firstRowNumber: rowNumber,
         variants: [variant],
@@ -246,6 +339,12 @@ export const parseProductCsv = (input: string): ParsedProductCsv => {
     if (!existing.seoTitle) existing.seoTitle = get(cells, "seo_title");
     if (!existing.seoDescription) {
       existing.seoDescription = get(cells, "seo_description");
+    }
+    if (Object.keys(existing.manufacturer).length === 0) {
+      existing.manufacturer = pairsToManufacturer(manufacturerPairs);
+    }
+    if (Object.keys(existing.warranty).length === 0) {
+      existing.warranty = Object.fromEntries(warrantyPairs);
     }
     if (!Number.isFinite(existing.shippingWeight)) {
       existing.shippingWeight = toNumber(get(cells, "shipping_weight"));

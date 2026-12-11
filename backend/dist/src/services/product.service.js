@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
+import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { uploadImage } from "../utils/cloudinary/uploadImage.js";
+import { deleteImages } from "../utils/cloudinary/deleteImages.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { AppError } from "../utils/appError.js";
 const generateSku = () => `MKT-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -19,9 +21,20 @@ export const createProduct = async (storeId, data, filesByVariant) => {
     if (!category) {
         return errorResponse("Category not found.", "CATEGORY_NOT_FOUND", 404);
     }
-    const existing = await prisma.productGroup.findUnique({ where: { slug } });
-    if (existing) {
-        return errorResponse("A product with this title already exists (duplicate slug).", "SLUG_EXISTS", 409);
+    if (data.groupId) {
+        const target = await prisma.productGroup.findFirst({
+            where: { id: data.groupId, storeId },
+            select: { id: true },
+        });
+        if (!target) {
+            return errorResponse("Product group not found.", "PRODUCT_GROUP_NOT_FOUND", 404);
+        }
+    }
+    else {
+        const existing = await prisma.productGroup.findUnique({ where: { slug } });
+        if (existing) {
+            return errorResponse("A product with this title already exists (duplicate slug).", "SLUG_EXISTS", 409);
+        }
     }
     const variants = data.hasVariants
         ? data.variants || []
@@ -40,28 +53,40 @@ export const createProduct = async (storeId, data, filesByVariant) => {
     }
     // Create everything in a transaction
     const product = await prisma.$transaction(async (tx) => {
-        const group = await tx.productGroup.create({
-            data: {
-                storeId,
-                categoryId: data.categoryId,
-                title: data.title,
-                slug,
-                brand: data.brand,
-                seoTitle: data.seoTitle || null,
-                seoDescription: data.seoDescription || null,
-                description: data.description || null,
-                shippingWeight: data.shippingWeight,
-                tags: data.tags || [],
-                manufacturer: data.manufacturer && Object.keys(data.manufacturer).length > 0
-                    ? data.manufacturer
-                    : undefined,
-                warranty: data.warranty && Object.keys(data.warranty).length > 0
-                    ? data.warranty
-                    : undefined,
-                hasVariants: data.hasVariants,
-                status: data.status || "DRAFT",
-            },
-        });
+        const groupFields = {
+            categoryId: data.categoryId,
+            title: data.title,
+            brand: data.brand,
+            seoTitle: data.seoTitle || null,
+            seoDescription: data.seoDescription || null,
+            description: data.description || null,
+            shippingWeight: data.shippingWeight,
+            tags: data.tags || [],
+            manufacturer: data.manufacturer && Object.keys(data.manufacturer).length > 0
+                ? data.manufacturer
+                : undefined,
+            warranty: data.warranty && Object.keys(data.warranty).length > 0
+                ? data.warranty
+                : undefined,
+            status: data.status || "DRAFT",
+        };
+        // A duplicate adds variants to an existing group. Keep that group's status
+        // as it is, then sync it from all its variants.
+        const { status: groupStatus, ...groupEditFields } = groupFields;
+        const group = data.groupId
+            ? await tx.productGroup.update({
+                where: { id: data.groupId },
+                data: { ...groupEditFields, hasVariants: true },
+            })
+            : await tx.productGroup.create({
+                data: {
+                    ...groupFields,
+                    status: groupStatus,
+                    storeId,
+                    slug,
+                    hasVariants: data.hasVariants,
+                },
+            });
         for (let vi = 0; vi < variants.length; vi++) {
             const v = variants[vi];
             const variantName = v.name ||
@@ -78,6 +103,9 @@ export const createProduct = async (storeId, data, filesByVariant) => {
                     returnPeriodDays: v.returnPeriodDays ?? 7,
                     specifications: (v.specifications || undefined),
                     variantStatus: v.variantStatus || "IN_STOCK",
+                    // Each variant keeps its own status. A DRAFT product must not
+                    // create PUBLISHED variants.
+                    status: data.status || "DRAFT",
                 },
             });
             await tx.inventory.create({
@@ -99,6 +127,7 @@ export const createProduct = async (storeId, data, filesByVariant) => {
                 });
             }
         }
+        await syncProductGroups(tx, [group.id]);
         return tx.productGroup.findUnique({
             where: { id: group.id },
             include: {
@@ -504,4 +533,294 @@ export const deleteProductVariants = async (storeId, ids) => {
         await syncProductGroups(tx, groupIds.filter((id) => !removedGroupIds.has(id)));
         return { deleted: variants.length };
     });
+};
+const imageSelect = {
+    orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
+};
+const mapImages = (images) => images.map((image) => ({
+    id: image.id,
+    publicId: image.publicId,
+    url: image.url,
+    isCover: image.isCover,
+}));
+export const getVariantDetail = async (storeId, variantId) => {
+    const variant = await prisma.productVariant.findFirst({
+        where: { id: variantId, productGroup: { storeId } },
+        include: {
+            inventory: true,
+            images: imageSelect,
+            productGroup: {
+                include: {
+                    category: {
+                        select: { name: true, parent: { select: { name: true } } },
+                    },
+                    variants: {
+                        orderBy: { createdAt: "asc" },
+                        include: { inventory: true, images: imageSelect },
+                    },
+                },
+            },
+        },
+    });
+    if (!variant) {
+        throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
+    }
+    const group = variant.productGroup;
+    return {
+        id: variant.id,
+        groupId: group.id,
+        title: group.title,
+        brand: group.brand,
+        categoryId: group.categoryId,
+        categoryName: group.category.name,
+        categoryGroupName: group.category.parent?.name ?? null,
+        description: group.description ?? "",
+        shippingWeight: Number(group.shippingWeight),
+        tags: group.tags,
+        seoTitle: group.seoTitle ?? "",
+        seoDescription: group.seoDescription ?? "",
+        manufacturer: (group.manufacturer ?? {}),
+        warranty: (group.warranty ?? {}),
+        status: variant.status,
+        hasVariants: group.hasVariants || group.variants.length > 1,
+        name: variant.name,
+        sku: variant.sku,
+        variantType: variant.variantType ?? "",
+        variantValue: variant.variantValue ?? "",
+        actualPrice: Number(variant.actualPrice),
+        sellingPrice: Number(variant.sellingPrice),
+        returnPeriodDays: variant.returnPeriodDays,
+        specifications: (variant.specifications ?? {}),
+        variantStatus: variant.variantStatus,
+        quantity: variant.inventory?.quantity ?? 0,
+        lowStockThreshold: variant.inventory?.lowStockThreshold ?? 5,
+        images: mapImages(variant.images),
+        variants: group.variants.map((row) => ({
+            id: row.id,
+            variantValue: row.variantValue ?? "",
+            actualPrice: Number(row.actualPrice),
+            sellingPrice: Number(row.sellingPrice),
+            variantStatus: row.variantStatus,
+            specifications: (row.specifications ?? {}),
+            quantity: row.inventory?.quantity ?? 0,
+            images: mapImages(row.images),
+        })),
+    };
+};
+export const getGroupDetail = async (storeId, groupId) => {
+    const group = await prisma.productGroup.findFirst({
+        where: { id: groupId, storeId },
+        include: {
+            category: {
+                select: { name: true, parent: { select: { name: true } } },
+            },
+            variants: { orderBy: { createdAt: "asc" }, take: 1 },
+        },
+    });
+    if (!group) {
+        throw new AppError("Product group not found.", "PRODUCT_GROUP_NOT_FOUND", 404);
+    }
+    return {
+        id: group.id,
+        title: group.title,
+        brand: group.brand,
+        categoryId: group.categoryId,
+        categoryName: group.category.name,
+        categoryGroupName: group.category.parent?.name ?? null,
+        description: group.description ?? "",
+        shippingWeight: Number(group.shippingWeight),
+        tags: group.tags,
+        seoTitle: group.seoTitle ?? "",
+        seoDescription: group.seoDescription ?? "",
+        manufacturer: (group.manufacturer ?? {}),
+        warranty: (group.warranty ?? {}),
+        status: group.status,
+        hasVariants: group.hasVariants,
+        variantType: group.variants[0]?.variantType ?? "",
+    };
+};
+// Stable JSON text, so equal objects with a different key order compare equal.
+const stableJson = (value) => {
+    if (Array.isArray(value))
+        return `[${value.map(stableJson).join(",")}]`;
+    if (value && typeof value === "object") {
+        const record = value;
+        return `{${Object.keys(record)
+            .sort()
+            .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+            .join(",")}}`;
+    }
+    return JSON.stringify(value ?? null);
+};
+// Empty objects and null hold the same meaning, so compare them as null.
+const compactJson = (value) => Object.keys(value).length > 0 ? value : null;
+export const updateVariant = async (storeId, variantId, data, files) => {
+    // The original row is the only source of truth. The frontend sends the full
+    // form, so the backend works out the difference by itself.
+    const existing = await prisma.productVariant.findFirst({
+        where: { id: variantId, productGroup: { storeId } },
+        include: { images: imageSelect, inventory: true, productGroup: true },
+    });
+    if (!existing) {
+        throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
+    }
+    const category = await prisma.category.findUnique({
+        where: { id: data.categoryId },
+        select: { id: true },
+    });
+    if (!category) {
+        throw new AppError("Category not found.", "CATEGORY_NOT_FOUND", 404);
+    }
+    const keepOrder = new Map(data.keepImages.map((publicId, index) => [publicId, index]));
+    const kept = existing.images
+        .filter((image) => keepOrder.has(image.publicId))
+        .sort((a, b) => (keepOrder.get(a.publicId) ?? 0) - (keepOrder.get(b.publicId) ?? 0));
+    const removed = existing.images.filter((image) => !keepOrder.has(image.publicId));
+    if (kept.length + files.length > 5) {
+        throw new AppError("Use at most 5 images.", "TOO_MANY_IMAGES", 400);
+    }
+    const group = existing.productGroup;
+    const groupData = {};
+    if (data.title !== group.title)
+        groupData.title = data.title;
+    if (data.brand !== group.brand)
+        groupData.brand = data.brand;
+    if (data.categoryId !== group.categoryId)
+        groupData.categoryId = data.categoryId;
+    if ((data.description || null) !== group.description) {
+        groupData.description = data.description || null;
+    }
+    if (data.shippingWeight !== Number(group.shippingWeight)) {
+        groupData.shippingWeight = data.shippingWeight;
+    }
+    if (stableJson(data.tags) !== stableJson(group.tags)) {
+        groupData.tags = data.tags;
+    }
+    if ((data.seoTitle || null) !== group.seoTitle) {
+        groupData.seoTitle = data.seoTitle || null;
+    }
+    if ((data.seoDescription || null) !== group.seoDescription) {
+        groupData.seoDescription = data.seoDescription || null;
+    }
+    if (stableJson(compactJson(data.manufacturer)) !==
+        stableJson(group.manufacturer ?? null)) {
+        groupData.manufacturer =
+            Object.keys(data.manufacturer).length > 0
+                ? data.manufacturer
+                : Prisma.JsonNull;
+    }
+    if (stableJson(compactJson(data.warranty)) !== stableJson(group.warranty ?? null)) {
+        groupData.warranty =
+            Object.keys(data.warranty).length > 0
+                ? data.warranty
+                : Prisma.JsonNull;
+    }
+    const variantName = `${data.title}${data.variantValue ? ` - ${data.variantValue}` : ""}`;
+    const variantData = {};
+    if (variantName !== existing.name)
+        variantData.name = variantName;
+    if ((data.variantType || null) !== existing.variantType) {
+        variantData.variantType = data.variantType || null;
+    }
+    if ((data.variantValue || null) !== existing.variantValue) {
+        variantData.variantValue = data.variantValue || null;
+    }
+    if (data.actualPrice !== Number(existing.actualPrice)) {
+        variantData.actualPrice = data.actualPrice;
+    }
+    if (data.sellingPrice !== Number(existing.sellingPrice)) {
+        variantData.sellingPrice = data.sellingPrice;
+    }
+    if (data.returnPeriodDays !== existing.returnPeriodDays) {
+        variantData.returnPeriodDays = data.returnPeriodDays;
+    }
+    if (stableJson(data.specifications) !==
+        stableJson(existing.specifications ?? null)) {
+        variantData.specifications = data.specifications;
+    }
+    if (data.variantStatus !== existing.variantStatus) {
+        variantData.variantStatus = data.variantStatus;
+    }
+    // The status belongs to this variant only. The group status is synced from
+    // all its variants below.
+    if (data.status !== existing.status)
+        variantData.status = data.status;
+    const inventory = existing.inventory;
+    const inventoryChanged = !inventory ||
+        inventory.quantity !== data.quantity ||
+        inventory.lowStockThreshold !== data.lowStockThreshold;
+    const coversToFix = kept.filter((image, index) => image.isCover !== (index === 0));
+    const imagesChanged = removed.length > 0 || files.length > 0 || coversToFix.length > 0;
+    const hasChanges = Object.keys(groupData).length > 0 ||
+        Object.keys(variantData).length > 0 ||
+        inventoryChanged ||
+        imagesChanged;
+    if (!hasChanges) {
+        return successResponse("No changes to save.", {
+            id: existing.id,
+            images: mapImages(existing.images),
+            quantity: inventory?.quantity ?? 0,
+        });
+    }
+    const uploaded = await Promise.all(files.map((file) => uploadImage(file.buffer, "product-images")));
+    const result = await prisma.$transaction(async (tx) => {
+        if (Object.keys(groupData).length > 0) {
+            await tx.productGroup.update({
+                where: { id: existing.productGroupId },
+                data: groupData,
+            });
+        }
+        if (Object.keys(variantData).length > 0) {
+            await tx.productVariant.update({
+                where: { id: variantId },
+                data: variantData,
+            });
+            if (variantData.status) {
+                await syncProductGroups(tx, [existing.productGroupId]);
+            }
+        }
+        if (inventoryChanged) {
+            await tx.inventory.upsert({
+                where: { productVariantId: variantId },
+                update: {
+                    quantity: data.quantity,
+                    lowStockThreshold: data.lowStockThreshold,
+                },
+                create: {
+                    productVariantId: variantId,
+                    quantity: data.quantity,
+                    lowStockThreshold: data.lowStockThreshold,
+                },
+            });
+        }
+        if (removed.length > 0) {
+            await tx.productImage.deleteMany({
+                where: { id: { in: removed.map((image) => image.id) } },
+            });
+        }
+        for (const image of coversToFix) {
+            await tx.productImage.update({
+                where: { id: image.id },
+                data: { isCover: kept[0]?.id === image.id },
+            });
+        }
+        if (uploaded.length > 0) {
+            await tx.productImage.createMany({
+                data: uploaded.map((image, index) => ({
+                    productVariantId: variantId,
+                    publicId: image.publicId,
+                    url: image.url,
+                    isCover: kept.length === 0 && index === 0,
+                })),
+            });
+        }
+        return tx.productVariant.findUnique({
+            where: { id: variantId },
+            include: { images: imageSelect, inventory: true },
+        });
+    });
+    if (removed.length > 0) {
+        await deleteImages(removed.map((image) => image.publicId));
+    }
+    return successResponse("Product updated successfully.", result);
 };

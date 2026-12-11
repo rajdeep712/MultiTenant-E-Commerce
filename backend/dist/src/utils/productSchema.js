@@ -35,8 +35,39 @@ export const createProductSchema = z.object({
     warranty: warrantySchema.optional().default({}),
     hasVariants: z.boolean(),
     status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
+    groupId: z.string().min(1).optional(),
     singleVariant: variantSchema.optional(),
     variants: z.array(variantSchema).optional().default([]),
+});
+export const updateVariantSchema = z.object({
+    title: z.string().min(1, "Title is required").max(500),
+    brand: z.string().min(1, "Brand is required").max(200),
+    categoryId: z.string().min(1, "Category is required"),
+    description: z.string().optional().default(""),
+    shippingWeight: z.number().min(0, "Weight must be ≥ 0"),
+    tags: z.array(z.string()).optional().default([]),
+    seoTitle: z.string().max(200).optional().default(""),
+    seoDescription: z.string().max(500).optional().default(""),
+    manufacturer: manufacturerSchema.optional().default({}),
+    warranty: warrantySchema.optional().default({}),
+    status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("PUBLISHED"),
+    variantType: z.string().max(80).optional().default(""),
+    variantValue: z.string().max(200).optional().default(""),
+    // The SKU is set once at creation and can never change. A sent value is ignored.
+    actualPrice: z.number().min(0, "Price must be ≥ 0"),
+    sellingPrice: z.number().min(0, "Price must be ≥ 0"),
+    returnPeriodDays: z
+        .union([z.literal(0), z.literal(7), z.literal(14)])
+        .optional()
+        .default(7),
+    specifications: z.record(z.string(), specSectionSchema).optional().default({}),
+    variantStatus: z
+        .enum(["IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK"])
+        .optional()
+        .default("IN_STOCK"),
+    quantity: z.number().int().min(0).optional().default(0),
+    lowStockThreshold: z.number().int().min(0).optional().default(5),
+    keepImages: z.array(z.string()).max(5).optional().default([]),
 });
 const bulkProductIds = z
     .array(z.string().min(1))
@@ -49,6 +80,10 @@ export const bulkArchiveSchema = z.object({
 export const bulkStatusSchema = z.object({
     ids: bulkProductIds,
     status: z.enum(["PUBLISHED", "DRAFT", "OUT_OF_STOCK", "ARCHIVED"]),
+});
+export const updateInventorySchema = z.object({
+    quantity: z.coerce.number().int().min(0).max(10_000_000),
+    lowStockThreshold: z.coerce.number().int().min(0).max(10_000_000),
 });
 export const bulkCategorySchema = z.object({
     ids: bulkProductIds,

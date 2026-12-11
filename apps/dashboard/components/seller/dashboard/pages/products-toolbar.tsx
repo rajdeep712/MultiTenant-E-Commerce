@@ -1,23 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus, Download, Search, Filter, FileSpreadsheet, X, Loader2,
 } from "lucide-react";
-import { toast } from "sonner";
-import axios from "axios";
-import { api } from "@/lib/api";
 import { useProducts } from "./products-context";
-
-const getErrorMessage = (error: unknown, fallback: string) => {
-  if (axios.isAxiosError(error)) {
-    const message = error.response?.data?.message;
-    if (typeof message === "string" && message) return message;
-  }
-  return fallback;
-};
 
 export function ProductsToolbar() {
   const {
@@ -29,65 +17,16 @@ export function ProductsToolbar() {
     filterMaxPrice, setFilterMaxPrice,
     categories, brands, counts, loading,
     clearFilters,
-    tab,
     selected,
+    exporting,
+    handleExport,
   } = useProducts();
-  const [exporting, setExporting] = useState(false);
 
   const hasActiveFilters =
     filterCategory !== "All" ||
     filterBrand !== "All" ||
     filterMinPrice !== "" ||
     filterMaxPrice !== "";
-
-  const handleExport = async () => {
-    if (exporting) return;
-    setExporting(true);
-
-    try {
-      const params = selected.length > 0
-        ? { ids: selected.join(",") }
-        : {
-            ...(tab !== "all" ? { status: tab } : {}),
-            ...(search.trim() ? { search: search.trim() } : {}),
-            ...(filterCategory !== "All" ? { categoryId: filterCategory } : {}),
-            ...(filterBrand !== "All" ? { brand: filterBrand } : {}),
-            ...(filterMinPrice ? { minPrice: Number(filterMinPrice) } : {}),
-            ...(filterMaxPrice ? { maxPrice: Number(filterMaxPrice) } : {}),
-          };
-
-      const response = await api.get("/dashboard/products/export", {
-        params,
-        responseType: "blob",
-      });
-
-      const count = Number(response.headers["x-export-count"] ?? 0);
-
-      if (count === 0) {
-        toast.info("There are no products to export.");
-        return;
-      }
-
-      const url = URL.createObjectURL(response.data as Blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `products-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-
-      toast.success(
-        `Exported ${count.toLocaleString("en-IN")} product${count === 1 ? "" : "s"} to CSV.`,
-      );
-    } catch (error) {
-      toast.error(
-        getErrorMessage(error, "Could not export the products. Try again."),
-      );
-    } finally {
-      setExporting(false);
-    }
-  };
 
   return (
     <>
@@ -111,7 +50,7 @@ export function ProductsToolbar() {
             type="button"
             onClick={handleExport}
             disabled={exporting}
-            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
           >
             {exporting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -151,11 +90,10 @@ export function ProductsToolbar() {
         </div>
         <button
           onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-            showFilters
+          className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${showFilters
               ? "border-primary bg-primary/10 text-foreground"
               : "border-border text-foreground hover:bg-muted"
-          }`}
+            }`}
         >
           <Filter className="h-3.5 w-3.5" /> Filters
           {hasActiveFilters && (

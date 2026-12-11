@@ -12,6 +12,7 @@ import {
 import axios from "axios";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { downloadProductsCsv } from "@/lib/product-export";
 import { ALLOWED_PAGE_SIZES } from "@/lib/pagination";
 import { useDashboard } from "@/stores/dashboard-store";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -26,6 +27,13 @@ import type {
 import type { ProductStatusTab } from "./product-status";
 
 type ModalType = "delete" | "archive" | "status" | "category" | null;
+
+export type ProductSheetMode = "edit" | "preview";
+
+export interface ProductSheetState {
+  mode: ProductSheetMode;
+  variantId: string;
+}
 
 const EMPTY_COUNTS: ProductStatusCounts = {
   all: 0,
@@ -101,6 +109,11 @@ interface ProductsContextValue {
   targetProductName: string | null;
   isUnarchive: boolean;
   working: boolean;
+  sheet: ProductSheetState | null;
+  openSheet: (mode: ProductSheetMode, variantId: string) => void;
+  closeSheet: () => void;
+  exporting: boolean;
+  handleExport: () => Promise<void>;
 }
 
 const ProductsContext = createContext<ProductsContextValue | null>(null);
@@ -130,6 +143,16 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [targetProductId, setTargetProductId] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [sheet, setSheet] = useState<ProductSheetState | null>(null);
+
+  const openSheet = useCallback(
+    (mode: ProductSheetMode, variantId: string) =>
+      setSheet({ mode, variantId }),
+    [],
+  );
+
+  const closeSheet = useCallback(() => setSheet(null), []);
 
   const debouncedSearch = useDebouncedValue(search.trim(), 350);
 
@@ -289,6 +312,53 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     setFilterMinPrice("");
     setFilterMaxPrice("");
   }, []);
+
+  const handleExport = useCallback(async () => {
+    if (exporting) return;
+    setExporting(true);
+
+    try {
+      const params =
+        selected.length > 0
+          ? { ids: selected.join(",") }
+          : {
+              ...(tab !== "all" ? { status: tab } : {}),
+              ...(search.trim() ? { search: search.trim() } : {}),
+              ...(filterCategory !== "All"
+                ? { categoryId: filterCategory }
+                : {}),
+              ...(filterBrand !== "All" ? { brand: filterBrand } : {}),
+              ...(filterMinPrice ? { minPrice: Number(filterMinPrice) } : {}),
+              ...(filterMaxPrice ? { maxPrice: Number(filterMaxPrice) } : {}),
+            };
+
+      const count = await downloadProductsCsv(params);
+
+      if (count === 0) {
+        toast.info("There are no products to export.");
+        return;
+      }
+
+      toast.success(
+        `Exported ${count.toLocaleString("en-IN")} product${count === 1 ? "" : "s"} to CSV.`,
+      );
+    } catch (exportError) {
+      toast.error(
+        getErrorMessage(exportError, "Could not export the products. Try again."),
+      );
+    } finally {
+      setExporting(false);
+    }
+  }, [
+    exporting,
+    selected,
+    tab,
+    search,
+    filterCategory,
+    filterBrand,
+    filterMinPrice,
+    filterMaxPrice,
+  ]);
 
   const targetProduct = useMemo(
     () =>
@@ -482,6 +552,11 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
         targetProductName,
         isUnarchive,
         working,
+        sheet,
+        openSheet,
+        closeSheet,
+        exporting,
+        handleExport,
       }}
     >
       {children}

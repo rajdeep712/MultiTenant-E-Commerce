@@ -11,6 +11,7 @@ import {
   Archive,
   Trash2,
   Download,
+  Loader2,
   X,
   FolderTree,
   RefreshCw,
@@ -99,6 +100,7 @@ export function ProductsTable() {
     setLimit,
     openRowModal,
     openBulkModal,
+    openSheet,
     search,
     setSearch,
     filterCategory,
@@ -106,6 +108,8 @@ export function ProductsTable() {
     filterMinPrice,
     filterMaxPrice,
     clearFilters,
+    exporting,
+    handleExport,
   } = useProducts();
 
   const allSelected =
@@ -165,29 +169,38 @@ export function ProductsTable() {
               <div className="h-4 w-px bg-primary-foreground/20" />
               <button
                 onClick={() => openBulkModal("status")}
-                className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground"
+                className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground cursor-pointer"
               >
                 Change Status
               </button>
               <button
                 onClick={() => openBulkModal("category")}
-                className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground"
+                className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground cursor-pointer"
               >
                 Change Category
               </button>
-              <button className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground">
-                <Download className="mr-1 inline h-3 w-3" />
-                Export
+              <button
+                type="button"
+                onClick={() => void handleExport()}
+                disabled={exporting}
+                className="cursor-pointer rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {exporting ? (
+                  <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />
+                ) : (
+                  <Download className="mr-1 inline h-3 w-3" />
+                )}
+                {exporting ? "Exporting..." : "Export"}
               </button>
               <button
                 onClick={() => openBulkModal("archive")}
-                className="rounded-lg px-2.5 py-1 text-xs text-amber-300 transition hover:bg-white/10 hover:text-amber-200"
+                className="rounded-lg px-2.5 py-1 text-xs text-amber-300 transition hover:bg-white/10 hover:text-amber-200 cursor-pointer"
               >
                 Archive
               </button>
               <button
                 onClick={() => openBulkModal("delete")}
-                className="rounded-lg px-2.5 py-1 text-xs text-destructive transition hover:bg-white/10 hover:text-destructive/80"
+                className="rounded-lg px-2.5 py-1 text-xs text-destructive transition hover:bg-white/10 hover:text-destructive/80 cursor-pointer"
               >
                 Delete
               </button>
@@ -250,9 +263,13 @@ export function ProductsTable() {
                   products.map((product) => (
                     <tr
                       key={product.id}
-                      className="group border-b border-border/50 transition last:border-0 hover:bg-muted/30"
+                      onClick={() => openSheet("edit", product.id)}
+                      className="group cursor-pointer border-b border-border/50 transition last:border-0 hover:bg-muted/30"
                     >
-                      <td className="p-3">
+                      <td
+                        className="p-3"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <input
                           type="checkbox"
                           checked={selected.includes(product.id)}
@@ -319,13 +336,12 @@ export function ProductsTable() {
                       </td>
                       <td className="hidden p-3 sm:table-cell">
                         <span
-                          className={`text-xs font-medium ${
-                            product.stock === 0
-                              ? "text-red-600 dark:text-red-400"
-                              : product.stock <= product.lowStockThreshold
-                                ? "text-amber-600 dark:text-amber-400"
-                                : "text-foreground"
-                          }`}
+                          className={`text-xs font-medium ${product.stock === 0
+                            ? "text-red-600 dark:text-red-400"
+                            : product.stock <= product.lowStockThreshold
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-foreground"
+                            }`}
                         >
                           {product.stock === 0
                             ? "Out of stock"
@@ -340,7 +356,10 @@ export function ProductsTable() {
                       <td className="p-3">
                         <ProductStatusBadge status={product.status} />
                       </td>
-                      <td className="p-3 text-right">
+                      <td
+                        className="p-3 text-right"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <DropdownMenu>
                           <DropdownMenuTrigger
                             render={
@@ -351,17 +370,25 @@ export function ProductsTable() {
                           />
                           <DropdownMenuContent align="end" className="w-44">
                             <DropdownMenuItem
+                              onClick={() => openSheet("edit", product.id)}
+                              className="gap-2 text-xs"
+                            >
+                              <Pencil className="h-3 w-3" /> Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
                               render={
-                                <Link href={`/products/${product.groupId}/edit`}>
-                                  <Pencil className="h-3 w-3" /> Edit
+                                <Link
+                                  href={`/products/new?groupId=${product.groupId}`}
+                                >
+                                  <Copy className="h-3 w-3" /> Duplicate
                                 </Link>
                               }
                               className="gap-2 text-xs"
                             />
-                            <DropdownMenuItem className="gap-2 text-xs">
-                              <Copy className="h-3 w-3" /> Duplicate
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="gap-2 text-xs">
+                            <DropdownMenuItem
+                              onClick={() => openSheet("preview", product.id)}
+                              className="gap-2 text-xs"
+                            >
                               <Eye className="h-3 w-3" /> Preview
                             </DropdownMenuItem>
                             <DropdownMenuItem className="gap-2 text-xs">

@@ -5,15 +5,19 @@ import {
   bulkDeleteSchema,
   bulkStatusSchema,
   createProductSchema,
+  updateVariantSchema,
 } from "../utils/productSchema.js";
 import {
   archiveProductVariants,
   createProduct,
   deleteProductVariants,
+  getGroupDetail,
   getProductOptions,
   getProducts,
+  getVariantDetail,
   updateProductVariantsCategory,
   updateProductVariantsStatus,
+  updateVariant,
   type ProductListStatus,
 } from "../services/product.service.js";
 import { exportProductsCsv } from "../services/productExport.service.js";
@@ -316,5 +320,58 @@ export const createProductController = async (req: Request, res: Response) => {
   }
 
   const result = await createProduct(store.id, parsed.data, filesByVariant);
+  return res.status(result.statusCode).json(result);
+};
+
+export const getVariantDetailController = async (
+  req: Request,
+  res: Response,
+) => {
+  const store = req.store;
+  if (!store) return noStore(res);
+
+  const data = await getVariantDetail(store.id, String(req.params.id));
+  return res.status(200).json(successResponse("Product fetched.", data));
+};
+
+export const getGroupDetailController = async (
+  req: Request,
+  res: Response,
+) => {
+  const store = req.store;
+  if (!store) return noStore(res);
+
+  const data = await getGroupDetail(store.id, String(req.params.id));
+  return res.status(200).json(successResponse("Product group fetched.", data));
+};
+
+export const updateVariantController = async (
+  req: Request,
+  res: Response,
+) => {
+  const store = req.store;
+  if (!store) return noStore(res);
+
+  let productData: Record<string, unknown>;
+  try {
+    productData = JSON.parse(req.body.productData);
+  } catch {
+    return res
+      .status(400)
+      .json(errorResponse("Invalid product data JSON.", "INVALID_JSON", 400));
+  }
+
+  const parsed = updateVariantSchema.safeParse(productData);
+  if (!parsed.success) {
+    return validationError(res, formatZodErrors(parsed.error));
+  }
+
+  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+  const result = await updateVariant(
+    store.id,
+    String(req.params.id),
+    parsed.data,
+    files,
+  );
   return res.status(result.statusCode).json(result);
 };

@@ -52,6 +52,7 @@ import { api } from "@/lib/api";
 import { useDashboard } from "@/stores/dashboard-store";
 import type {
   ProductCategoryOption,
+  ProductGroupDetail,
   ProductOptions,
 } from "@/lib/dashboard-types";
 import {
@@ -195,6 +196,27 @@ const MANUFACTURER_PRESETS = [
   "Name and address of the Importer",
 ];
 
+const manufacturerRowsFrom = (
+  value: Record<string, Record<string, string>>,
+): KeyValueRow[] => {
+  const rows: KeyValueRow[] = [];
+  for (const entry of Object.values(value ?? {})) {
+    for (const [key, item] of Object.entries(entry ?? {})) {
+      rows.push({ id: uid(), key, value: item });
+    }
+  }
+  return rows.length > 0 ? [...rows, { id: uid(), key: "", value: "" }] : manufacturerRows;
+};
+
+const warrantyRowsFrom = (value: Record<string, string>): KeyValueRow[] => {
+  const rows = Object.entries(value ?? {}).map(([key, item]) => ({
+    id: uid(),
+    key,
+    value: item,
+  }));
+  return rows.length > 0 ? [...rows, { id: uid(), key: "", value: "" }] : warrantyRows;
+};
+
 const WARRANTY_PRESETS = [
   "Warranty Summary",
   "Covered in Warranty",
@@ -248,6 +270,50 @@ export function ProductCreatePage() {
   const [customType, setCustomType] = useState("");
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [targetGroupId, setTargetGroupId] = useState<string | null>(null);
+  const [groupTitle, setGroupTitle] = useState<string | null>(null);
+
+  // Duplicate from the products page: /products/new?groupId=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("groupId");
+    if (!id) return;
+
+    let active = true;
+    setTargetGroupId(id);
+
+    api
+      .get(`/dashboard/products/groups/${id}`)
+      .then((response) => {
+        if (!active) return;
+        const group = response.data.data as ProductGroupDetail;
+        setGroupTitle(group.title);
+        setForm((current) => ({
+          ...current,
+          title: group.title,
+          brand: group.brand,
+          categoryId: group.categoryId,
+          description: group.description,
+          shippingWeight: String(group.shippingWeight),
+          tags: group.tags ?? [],
+          seoTitle: group.seoTitle,
+          seoDescription: group.seoDescription,
+          manufacturer: manufacturerRowsFrom(group.manufacturer),
+          warranty: warrantyRowsFrom(group.warranty),
+          hasVariants: true,
+          variantType: group.variantType || current.variantType,
+          variants: [createVariant({ variantType: group.variantType || "" })],
+        }));
+        setActiveVariantIdx(0);
+      })
+      .catch(() => {
+        if (!active) return;
+        toast.error("Could not load the product group.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -524,6 +590,7 @@ export function ProductCreatePage() {
       warranty,
       hasVariants: form.hasVariants,
       status,
+      ...(targetGroupId ? { groupId: targetGroupId } : {}),
       ...(form.hasVariants
         ? { variants: form.variants.map(toVariant) }
         : { singleVariant: toVariant(form.singleVariant) }),
@@ -599,10 +666,12 @@ export function ProductCreatePage() {
           </Link>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-foreground">
-              Add New Product
+              {targetGroupId ? "Add Variant" : "Add New Product"}
             </h1>
             <p className="text-xs text-muted-foreground">
-              One product group with one or more variants.
+              {targetGroupId
+                ? `New variant under "${groupTitle ?? "this product"}".`
+                : "One product group with one or more variants."}
             </p>
           </div>
         </div>

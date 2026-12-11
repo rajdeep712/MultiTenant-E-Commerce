@@ -1,5 +1,10 @@
-import { PlaceholderPage } from "@/components/seller/dashboard/pages/placeholder-page";
+import { DashboardGate } from "@/components/seller/dashboard/pages/dashboard-gate";
+import { InventoryPage } from "@/components/seller/dashboard/pages/inventory-page";
 
 export default function Page() {
-  return <PlaceholderPage />;
+  return (
+    <DashboardGate>
+      <InventoryPage />
+    </DashboardGate>
+  );
 }

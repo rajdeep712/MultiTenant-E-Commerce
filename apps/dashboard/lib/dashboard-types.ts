@@ -410,6 +410,75 @@ export interface ProductListPage {
   counts: ProductStatusCounts;
 }
 
+export interface ProductVariantImage {
+  id: string;
+  publicId: string;
+  url: string;
+  isCover: boolean;
+}
+
+export interface ProductVariantSibling {
+  id: string;
+  variantValue: string;
+  actualPrice: number;
+  sellingPrice: number;
+  variantStatus: string;
+  specifications: Record<string, Record<string, string>>;
+  quantity: number;
+  images: ProductVariantImage[];
+}
+
+export interface ProductVariantDetail {
+  id: string;
+  groupId: string;
+  title: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  categoryGroupName: string | null;
+  description: string;
+  shippingWeight: number;
+  tags: string[];
+  seoTitle: string;
+  seoDescription: string;
+  manufacturer: Record<string, Record<string, string>>;
+  warranty: Record<string, string>;
+  status: string;
+  hasVariants: boolean;
+  name: string;
+  sku: string;
+  variantType: string;
+  variantValue: string;
+  actualPrice: number;
+  sellingPrice: number;
+  returnPeriodDays: number;
+  specifications: Record<string, Record<string, string>>;
+  variantStatus: string;
+  quantity: number;
+  lowStockThreshold: number;
+  images: ProductVariantImage[];
+  variants: ProductVariantSibling[];
+}
+
+export interface ProductGroupDetail {
+  id: string;
+  title: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  categoryGroupName: string | null;
+  description: string;
+  shippingWeight: number;
+  tags: string[];
+  seoTitle: string;
+  seoDescription: string;
+  manufacturer: Record<string, Record<string, string>>;
+  warranty: Record<string, string>;
+  status: string;
+  hasVariants: boolean;
+  variantType: string;
+}
+
 export interface ProductCategoryOption {
   id: string;
   name: string;
@@ -442,6 +511,109 @@ export interface BulkImportJob {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+}
+
+export type CategoryOverviewSort = "products" | "name" | "stock" | "sales";
+
+export interface CategoryOverviewRow {
+  id: string;
+  name: string;
+  slug: string;
+  type: "GROUP" | "LEAF";
+  parentName: string | null;
+  productCount: number;
+  variantCount: number;
+  publishedCount: number;
+  draftCount: number;
+  archivedCount: number;
+  totalStock: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  sales: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+}
+
+export interface CategoryOverview {
+  categories: CategoryOverviewRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    categories: number;
+    products: number;
+    units: number;
+    lowStock: number;
+    outOfStock: number;
+  };
+}
+
+export type BrandOverviewSort = "products" | "name" | "stock" | "sales";
+
+export interface BrandOverviewRow {
+  name: string;
+  productCount: number;
+  variantCount: number;
+  categoryCount: number;
+  totalStock: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  sales: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+}
+
+export interface BrandOverview {
+  brands: BrandOverviewRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    brands: number;
+    products: number;
+    units: number;
+    lowStock: number;
+    outOfStock: number;
+  };
+}
+
+export type InventoryStockFilter = "all" | "in" | "low" | "out";
+export type InventorySort = "updated" | "stock" | "stock_desc" | "name" | "sales";
+
+export interface InventoryRow {
+  id: string;
+  name: string;
+  sku: string;
+  variantValue: string | null;
+  title: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  price: number;
+  quantity: number;
+  lowStockThreshold: number;
+  sales: number;
+  status: string;
+  variantStatus: string;
+  image: string | null;
+  stockUpdatedAt: string;
+}
+
+export interface InventoryPage {
+  variants: InventoryRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    variants: number;
+    units: number;
+    lowStock: number;
+    outOfStock: number;
+    stockValue: number;
+  };
 }
 
 export interface ProductOptions {

@@ -39,7 +39,6 @@ export const collapsibleNavGroups: CollapsibleNavGroup[] = [
     items: [
       { label: "All Products", path: "/products" },
       { label: "Categories", path: "/products/categories" },
-      { label: "Collections", path: "/collections" },
       { label: "Inventory", path: "/inventory" },
       { label: "Brands", path: "/brands" },
       { label: "Import & Export", path: "/products/import-export" },

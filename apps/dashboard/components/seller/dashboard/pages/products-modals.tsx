@@ -239,11 +239,10 @@ export function ProductsModals() {
                     key={status}
                     type="button"
                     onClick={() => setSelectedStatus(status)}
-                    className={`relative rounded-xl border p-3 text-left transition ${
-                      selected
-                        ? meta.selectedClassName
-                        : "border-border bg-background text-foreground hover:bg-muted/60"
-                    }`}
+                    className={`relative rounded-xl border cursor-pointer p-3 text-left transition ${selected
+                      ? meta.selectedClassName
+                      : "border-border bg-background text-foreground hover:bg-muted/60"
+                      }`}
                   >
                     <div className="flex items-center gap-2">
                       <Icon className="h-4 w-4" />
@@ -273,14 +272,14 @@ export function ProductsModals() {
             <button
               onClick={closeModal}
               disabled={working}
-              className="rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-foreground transition hover:bg-background disabled:opacity-50"
+              className="rounded-lg cursor-pointer border border-border px-4 py-2.5 text-xs font-medium text-foreground transition hover:bg-background disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               onClick={handleConfirmAction}
               disabled={working}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent px-4 py-2.5 text-xs font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent px-4 py-2.5 text-xs font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 "
             >
               {working && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Update status
@@ -340,11 +339,10 @@ export function ProductsModals() {
                       key={category.id}
                       type="button"
                       onClick={() => setSelectedCategory(category.id)}
-                      className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
-                        selected
-                          ? "bg-accent/15 text-foreground ring-1 ring-accent/40"
-                          : "text-foreground hover:bg-muted"
-                      }`}
+                      className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${selected
+                        ? "bg-accent/15 text-foreground ring-1 ring-accent/40"
+                        : "text-foreground hover:bg-muted"
+                        }`}
                     >
                       <FolderTree className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1">
