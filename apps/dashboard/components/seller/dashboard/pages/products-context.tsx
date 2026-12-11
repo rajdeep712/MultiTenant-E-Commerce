@@ -1,105 +1,281 @@
 "use client";
 
 import {
-  createContext, useContext, useState, useMemo, useCallback,
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
   type ReactNode,
 } from "react";
-import {
-  PRODUCTS, CATEGORIES,
-  type ProductStatus,
-} from "@/temp/seller-dashboard-data";
+import axios from "axios";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { ALLOWED_PAGE_SIZES } from "@/lib/pagination";
+import { useDashboard } from "@/stores/dashboard-store";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import type {
+  ProductCategoryOption,
+  ProductListPage,
+  ProductListStatus,
+  ProductOptions,
+  ProductStatusCounts,
+  ProductVariantRow,
+} from "@/lib/dashboard-types";
+import type { ProductStatusTab } from "./product-status";
 
 type ModalType = "delete" | "archive" | "status" | "category" | null;
 
+const EMPTY_COUNTS: ProductStatusCounts = {
+  all: 0,
+  PUBLISHED: 0,
+  DRAFT: 0,
+  OUT_OF_STOCK: 0,
+  ARCHIVED: 0,
+};
+
+const EMPTY_OPTIONS: ProductOptions = {
+  categories: [],
+  brands: [],
+  store: null,
+};
+
+const getErrorMessage = (error: unknown, fallback: string) => {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message;
+    if (typeof message === "string" && message) return message;
+  }
+  return fallback;
+};
+
 interface ProductsContextValue {
-  tab: string;
-  setTab: (v: string) => void;
+  tab: ProductStatusTab;
+  setTab: (value: ProductStatusTab) => void;
   search: string;
-  setSearch: (v: string) => void;
+  setSearch: (value: string) => void;
   showFilters: boolean;
-  setShowFilters: (v: boolean) => void;
+  setShowFilters: (value: boolean) => void;
   filterCategory: string;
-  setFilterCategory: (v: string) => void;
+  setFilterCategory: (value: string) => void;
   filterBrand: string;
-  setFilterBrand: (v: string) => void;
+  setFilterBrand: (value: string) => void;
   filterMinPrice: string;
-  setFilterMinPrice: (v: string) => void;
+  setFilterMinPrice: (value: string) => void;
   filterMaxPrice: string;
-  setFilterMaxPrice: (v: string) => void;
+  setFilterMaxPrice: (value: string) => void;
+  clearFilters: () => void;
   selected: string[];
   toggleAll: () => void;
   toggleOne: (id: string) => void;
   clearSelection: () => void;
-  clearFilters: () => void;
-  filtered: typeof PRODUCTS;
+  products: ProductVariantRow[];
+  counts: ProductStatusCounts;
+  categories: ProductCategoryOption[];
+  brands: string[];
+  loading: boolean;
+  error: boolean;
+  retry: () => void;
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  setPage: (page: number) => void;
+  setLimit: (limit: number) => void;
   modal: ModalType;
-  setModal: (v: ModalType) => void;
+  setModal: (value: ModalType) => void;
+  openRowModal: (type: ModalType, productId: string) => void;
+  openBulkModal: (type: ModalType) => void;
   targetProductId: string | null;
   confirmText: string;
-  setConfirmText: (v: string) => void;
-  selectedStatus: ProductStatus;
-  setSelectedStatus: (v: ProductStatus) => void;
+  setConfirmText: (value: string) => void;
+  selectedStatus: ProductListStatus;
+  setSelectedStatus: (value: ProductListStatus) => void;
   selectedCategory: string;
-  setSelectedCategory: (v: string) => void;
-  openRowModal: (type: ModalType, productId: string) => void;
+  setSelectedCategory: (value: string) => void;
   closeModal: () => void;
-  handleConfirmAction: () => void;
+  handleConfirmAction: () => Promise<void>;
   actionTargets: string[];
   actionCount: number;
-  targetProduct: (typeof PRODUCTS)[number] | undefined;
+  targetProduct: ProductVariantRow | undefined;
   targetProductName: string | null;
   isUnarchive: boolean;
+  working: boolean;
 }
 
 const ProductsContext = createContext<ProductsContextValue | null>(null);
 
 export function ProductsProvider({ children }: { children: ReactNode }) {
-  const [tab, setTab] = useState("all");
+  const activeStore = useDashboard((state) => state.activeStore);
+  const [tab, setTab] = useState<ProductStatusTab>("all");
   const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const [filterCategory, setFilterCategory] = useState("All");
   const [filterBrand, setFilterBrand] = useState("All");
   const [filterMinPrice, setFilterMinPrice] = useState("");
   const [filterMaxPrice, setFilterMaxPrice] = useState("");
+  const [page, setPageState] = useState(1);
+  const [limit, setLimitState] = useState(10);
   const [selected, setSelected] = useState<string[]>([]);
-  const [modal, setModal] = useState<ModalType>(null);
+  const [data, setData] = useState<ProductListPage | null>(null);
+  const [options, setOptions] = useState<ProductOptions>(EMPTY_OPTIONS);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [optionsRefreshKey, setOptionsRefreshKey] = useState(0);
+  const [modal, setModalState] = useState<ModalType>(null);
   const [confirmText, setConfirmText] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState<ProductStatus>("Published");
-  const [selectedCategory, setSelectedCategory] = useState("Electronics");
+  const [selectedStatus, setSelectedStatus] =
+    useState<ProductListStatus>("PUBLISHED");
+  const [selectedCategory, setSelectedCategory] = useState("");
   const [targetProductId, setTargetProductId] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
 
-  const filtered = useMemo(() => {
-    let list = PRODUCTS;
-    if (tab !== "all") list = list.filter((p) => p.status === tab);
-    if (search) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.includes(q)),
-      );
+  const debouncedSearch = useDebouncedValue(search.trim(), 350);
+
+  useEffect(() => {
+    if (!activeStore) {
+      setData(null);
+      setLoading(false);
+      setError(false);
+      return;
     }
-    if (filterCategory !== "All")
-      list = list.filter((p) => p.category === filterCategory);
-    if (filterBrand !== "All")
-      list = list.filter((p) => p.brand === filterBrand);
-    if (filterMinPrice)
-      list = list.filter((p) => p.price >= Number(filterMinPrice));
-    if (filterMaxPrice)
-      list = list.filter((p) => p.price <= Number(filterMaxPrice));
-    return list;
-  }, [tab, search, filterCategory, filterBrand, filterMinPrice, filterMaxPrice]);
+
+    let active = true;
+    setLoading(true);
+    setError(false);
+
+    api
+      .get("/dashboard/products", {
+        params: {
+          page,
+          limit,
+          ...(tab !== "all" ? { status: tab } : {}),
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
+          ...(filterCategory !== "All"
+            ? { categoryId: filterCategory }
+            : {}),
+          ...(filterBrand !== "All" ? { brand: filterBrand } : {}),
+          ...(filterMinPrice ? { minPrice: Number(filterMinPrice) } : {}),
+          ...(filterMaxPrice ? { maxPrice: Number(filterMaxPrice) } : {}),
+        },
+      })
+      .then((res) => {
+        if (!active) return;
+        const next = res.data.data as ProductListPage;
+        if (next.total > 0 && page > next.totalPages) {
+          setPageState(next.totalPages);
+          return;
+        }
+        setData(next);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setError(true);
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    activeStore,
+    page,
+    limit,
+    tab,
+    debouncedSearch,
+    filterCategory,
+    filterBrand,
+    filterMinPrice,
+    filterMaxPrice,
+    refreshKey,
+  ]);
+
+  useEffect(() => {
+    if (!activeStore) {
+      setOptions(EMPTY_OPTIONS);
+      return;
+    }
+
+    let active = true;
+
+    api
+      .get("/dashboard/products/options")
+      .then((res) => {
+        if (!active) return;
+        setOptions(res.data.data as ProductOptions);
+      })
+      .catch(() => {
+        if (!active) return;
+        setOptions(EMPTY_OPTIONS);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeStore, optionsRefreshKey]);
+
+  useEffect(() => {
+    setPageState(1);
+  }, [
+    activeStore,
+    tab,
+    debouncedSearch,
+    filterCategory,
+    filterBrand,
+    filterMinPrice,
+    filterMaxPrice,
+  ]);
+
+  useEffect(() => {
+    setSelected([]);
+  }, [
+    activeStore,
+    page,
+    limit,
+    tab,
+    debouncedSearch,
+    filterCategory,
+    filterBrand,
+    filterMinPrice,
+    filterMaxPrice,
+    refreshKey,
+  ]);
+
+  const products = data?.products ?? [];
+  const counts = data?.counts ?? EMPTY_COUNTS;
+  const total = data?.total ?? 0;
+  const totalPages = data?.totalPages ?? 0;
+
+  const setTabValue = useCallback((value: ProductStatusTab) => {
+    setTab(value);
+  }, []);
+
+  const setPage = useCallback((next: number) => {
+    setPageState(Math.max(1, next));
+  }, []);
+
+  const setLimit = useCallback((next: number) => {
+    setLimitState(ALLOWED_PAGE_SIZES.includes(next) ? next : 10);
+    setPageState(1);
+  }, []);
+
+  const retry = useCallback(() => {
+    setRefreshKey((key) => key + 1);
+  }, []);
 
   const toggleAll = useCallback(() => {
-    setSelected((s) =>
-      s.length === filtered.length ? [] : filtered.map((p) => p.id),
+    setSelected((current) =>
+      current.length === products.length ? [] : products.map((p) => p.id),
     );
-  }, [filtered]);
+  }, [products]);
 
   const toggleOne = useCallback((id: string) => {
-    setSelected((s) =>
-      s.includes(id) ? s.filter((x) => x !== id) : [...s, id],
+    setSelected((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id],
     );
   }, []);
 
@@ -114,56 +290,198 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     setFilterMaxPrice("");
   }, []);
 
+  const targetProduct = useMemo(
+    () =>
+      targetProductId
+        ? products.find((product) => product.id === targetProductId)
+        : undefined,
+    [products, targetProductId],
+  );
+
   const openRowModal = useCallback(
     (type: ModalType, productId: string) => {
+      const product = products.find((row) => row.id === productId);
       setTargetProductId(productId);
-      setModal(type);
+      setConfirmText("");
+      if (type === "status" && product) setSelectedStatus(product.status);
+      if (type === "category" && product) {
+        setSelectedCategory(product.categoryId);
+      }
+      setModalState(type);
     },
-    [],
+    [products],
+  );
+
+  const openBulkModal = useCallback(
+    (type: ModalType) => {
+      setTargetProductId(null);
+      setConfirmText("");
+      if (type === "category" && selected.length === 1) {
+        const product = products.find((row) => row.id === selected[0]);
+        if (product) setSelectedCategory(product.categoryId);
+      }
+      setModalState(type);
+    },
+    [products, selected],
   );
 
   const closeModal = useCallback(() => {
-    setModal(null);
+    setModalState(null);
     setConfirmText("");
     setTargetProductId(null);
   }, []);
 
-  const handleConfirmAction = useCallback(() => {
-    setModal(null);
-    setConfirmText("");
-    setTargetProductId(null);
-    if (!targetProductId) setSelected([]);
-  }, [targetProductId]);
-
   const actionTargets = targetProductId ? [targetProductId] : selected;
   const actionCount = actionTargets.length;
-  const targetProduct = targetProductId
-    ? PRODUCTS.find((p) => p.id === targetProductId)
-    : undefined;
   const targetProductName = targetProduct?.name ?? null;
-  const isUnarchive = targetProduct?.status === "Archived";
+
+  const isUnarchive = useMemo(() => {
+    if (targetProduct) return targetProduct.status === "ARCHIVED";
+    if (selected.length === 0) return false;
+    return selected.every(
+      (id) =>
+        products.find((product) => product.id === id)?.status === "ARCHIVED",
+    );
+  }, [products, selected, targetProduct]);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!modal || actionTargets.length === 0 || working) return;
+    if (modal === "delete" && confirmText !== "DELETE") return;
+    if (
+      modal === "archive" &&
+      confirmText !== (isUnarchive ? "UNARCHIVE" : "ARCHIVE")
+    ) {
+      return;
+    }
+
+    setWorking(true);
+
+    try {
+      if (modal === "delete") {
+        await api.delete("/dashboard/products/bulk", {
+          data: { ids: actionTargets },
+        });
+        toast.success(
+          actionTargets.length === 1
+            ? "Product deleted."
+            : `${actionTargets.length} products deleted.`,
+        );
+      } else if (modal === "archive") {
+        await api.patch("/dashboard/products/bulk/archive", {
+          ids: actionTargets,
+          archived: !isUnarchive,
+        });
+        toast.success(
+          isUnarchive
+            ? actionTargets.length === 1
+              ? "Product unarchived."
+              : `${actionTargets.length} products unarchived.`
+            : actionTargets.length === 1
+              ? "Product archived."
+              : `${actionTargets.length} products archived.`,
+        );
+      } else if (modal === "status") {
+        await api.patch("/dashboard/products/bulk/status", {
+          ids: actionTargets,
+          status: selectedStatus,
+        });
+        toast.success(
+          actionTargets.length === 1
+            ? "Product status updated."
+            : `${actionTargets.length} product statuses updated.`,
+        );
+      } else if (modal === "category") {
+        if (!selectedCategory) {
+          toast.error("Select a category first.");
+          return;
+        }
+        await api.patch("/dashboard/products/bulk/category", {
+          ids: actionTargets,
+          categoryId: selectedCategory,
+        });
+        toast.success(
+          actionTargets.length === 1
+            ? "Product category updated."
+            : `${actionTargets.length} product categories updated.`,
+        );
+        setOptionsRefreshKey((key) => key + 1);
+      }
+
+      closeModal();
+      setSelected([]);
+      setRefreshKey((key) => key + 1);
+    } catch (actionError) {
+      toast.error(
+        getErrorMessage(actionError, "Could not update the selected products."),
+      );
+    } finally {
+      setWorking(false);
+    }
+  }, [
+    actionTargets,
+    closeModal,
+    confirmText,
+    isUnarchive,
+    modal,
+    selectedCategory,
+    selectedStatus,
+    working,
+  ]);
 
   return (
     <ProductsContext.Provider
       value={{
-        tab, setTab,
-        search, setSearch,
-        showFilters, setShowFilters,
-        filterCategory, setFilterCategory,
-        filterBrand, setFilterBrand,
-        filterMinPrice, setFilterMinPrice,
-        filterMaxPrice, setFilterMaxPrice,
-        selected, toggleAll, toggleOne, clearSelection,
+        tab,
+        setTab: setTabValue,
+        search,
+        setSearch,
+        showFilters,
+        setShowFilters,
+        filterCategory,
+        setFilterCategory,
+        filterBrand,
+        setFilterBrand,
+        filterMinPrice,
+        setFilterMinPrice,
+        filterMaxPrice,
+        setFilterMaxPrice,
         clearFilters,
-        filtered,
-        modal, setModal,
+        selected,
+        toggleAll,
+        toggleOne,
+        clearSelection,
+        products,
+        counts,
+        categories: options.categories,
+        brands: options.brands,
+        loading,
+        error,
+        retry,
+        page,
+        limit,
+        total,
+        totalPages,
+        setPage,
+        setLimit,
+        modal,
+        setModal: setModalState,
+        openRowModal,
+        openBulkModal,
         targetProductId,
-        confirmText, setConfirmText,
-        selectedStatus, setSelectedStatus,
-        selectedCategory, setSelectedCategory,
-        openRowModal, closeModal, handleConfirmAction,
-        actionTargets, actionCount,
-        targetProduct, targetProductName, isUnarchive,
+        confirmText,
+        setConfirmText,
+        selectedStatus,
+        setSelectedStatus,
+        selectedCategory,
+        setSelectedCategory,
+        closeModal,
+        handleConfirmAction,
+        actionTargets,
+        actionCount,
+        targetProduct,
+        targetProductName,
+        isUnarchive,
+        working,
       }}
     >
       {children}

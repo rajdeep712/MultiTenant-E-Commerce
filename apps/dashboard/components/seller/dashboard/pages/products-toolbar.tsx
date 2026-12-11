@@ -1,12 +1,23 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Plus, Download, Upload, Search, Filter, FileSpreadsheet, X,
+  Plus, Download, Search, Filter, FileSpreadsheet, X, Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
+import axios from "axios";
+import { api } from "@/lib/api";
 import { useProducts } from "./products-context";
-import { PRODUCTS, CATEGORIES, BRANDS } from "@/temp/seller-dashboard-data";
+
+const getErrorMessage = (error: unknown, fallback: string) => {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message;
+    if (typeof message === "string" && message) return message;
+  }
+  return fallback;
+};
 
 export function ProductsToolbar() {
   const {
@@ -16,8 +27,12 @@ export function ProductsToolbar() {
     filterBrand, setFilterBrand,
     filterMinPrice, setFilterMinPrice,
     filterMaxPrice, setFilterMaxPrice,
+    categories, brands, counts, loading,
     clearFilters,
+    tab,
+    selected,
   } = useProducts();
+  const [exporting, setExporting] = useState(false);
 
   const hasActiveFilters =
     filterCategory !== "All" ||
@@ -25,28 +40,91 @@ export function ProductsToolbar() {
     filterMinPrice !== "" ||
     filterMaxPrice !== "";
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+
+    try {
+      const params = selected.length > 0
+        ? { ids: selected.join(",") }
+        : {
+            ...(tab !== "all" ? { status: tab } : {}),
+            ...(search.trim() ? { search: search.trim() } : {}),
+            ...(filterCategory !== "All" ? { categoryId: filterCategory } : {}),
+            ...(filterBrand !== "All" ? { brand: filterBrand } : {}),
+            ...(filterMinPrice ? { minPrice: Number(filterMinPrice) } : {}),
+            ...(filterMaxPrice ? { maxPrice: Number(filterMaxPrice) } : {}),
+          };
+
+      const response = await api.get("/dashboard/products/export", {
+        params,
+        responseType: "blob",
+      });
+
+      const count = Number(response.headers["x-export-count"] ?? 0);
+
+      if (count === 0) {
+        toast.info("There are no products to export.");
+        return;
+      }
+
+      const url = URL.createObjectURL(response.data as Blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `products-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      toast.success(
+        `Exported ${count.toLocaleString("en-IN")} product${count === 1 ? "" : "s"} to CSV.`,
+      );
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error, "Could not export the products. Try again."),
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-bold text-foreground">Products</h1>
           <p className="text-sm text-muted-foreground">
-            {PRODUCTS.length} products in catalog
+            {loading
+              ? "Loading catalog..."
+              : `${counts.all.toLocaleString("en-IN")} product${counts.all === 1 ? "" : "s"} in catalog`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
+          <Link
+            href="/products/import-export"
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"
+          >
             <FileSpreadsheet className="h-3.5 w-3.5" /> Bulk Upload
-          </button>
-          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
-            <Upload className="h-3.5 w-3.5" /> Import CSV
-          </button>
-          <button className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
-            <Download className="h-3.5 w-3.5" /> Export CSV
+          </Link>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exporting}
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {selected.length > 0
+              ? `Export CSV (${selected.length})`
+              : "Export CSV"}
           </button>
           <Link
             href="/products/new"
-            className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" /> Add Product
           </Link>
@@ -75,13 +153,13 @@ export function ProductsToolbar() {
           onClick={() => setShowFilters(!showFilters)}
           className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
             showFilters
-              ? "border-accent bg-accent/15 text-accent-foreground"
+              ? "border-primary bg-primary/10 text-foreground"
               : "border-border text-foreground hover:bg-muted"
           }`}
         >
           <Filter className="h-3.5 w-3.5" /> Filters
           {hasActiveFilters && (
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground">
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
               !
             </span>
           )}
@@ -107,9 +185,12 @@ export function ProductsToolbar() {
                   onChange={(e) => setFilterCategory(e.target.value)}
                   className="input-field mt-1 text-xs"
                 >
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
+                  <option value="All">All categories</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.parentName
+                        ? `${category.parentName} / ${category.name}`
+                        : category.name}
                     </option>
                   ))}
                 </select>
@@ -123,9 +204,10 @@ export function ProductsToolbar() {
                   onChange={(e) => setFilterBrand(e.target.value)}
                   className="input-field mt-1 text-xs"
                 >
-                  {BRANDS.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
+                  <option value="All">All brands</option>
+                  {brands.map((brand) => (
+                    <option key={brand} value={brand}>
+                      {brand}
                     </option>
                   ))}
                 </select>

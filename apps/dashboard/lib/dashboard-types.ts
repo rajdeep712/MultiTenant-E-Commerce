@@ -364,3 +364,92 @@ export interface ActivityItem {
   time: string;
   type: ActivityType;
 }
+
+export type ProductListStatus =
+  | "PUBLISHED"
+  | "DRAFT"
+  | "OUT_OF_STOCK"
+  | "ARCHIVED";
+
+export interface ProductStatusCounts {
+  all: number;
+  PUBLISHED: number;
+  DRAFT: number;
+  OUT_OF_STOCK: number;
+  ARCHIVED: number;
+}
+
+export interface ProductVariantRow {
+  id: string;
+  groupId: string;
+  title: string;
+  name: string;
+  variantValue: string | null;
+  sku: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  categoryGroupName: string | null;
+  price: number;
+  compareAtPrice: number;
+  stock: number;
+  lowStockThreshold: number;
+  sales: number;
+  status: ProductListStatus;
+  variantStatus: string;
+  image: string | null;
+  createdAt: string;
+}
+
+export interface ProductListPage {
+  products: ProductVariantRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  counts: ProductStatusCounts;
+}
+
+export interface ProductCategoryOption {
+  id: string;
+  name: string;
+  type: "GROUP" | "LEAF";
+  parentName: string | null;
+}
+
+export type BulkImportStatus =
+  | "QUEUED"
+  | "PROCESSING"
+  | "COMPLETED"
+  | "PARTIAL"
+  | "FAILED";
+
+export interface BulkImportIssue {
+  handle: string;
+  message: string;
+}
+
+export interface BulkImportJob {
+  id: string;
+  status: BulkImportStatus;
+  fileName: string;
+  totalRows: number;
+  processedRows: number;
+  createdCount: number;
+  failedCount: number;
+  imageCount: number;
+  errors: BulkImportIssue[] | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface ProductOptions {
+  categories: ProductCategoryOption[];
+  brands: string[];
+  store: {
+    name: string;
+    slug: string;
+    logo: string | null;
+  } | null;
+}

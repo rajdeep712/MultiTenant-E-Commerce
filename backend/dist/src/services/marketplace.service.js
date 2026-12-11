@@ -99,7 +99,10 @@ async function ratingMap(ids) {
     return map;
 }
 const buildBaseQuery = (params, range) => {
-    const conditions = [Prisma.sql `pg.status = 'PUBLISHED'`];
+    const conditions = [
+        Prisma.sql `pg.status = 'PUBLISHED'`,
+        Prisma.sql `v.variant_count > 0`,
+    ];
     if (params.storeId) {
         conditions.push(Prisma.sql `pg."storeId" = ${params.storeId}`);
     }
@@ -146,9 +149,10 @@ const buildBaseQuery = (params, range) => {
         BOOL_OR(
           pv."sellingPrice" >= ${range.min}
           AND (${range.max}::float8 IS NULL OR pv."sellingPrice" <= ${range.max}::float8)
-        ) AS has_price
+        ) AS has_price,
+        COUNT(*)::int AS variant_count
       FROM "ProductVariant" pv
-      WHERE pv."productGroupId" = pg.id
+      WHERE pv."productGroupId" = pg.id AND pv.status = 'PUBLISHED'
     ) v ON true
     LEFT JOIN LATERAL (
       SELECT
@@ -211,6 +215,7 @@ export const getMarketplaceProducts = async (params = {}) => {
                 },
             },
             variants: {
+                where: { status: "PUBLISHED" },
                 orderBy: [{ createdAt: "asc" }, { id: "asc" }],
                 include: {
                     inventory: { select: { quantity: true } },
@@ -251,6 +256,7 @@ export const getMarketplaceSearch = async (q, limitRaw) => {
         prisma.productGroup.findMany({
             where: {
                 status: "PUBLISHED",
+                variants: { some: { status: "PUBLISHED" } },
                 OR: [
                     { title: { contains: query, mode: "insensitive" } },
                     { brand: { contains: query, mode: "insensitive" } },
@@ -266,6 +272,7 @@ export const getMarketplaceSearch = async (q, limitRaw) => {
             include: {
                 category: { select: { name: true, slug: true } },
                 variants: {
+                    where: { status: "PUBLISHED" },
                     orderBy: [{ sellingPrice: "asc" }, { createdAt: "asc" }],
                     take: 1,
                     include: {
@@ -344,7 +351,7 @@ export const getMarketplaceHome = async () => {
         },
     ]));
     const variants = await prisma.productVariant.findMany({
-        where: { productGroup: { status: "PUBLISHED" } },
+        where: { status: "PUBLISHED", productGroup: { status: "PUBLISHED" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         include: {
             inventory: { select: { quantity: true } },
@@ -442,7 +449,7 @@ export const getMarketplaceHome = async () => {
         .slice(0, 8);
     const [productCount, storeCount, categoryCount, brandRows, priceAgg] = await Promise.all([
         prisma.productVariant.count({
-            where: { productGroup: { status: "PUBLISHED" } },
+            where: { status: "PUBLISHED", productGroup: { status: "PUBLISHED" } },
         }),
         prisma.store.count({ where: { isActive: true } }),
         prisma.category.count(),
@@ -452,7 +459,7 @@ export const getMarketplaceHome = async () => {
             _count: { _all: true },
         }),
         prisma.productVariant.aggregate({
-            where: { productGroup: { status: "PUBLISHED" } },
+            where: { status: "PUBLISHED", productGroup: { status: "PUBLISHED" } },
             _min: { sellingPrice: true },
             _max: { sellingPrice: true },
         }),
@@ -491,6 +498,7 @@ export const getMarketplaceProductBySlug = async (slug) => {
             category: { select: { name: true, slug: true } },
             store: { select: { name: true, slug: true, logo: true, banner: true } },
             variants: {
+                where: { status: "PUBLISHED" },
                 orderBy: [{ createdAt: "asc" }, { id: "asc" }],
                 include: {
                     inventory: { select: { quantity: true } },
@@ -515,7 +523,7 @@ export const getMarketplaceProductBySlug = async (slug) => {
             },
         },
     });
-    if (!group)
+    if (!group || group.variants.length === 0)
         return null;
     const reviewCount = group.reviews.length;
     const reviewSum = group.reviews.reduce((sum, review) => sum + review.rating, 0);
@@ -554,6 +562,7 @@ export const getMarketplaceProductBySlug = async (slug) => {
             status: "PUBLISHED",
             categoryId: group.categoryId,
             id: { not: group.id },
+            variants: { some: { status: "PUBLISHED" } },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 4,
@@ -561,6 +570,7 @@ export const getMarketplaceProductBySlug = async (slug) => {
             store: { select: { name: true, slug: true } },
             _count: { select: { reviews: true } },
             variants: {
+                where: { status: "PUBLISHED" },
                 orderBy: [{ createdAt: "asc" }],
                 select: {
                     actualPrice: true,
@@ -633,6 +643,7 @@ const STOREFRONT_STORE_SELECT = {
 const storefrontProductInclude = Prisma.validator()({
     category: { select: { name: true } },
     variants: {
+        where: { status: "PUBLISHED" },
         orderBy: [{ sellingPrice: "asc" }, { createdAt: "asc" }],
         include: {
             inventory: { select: { quantity: true } },
@@ -697,7 +708,11 @@ export const getStorefrontBySlug = async (slug) => {
     if (!store)
         return null;
     const groups = await prisma.productGroup.findMany({
-        where: { storeId: store.id, status: "PUBLISHED" },
+        where: {
+            storeId: store.id,
+            status: "PUBLISHED",
+            variants: { some: { status: "PUBLISHED" } },
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: STOREFRONT_PRODUCT_LIMIT,
         include: storefrontProductInclude,
@@ -714,7 +729,11 @@ export const listStorefrontProducts = async (slug) => {
     if (!store)
         return null;
     const groups = await prisma.productGroup.findMany({
-        where: { storeId: store.id, status: "PUBLISHED" },
+        where: {
+            storeId: store.id,
+            status: "PUBLISHED",
+            variants: { some: { status: "PUBLISHED" } },
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         include: storefrontProductInclude,
     });
@@ -729,14 +748,24 @@ export const getStorefrontProduct = async (slug, productSlug) => {
     if (!store)
         return null;
     const group = await prisma.productGroup.findFirst({
-        where: { storeId: store.id, slug: productSlug, status: "PUBLISHED" },
+        where: {
+            storeId: store.id,
+            slug: productSlug,
+            status: "PUBLISHED",
+            variants: { some: { status: "PUBLISHED" } },
+        },
         include: storefrontProductInclude,
     });
     if (!group) {
         return { store: mapStorefrontStore(store), product: null, related: [] };
     }
     const relatedGroups = await prisma.productGroup.findMany({
-        where: { storeId: store.id, status: "PUBLISHED", id: { not: group.id } },
+        where: {
+            storeId: store.id,
+            status: "PUBLISHED",
+            id: { not: group.id },
+            variants: { some: { status: "PUBLISHED" } },
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: STOREFRONT_PRODUCT_LIMIT,
         include: storefrontProductInclude,

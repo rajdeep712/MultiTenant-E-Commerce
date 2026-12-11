@@ -3,44 +3,146 @@
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  MoreHorizontal, Pencil, Copy, Eye, Share2, Archive, Trash2,
-  Download, X,
+  MoreHorizontal,
+  Pencil,
+  Copy,
+  Eye,
+  Share2,
+  Archive,
+  Trash2,
+  Download,
+  X,
+  FolderTree,
+  RefreshCw,
+  Package,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { StatusBadge, PRODUCTS, STATUS_TABS } from "@/temp/seller-dashboard-data";
+import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
+import {
+  PRODUCT_STATUS_TABS,
+  ProductStatusBadge,
+  type ProductStatusTab,
+} from "./product-status";
 import { useProducts } from "./products-context";
+
+function TableSkeletonRows() {
+  return (
+    <>
+      {Array.from({ length: 6 }).map((_, row) => (
+        <tr key={row} className="border-b border-border/50 last:border-0">
+          <td className="p-3">
+            <Skeleton className="h-3.5 w-3.5 rounded" />
+          </td>
+          <td className="p-3">
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="h-10 w-10 rounded-xl" />
+              <div className="space-y-1.5">
+                <Skeleton className="h-3 w-40" />
+                <Skeleton className="h-2.5 w-24" />
+              </div>
+            </div>
+          </td>
+          <td className="hidden p-3 md:table-cell">
+            <Skeleton className="h-3 w-24" />
+          </td>
+          <td className="hidden p-3 lg:table-cell">
+            <Skeleton className="h-3 w-28" />
+          </td>
+          <td className="p-3">
+            <Skeleton className="h-3 w-16" />
+          </td>
+          <td className="hidden p-3 sm:table-cell">
+            <Skeleton className="h-3 w-20" />
+          </td>
+          <td className="hidden p-3 lg:table-cell">
+            <Skeleton className="h-3 w-10" />
+          </td>
+          <td className="p-3">
+            <Skeleton className="h-6 w-24 rounded-full" />
+          </td>
+          <td className="p-3 text-right">
+            <Skeleton className="ml-auto h-7 w-7 rounded-lg" />
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}
 
 export function ProductsTable() {
   const {
-    tab, setTab,
-    selected, toggleAll, toggleOne, clearSelection,
-    filtered,
-    setModal,
+    tab,
+    setTab,
+    selected,
+    toggleAll,
+    toggleOne,
+    clearSelection,
+    products,
+    counts,
+    loading,
+    error,
+    retry,
+    page,
+    limit,
+    total,
+    totalPages,
+    setPage,
+    setLimit,
     openRowModal,
+    openBulkModal,
+    search,
+    setSearch,
+    filterCategory,
+    filterBrand,
+    filterMinPrice,
+    filterMaxPrice,
     clearFilters,
   } = useProducts();
 
+  const allSelected =
+    products.length > 0 && selected.length === products.length;
+  const hasQuery =
+    Boolean(search) ||
+    tab !== "all" ||
+    filterCategory !== "All" ||
+    filterBrand !== "All" ||
+    filterMinPrice !== "" ||
+    filterMaxPrice !== "";
+
+  const resetView = () => {
+    clearFilters();
+    setSearch("");
+    setTab("all");
+  };
+
   return (
     <>
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(value as ProductStatusTab)}
+      >
         <TabsList className="flex-wrap h-auto bg-muted p-0.5">
-          {STATUS_TABS.map((t) => {
+          {PRODUCT_STATUS_TABS.map((statusTab) => {
             const count =
-              t.value === "all"
-                ? PRODUCTS.length
-                : PRODUCTS.filter((p) => p.status === t.value).length;
+              statusTab.value === "all"
+                ? counts.all
+                : counts[statusTab.value];
             return (
               <TabsTrigger
-                key={t.value}
-                value={t.value}
+                key={statusTab.value}
+                value={statusTab.value}
                 className="gap-1 text-xs"
               >
-                {t.label}{" "}
+                {statusTab.label}{" "}
                 <span className="text-[10px] opacity-60">({count})</span>
               </TabsTrigger>
             );
@@ -62,13 +164,13 @@ export function ProductsTable() {
               </span>
               <div className="h-4 w-px bg-primary-foreground/20" />
               <button
-                onClick={() => setModal("status")}
+                onClick={() => openBulkModal("status")}
                 className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground"
               >
                 Change Status
               </button>
               <button
-                onClick={() => setModal("category")}
+                onClick={() => openBulkModal("category")}
                 className="rounded-lg px-2.5 py-1 text-xs text-primary-foreground/80 transition hover:bg-white/10 hover:text-primary-foreground"
               >
                 Change Category
@@ -78,13 +180,13 @@ export function ProductsTable() {
                 Export
               </button>
               <button
-                onClick={() => setModal("archive")}
+                onClick={() => openBulkModal("archive")}
                 className="rounded-lg px-2.5 py-1 text-xs text-amber-300 transition hover:bg-white/10 hover:text-amber-200"
               >
                 Archive
               </button>
               <button
-                onClick={() => setModal("delete")}
+                onClick={() => openBulkModal("delete")}
                 className="rounded-lg px-2.5 py-1 text-xs text-destructive transition hover:bg-white/10 hover:text-destructive/80"
               >
                 Delete
@@ -109,11 +211,9 @@ export function ProductsTable() {
                   <th className="w-8 p-3">
                     <input
                       type="checkbox"
-                      checked={
-                        selected.length === filtered.length &&
-                        filtered.length > 0
-                      }
+                      checked={allSelected}
                       onChange={toggleAll}
+                      disabled={products.length === 0}
                       className="h-3.5 w-3.5 rounded accent-accent"
                     />
                   </th>
@@ -143,153 +243,214 @@ export function ProductsTable() {
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                {filtered.map((p) => (
-                  <tr
-                    key={p.id}
-                    className="border-b border-border/50 last:border-0 transition hover:bg-muted/30 group"
-                  >
-                    <td className="p-3">
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(p.id)}
-                        onChange={() => toggleOne(p.id)}
-                        className="h-3.5 w-3.5 rounded accent-accent"
-                      />
-                    </td>
-                    <td className="p-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-muted text-lg">
-                          {p.image}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="max-w-[180px] truncate text-xs font-medium text-foreground">
-                            {p.name}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {p.brand}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="hidden p-3 font-mono text-xs text-muted-foreground md:table-cell">
-                      {p.sku}
-                    </td>
-                    <td className="hidden p-3 lg:table-cell">
-                      <span className="text-xs text-foreground">
-                        {p.category}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <div>
-                        <span className="text-xs font-semibold text-foreground">
-                          ₹{p.price.toLocaleString()}
-                        </span>
-                        {p.salePrice && (
-                          <span className="block text-[10px] text-accent">
-                            Sale: ₹{p.salePrice.toLocaleString()}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="hidden p-3 sm:table-cell">
-                      <span
-                        className={`text-xs font-medium ${
-                          p.stock === 0
-                            ? "text-destructive"
-                            : "text-foreground"
-                        }`}
-                      >
-                        {p.stock === 0 ? "Out of stock" : `${p.stock} units`}
-                      </span>
-                    </td>
-                    <td className="hidden p-3 lg:table-cell">
-                      <span className="text-xs text-foreground">
-                        {p.sales}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <StatusBadge status={p.status} />
-                    </td>
-                    <td className="p-3 text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <button className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:bg-muted">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </button>
-                          }
+              <tbody className={loading && products.length > 0 ? "opacity-60" : ""}>
+                {loading && products.length === 0 ? (
+                  <TableSkeletonRows />
+                ) : (
+                  products.map((product) => (
+                    <tr
+                      key={product.id}
+                      className="group border-b border-border/50 transition last:border-0 hover:bg-muted/30"
+                    >
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(product.id)}
+                          onChange={() => toggleOne(product.id)}
+                          className="h-3.5 w-3.5 rounded accent-accent"
                         />
-                        <DropdownMenuContent align="end" className="w-40">
-                          <DropdownMenuItem
-                            render={
-                              <Link href={`/products/${p.id}/edit`}>
-                                <Pencil className="h-3 w-3" /> Edit
-                              </Link>
-                            }
-                            className="gap-2 text-xs"
-                          />
-                          <DropdownMenuItem className="gap-2 text-xs">
-                            <Copy className="h-3 w-3" /> Duplicate
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="gap-2 text-xs">
-                            <Eye className="h-3 w-3" /> Preview
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="gap-2 text-xs">
-                            <Share2 className="h-3 w-3" /> Share
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          {p.status === "Archived" ? (
-                            <DropdownMenuItem
-                              onClick={() => openRowModal("archive", p.id)}
-                              className="gap-2 text-xs"
+                      </td>
+                      <td className="p-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
+                            {product.image ? (
+                              <img
+                                src={product.image}
+                                alt=""
+                                loading="lazy"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <Package className="h-4 w-4 text-muted-foreground" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p
+                              title={product.name}
+                              className="max-w-[210px] truncate text-xs font-medium text-foreground"
                             >
-                              <Archive className="h-3 w-3" /> Unarchive
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem
-                              onClick={() => openRowModal("archive", p.id)}
-                              className="gap-2 text-xs"
-                            >
-                              <Archive className="h-3 w-3" /> Archive
-                            </DropdownMenuItem>
+                              {product.name}
+                            </p>
+                            <p className="truncate text-[10px] text-muted-foreground">
+                              {product.brand}
+                              {product.variantValue
+                                ? ` · ${product.variantValue}`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="hidden p-3 font-mono text-xs text-muted-foreground md:table-cell">
+                        {product.sku}
+                      </td>
+                      <td className="hidden p-3 lg:table-cell">
+                        <div>
+                          <p className="text-xs text-foreground">
+                            {product.categoryName}
+                          </p>
+                          {product.categoryGroupName && (
+                            <p className="text-[10px] text-muted-foreground">
+                              {product.categoryGroupName}
+                            </p>
                           )}
-                          <DropdownMenuItem
-                            onClick={() => openRowModal("delete", p.id)}
-                            className="gap-2 text-xs text-destructive"
-                          >
-                            <Trash2 className="h-3 w-3" /> Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </td>
-                  </tr>
-                ))}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div>
+                          <span className="text-xs font-semibold text-foreground">
+                            ₹{product.price.toLocaleString("en-IN")}
+                          </span>
+                          {product.compareAtPrice > product.price && (
+                            <span className="block text-[10px] text-muted-foreground line-through">
+                              ₹{product.compareAtPrice.toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="hidden p-3 sm:table-cell">
+                        <span
+                          className={`text-xs font-medium ${
+                            product.stock === 0
+                              ? "text-red-600 dark:text-red-400"
+                              : product.stock <= product.lowStockThreshold
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-foreground"
+                          }`}
+                        >
+                          {product.stock === 0
+                            ? "Out of stock"
+                            : `${product.stock} units`}
+                        </span>
+                      </td>
+                      <td className="hidden p-3 lg:table-cell">
+                        <span className="text-xs text-foreground">
+                          {product.sales.toLocaleString("en-IN")}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <ProductStatusBadge status={product.status} />
+                      </td>
+                      <td className="p-3 text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <button className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100">
+                                <MoreHorizontal className="h-4 w-4" />
+                              </button>
+                            }
+                          />
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem
+                              render={
+                                <Link href={`/products/${product.groupId}/edit`}>
+                                  <Pencil className="h-3 w-3" /> Edit
+                                </Link>
+                              }
+                              className="gap-2 text-xs"
+                            />
+                            <DropdownMenuItem className="gap-2 text-xs">
+                              <Copy className="h-3 w-3" /> Duplicate
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="gap-2 text-xs">
+                              <Eye className="h-3 w-3" /> Preview
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="gap-2 text-xs">
+                              <Share2 className="h-3 w-3" /> Share
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() =>
+                                openRowModal("status", product.id)
+                              }
+                              className="gap-2 text-xs"
+                            >
+                              <RefreshCw className="h-3 w-3" /> Change Status
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                openRowModal("category", product.id)
+                              }
+                              className="gap-2 text-xs"
+                            >
+                              <FolderTree className="h-3 w-3" /> Change Category
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() =>
+                                openRowModal("archive", product.id)
+                              }
+                              className="gap-2 text-xs"
+                            >
+                              <Archive className="h-3 w-3" />
+                              {product.status === "ARCHIVED"
+                                ? "Unarchive"
+                                : "Archive"}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => openRowModal("delete", product.id)}
+                              className="gap-2 text-xs text-destructive"
+                            >
+                              <Trash2 className="h-3 w-3" /> Delete
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
 
-          {filtered.length === 0 && (
+          {error && products.length === 0 && !loading && (
             <div className="py-12 text-center">
               <p className="text-sm text-muted-foreground">
-                No products match your filters
+                Could not load products.
               </p>
               <button
-                onClick={() => clearFilters()}
+                onClick={retry}
                 className="mt-2 text-xs font-medium text-accent hover:underline"
               >
-                Clear filters
+                Try again
               </button>
             </div>
           )}
 
-          {filtered.length > 0 && (
-            <div className="flex items-center justify-between border-t border-border px-4 py-3">
-              <span className="text-xs text-muted-foreground">
-                Showing {filtered.length} of {PRODUCTS.length} products
-              </span>
+          {!loading && !error && products.length === 0 && (
+            <div className="py-12 text-center">
+              <p className="text-sm text-muted-foreground">
+                No products match your filters.
+              </p>
+              {hasQuery && (
+                <button
+                  onClick={resetView}
+                  className="mt-2 text-xs font-medium text-accent hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           )}
+
+          <PaginationBar
+            label="products"
+            page={page}
+            limit={limit}
+            total={total}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onLimitChange={setLimit}
+          />
         </CardContent>
       </Card>
     </>

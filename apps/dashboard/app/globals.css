@@ -194,7 +194,8 @@
 
 [data-sidebar="content"] {
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--sidebar-foreground) / 0.05) transparent;
+  scrollbar-color: color-mix(in oklab, var(--sidebar-foreground) 12%, transparent)
+    transparent;
 }
 [data-sidebar="content"]::-webkit-scrollbar {
   width: 5px;
@@ -203,71 +204,54 @@
   background: transparent;
 }
 [data-sidebar="content"]::-webkit-scrollbar-thumb {
-  background: hsl(var(--sidebar-foreground) / 0.05);
+  background: color-mix(in oklab, var(--sidebar-foreground) 12%, transparent);
   border-radius: 999px;
   transition: background 0.15s ease;
 }
 [data-slot="sidebar"]:hover [data-sidebar="content"] {
-  scrollbar-color: hsl(var(--sidebar-foreground) / 0.2) transparent;
+  scrollbar-color: color-mix(in oklab, var(--sidebar-foreground) 26%, transparent)
+    transparent;
 }
 [data-slot="sidebar"]:hover [data-sidebar="content"]::-webkit-scrollbar-thumb {
-  background: hsl(var(--sidebar-foreground) / 0.2);
+  background: color-mix(in oklab, var(--sidebar-foreground) 26%, transparent);
 }
 [data-sidebar="content"]::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--sidebar-foreground) / 0.35);
+  background: color-mix(in oklab, var(--sidebar-foreground) 45%, transparent);
 }
 
 .slim-scroll {
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--foreground) / 0.1) transparent;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 20%, transparent)
+    transparent;
 }
 
 .slim-scroll::-webkit-scrollbar {
-  width: 4px;
+  width: 6px;
+  height: 6px;
 }
 
 .slim-scroll::-webkit-scrollbar-track {
-  background: oklch(1 0 0);
-}
-
-.dark .slim-scroll::-webkit-scrollbar-track {
-  background: oklch(0.205 0 0);
+  background: transparent;
 }
 
 .slim-scroll::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.1);
+  background: color-mix(in oklab, var(--foreground) 20%, transparent);
   border-radius: 999px;
   transition: background 0.2s ease;
 }
 
 .slim-scroll:hover::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.2);
+  background: color-mix(in oklab, var(--foreground) 32%, transparent);
 }
 
 .slim-scroll::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--foreground) / 0.35);
-}
-
-.dark .slim-scroll {
-  scrollbar-color: hsl(var(--foreground) / 0.25) transparent;
-}
-
-.dark .slim-scroll::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.25);
-}
-
-.dark .slim-scroll:hover::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.4);
-}
-
-.dark .slim-scroll::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--foreground) / 0.55);
+  background: color-mix(in oklab, var(--foreground) 45%, transparent);
 }
 
 /* Global scrollbar — transparent track so each container's background shows through */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -275,29 +259,25 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.1);
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+  background-clip: content-box;
+  border: 2px solid transparent;
   border-radius: 999px;
   transition: background 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--foreground) / 0.2);
+  background: color-mix(in oklab, var(--foreground) 42%, transparent);
+  background-clip: content-box;
 }
 
-.dark ::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.2);
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--foreground) / 0.35);
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 /* Firefox — transparent track matches any background */
 * {
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--foreground) / 0.1) transparent;
-}
-
-.dark * {
-  scrollbar-color: hsl(var(--foreground) / 0.2) transparent;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent)
+    transparent;
 }

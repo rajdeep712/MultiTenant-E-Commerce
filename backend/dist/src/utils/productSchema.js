@@ -1,16 +1,23 @@
 import { z } from "zod";
-const specPairSchema = z.object({
-    key: z.string().min(1, "Key is required"),
-    value: z.string().min(1, "Value is required"),
-});
+const specSectionSchema = z.record(z.string(), z.string());
+const manufacturerSchema = z.record(z.string(), specSectionSchema);
+const warrantySchema = z.record(z.string(), z.string());
 const variantSchema = z.object({
+    variantType: z.string().max(80).optional().default(""),
     variantValue: z.string().max(200).optional().default(""),
     name: z.string().max(500).optional().default(""),
-    sku: z.string().min(1, "SKU is required").max(100),
+    sku: z.string().max(100).optional().default(""),
     actualPrice: z.number().min(0, "Price must be ≥ 0"),
     sellingPrice: z.number().min(0, "Price must be ≥ 0"),
-    specifications: z.array(specPairSchema).optional().default([]),
-    variantStatus: z.enum(["IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK"]).optional().default("IN_STOCK"),
+    returnPeriodDays: z
+        .union([z.literal(0), z.literal(7), z.literal(14)])
+        .optional()
+        .default(7),
+    specifications: z.record(z.string(), specSectionSchema).optional().default({}),
+    variantStatus: z
+        .enum(["IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK"])
+        .optional()
+        .default("IN_STOCK"),
     quantity: z.number().int().min(0).optional().default(0),
     lowStockThreshold: z.number().int().min(0).optional().default(5),
     imageCount: z.number().int().min(0).optional().default(0),
@@ -24,8 +31,29 @@ export const createProductSchema = z.object({
     tags: z.array(z.string()).optional().default([]),
     seoTitle: z.string().max(200).optional().default(""),
     seoDescription: z.string().max(500).optional().default(""),
+    manufacturer: manufacturerSchema.optional().default({}),
+    warranty: warrantySchema.optional().default({}),
     hasVariants: z.boolean(),
     status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
     singleVariant: variantSchema.optional(),
     variants: z.array(variantSchema).optional().default([]),
+});
+const bulkProductIds = z
+    .array(z.string().min(1))
+    .min(1, "Select at least one product.")
+    .max(100);
+export const bulkArchiveSchema = z.object({
+    ids: bulkProductIds,
+    archived: z.boolean(),
+});
+export const bulkStatusSchema = z.object({
+    ids: bulkProductIds,
+    status: z.enum(["PUBLISHED", "DRAFT", "OUT_OF_STOCK", "ARCHIVED"]),
+});
+export const bulkCategorySchema = z.object({
+    ids: bulkProductIds,
+    categoryId: z.string().min(1),
+});
+export const bulkDeleteSchema = z.object({
+    ids: bulkProductIds,
 });

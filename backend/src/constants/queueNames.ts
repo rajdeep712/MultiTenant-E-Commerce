@@ -3,4 +3,5 @@ export const QUEUES = {
   VENDOR_CREATION: "vendor-creation",
   CASHFREE_WEBHOOK: "cashfree-webhook",
   SETTLEMENT_SWEEP: "settlement-sweep",
+  PRODUCT_IMPORT: "product-import",
 } as const;

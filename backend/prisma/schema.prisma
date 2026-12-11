@@ -108,6 +108,7 @@ model Store {
   checkoutStores CheckoutStore[]
   settlements    Settlement[]
   notifications  Notification[]
+  bulkImports    BulkProductImport[]
 
   @@index([ownerId])
   @@index([slug])
@@ -254,6 +255,7 @@ model ProductVariant {
   productGroupId   String
   sku              String
   name             String
+  variantType      String?
   variantValue     String?
   actualPrice      Decimal        @db.Decimal(10, 2)
   sellingPrice     Decimal        @db.Decimal(10, 2)
@@ -391,10 +393,10 @@ model CheckoutStore {
 
 model CheckoutItem {
   id               String         @id @default(cuid())
-  checkoutId       String
-  checkoutStoreId  String
-  variantId        String
-  productGroupId   String
+    checkoutId       String
+    checkoutStoreId  String
+    variantId        String?
+    productGroupId   String
   title            String
   variantName      String
   sku              String
@@ -404,9 +406,9 @@ model CheckoutItem {
   quantity         Int
   lineTotal        Decimal        @db.Decimal(12, 2)
   returnPeriodDays Int            @default(7)
-  checkout         Checkout       @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
-  checkoutStore    CheckoutStore  @relation(fields: [checkoutStoreId], references: [id], onDelete: Cascade)
-  variant          ProductVariant @relation(fields: [variantId], references: [id])
+    checkout         Checkout       @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+    checkoutStore    CheckoutStore  @relation(fields: [checkoutStoreId], references: [id], onDelete: Cascade)
+    variant          ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
   @@index([checkoutId])
   @@index([checkoutStoreId])
@@ -696,8 +698,9 @@ enum PayoutStatus {
 }
 
 enum ProductStatus {
-  DRAFT
-  PUBLISHED
+    DRAFT
+    PUBLISHED
+    ARCHIVED
 }
 
 enum CategoryType {
@@ -709,6 +712,35 @@ enum VariantStatus {
   IN_STOCK
   OUT_OF_STOCK
   LOW_STOCK
+}
+
+enum BulkImportStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+model BulkProductImport {
+  id            String           @id @default(cuid())
+  storeId       String
+  userId        String?
+  status        BulkImportStatus @default(QUEUED)
+  fileName      String
+  totalRows     Int              @default(0)
+  processedRows Int              @default(0)
+  createdCount  Int              @default(0)
+  failedCount   Int              @default(0)
+  imageCount    Int              @default(0)
+  errors        Json?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  completedAt   DateTime?
+  store         Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([status])
 }
 
 enum BusinessType {

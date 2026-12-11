@@ -3,8 +3,9 @@ import "./documentVerification.worker.js";
 import "./vendorCreation.worker.js";
 import "./cashfreeWebhook.worker.js";
 import "./settlement.worker.js";
+import "./productImport.worker.js";
 import { scheduleSettlementSweep } from "../jobs/settlement.job.js";
 void scheduleSettlementSweep().catch((error) => {
     console.error("Could not schedule settlement sweep:", error);
 });
-console.log("Document verification, vendor creation, Cashfree webhook and settlement workers started");
+console.log("Document verification, vendor creation, Cashfree webhook, settlement and product import workers started");

@@ -437,6 +437,9 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
             if (item.quantity < 1) {
                 throw new AppError("Checkout contains an invalid quantity.", "INVALID_CHECKOUT_QUANTITY", 409);
             }
+            if (!item.variantId) {
+                throw new AppError("Checkout contains a product that is no longer available.", "CHECKOUT_ITEM_UNAVAILABLE", 409);
+            }
             const linePaise = toPaise(Number(item.lineTotal));
             const expectedLinePaise = toPaise(Number(item.sellingPrice) * item.quantity);
             if (linePaise !== expectedLinePaise) {

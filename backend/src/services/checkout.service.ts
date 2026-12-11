@@ -711,6 +711,14 @@ export const finalizeCheckout = async (
         );
       }
 
+      if (!item.variantId) {
+        throw new AppError(
+          "Checkout contains a product that is no longer available.",
+          "CHECKOUT_ITEM_UNAVAILABLE",
+          409,
+        );
+      }
+
       const linePaise = toPaise(Number(item.lineTotal));
       const expectedLinePaise = toPaise(
         Number(item.sellingPrice) * item.quantity,

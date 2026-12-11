@@ -24,6 +24,7 @@ app.use(
   cors({
     origin: process.env.CLIENT_URL! || "https://marketly.local",
     credentials: true,
+    exposedHeaders: ["X-Export-Count", "Content-Disposition"],
   }),
 );
 
@@ -57,6 +58,10 @@ app.use("/api/location", locationRouter);
 app.use("/api/admin", adminRouter);
 
 app.use("/admin/queues", serverAdapter.getRouter());
+
+// The product import runs off the request path. Start the worker here as well,
+// so a bulk upload is processed even when only the API process is running.
+void import("./workers/productImport.worker.js");
 
 app.use(errorHandler);
 
