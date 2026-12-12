@@ -23,7 +23,11 @@ import { ProductDetailSkeleton } from "./marketplace-skeleton";
 import { StoreBanner } from "./store-banner";
 import { Button } from "@/components/ui/button";
 import { useMarketplaceProduct } from "@/hooks/use-marketplace";
+import { useProductReviews } from "@/hooks/use-product-reviews";
 import { useCartStore } from "@/stores/cart-store";
+import { useAuthStore } from "@/stores/auth-store";
+import { ReviewDialog } from "./review-dialog";
+import { ReviewsSection } from "./reviews-section";
 import { cn } from "@/lib/utils";
 import { formatINR, toHttps } from "@/lib/format";
 import type {
@@ -37,16 +41,6 @@ const renderValue = (value: unknown): string => {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.map(renderValue).join(", ");
   return JSON.stringify(value);
-};
-
-const formatDate = (value: string): string => {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 };
 
 function Stars({ value, size = 14 }: { value: number; size?: number }) {
@@ -133,8 +127,31 @@ function StateMessage({
 
 function ProductView({ detail }: { detail: MarketplaceProductDetail }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const variant = detail.variants[selectedIndex] ?? detail.variants[0];
   const hasChoices = detail.variants.length > 1;
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  const reviews = useProductReviews(detail.slug, {
+    rating: detail.rating,
+    totalReviews: detail.totalReviews,
+    breakdown: detail.ratingBreakdown,
+  });
+
+  // The "Rate this" buttons on an order open this page with ?review=1.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("review") !== "1") return;
+
+    setReviewOpen(true);
+    params.delete("review");
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, []);
 
   return (
     <div className="max-w-[1400px] mx-auto px-6 lg:px-12">
@@ -148,13 +165,35 @@ function ProductView({ detail }: { detail: MarketplaceProductDetail }) {
           hasChoices={hasChoices}
           selectedIndex={selectedIndex}
           onSelect={setSelectedIndex}
+          rating={reviews.summary.rating}
+          totalReviews={reviews.summary.totalReviews}
         />
       </div>
 
       <DetailsTabs detail={detail} variant={variant} />
-      <ReviewsSection detail={detail} />
+      <ReviewsSection
+        reviews={reviews.reviews}
+        summary={reviews.summary}
+        loading={reviews.loading}
+        error={reviews.error}
+        hasMore={reviews.hasMore}
+        loadingMore={reviews.loadingMore}
+        onLoadMore={() => void reviews.loadMore()}
+        onReload={() => void reviews.reload()}
+        onOpenReview={() => setReviewOpen(true)}
+        onHelpful={reviews.markHelpful}
+        isLoggedIn={isAuthenticated}
+      />
 
       {detail.related.length > 0 && <RelatedSection detail={detail} />}
+
+      <ReviewDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        slug={detail.slug}
+        productTitle={detail.title}
+        onSaved={reviews.addReview}
+      />
     </div>
   );
 }
@@ -243,12 +282,16 @@ function PurchasePanel({
   hasChoices,
   selectedIndex,
   onSelect,
+  rating,
+  totalReviews,
 }: {
   detail: MarketplaceProductDetail;
   variant?: MarketplaceProductVariant;
   hasChoices: boolean;
   selectedIndex: number;
   onSelect: (index: number) => void;
+  rating: number;
+  totalReviews: number;
 }) {
   const [quantity, setQuantity] = useState(1);
   const [wishlisted, setWishlisted] = useState(false);
@@ -324,13 +367,13 @@ function PurchasePanel({
         href="#reviews"
         className="flex items-center gap-2 text-sm w-fit hover:opacity-80 transition-opacity"
       >
-        <Stars value={detail.rating} />
+        <Stars value={rating} />
         <span className="font-medium">
-          {detail.totalReviews > 0 ? detail.rating.toFixed(1) : "New"}
+          {totalReviews > 0 ? rating.toFixed(1) : "New"}
         </span>
         <span className="text-muted-foreground">
-          {detail.totalReviews > 0
-            ? `(${detail.totalReviews} review${detail.totalReviews > 1 ? "s" : ""})`
+          {totalReviews > 0
+            ? `(${totalReviews} review${totalReviews > 1 ? "s" : ""})`
             : "No reviews yet"}
         </span>
       </a>
@@ -702,110 +745,6 @@ function DetailsTabs({
                 ))}
               </dl>
             )}
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ReviewsSection({ detail }: { detail: MarketplaceProductDetail }) {
-  const max = Math.max(
-    1,
-    ...Object.values(detail.ratingBreakdown).map((count) => count),
-  );
-
-  return (
-    <section id="reviews" className="mt-14 border-t border-foreground/10 pt-10">
-      <h2 className="text-xl font-display mb-6">Customer Reviews</h2>
-
-      {detail.reviews.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No reviews yet. Be the first to review this product.
-        </p>
-      ) : (
-        <div className="grid lg:grid-cols-[280px_1fr] gap-10">
-          <div className="lg:sticky lg:top-24 h-fit">
-            <div className="flex items-end gap-3">
-              <span className="text-5xl font-display leading-none">
-                {detail.rating.toFixed(1)}
-              </span>
-              <div className="mb-1">
-                <Stars value={detail.rating} />
-                <p className="text-xs text-muted-foreground mt-1">
-                  {detail.totalReviews} review{detail.totalReviews > 1 ? "s" : ""}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-5 space-y-2">
-              {[5, 4, 3, 2, 1].map((star) => {
-                const count = detail.ratingBreakdown[String(star)] ?? 0;
-                return (
-                  <div key={star} className="flex items-center gap-3 text-xs">
-                    <span className="w-8 text-muted-foreground">{star} star</span>
-                    <div className="flex-1 h-1.5 rounded-full bg-foreground/10 overflow-hidden">
-                      <div
-                        className="h-full bg-amber-400"
-                        style={{ width: `${(count / max) * 100}%` }}
-                      />
-                    </div>
-                    <span className="w-6 text-right text-muted-foreground">
-                      {count}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-5">
-            {detail.reviews.map((review) => (
-              <article
-                key={review.id}
-                className="border border-foreground/10 rounded-2xl p-5 bg-card"
-              >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-foreground/10 flex items-center justify-center text-sm font-medium shrink-0">
-                      {review.userName.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">
-                        {review.userName}
-                      </p>
-                      {review.isVerifiedPurchase && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600">
-                          <BadgeCheck className="w-3.5 h-3.5" />
-                          Verified Purchase
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    {formatDate(review.createdAt)}
-                  </span>
-                </div>
-
-                <div className="mt-3">
-                  <Stars value={review.rating} />
-                  {review.title && (
-                    <h4 className="text-sm font-medium mt-2">{review.title}</h4>
-                  )}
-                  {review.comment && (
-                    <p className="text-sm text-foreground/80 leading-relaxed mt-1.5">
-                      {review.comment}
-                    </p>
-                  )}
-                </div>
-
-                {review.helpfulCount > 0 && (
-                  <p className="text-xs text-muted-foreground mt-3">
-                    {review.helpfulCount} people found this helpful
-                  </p>
-                )}
-              </article>
-            ))}
           </div>
         </div>
       )}

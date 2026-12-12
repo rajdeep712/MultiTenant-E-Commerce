@@ -12,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShoppingBag,
+  Star,
 } from "lucide-react";
 
 import { api } from "@/lib/api";
@@ -373,6 +374,15 @@ export function AccountOrdersPage() {
                                 View order details
                                 <ArrowRight className="h-3.5 w-3.5" />
                               </Link>
+                              {order.status === "DELIVERED" && (
+                                <Link
+                                  href={`/account/orders/${order.orderNumber}`}
+                                  className="mt-1 inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium transition hover:border-foreground/40 hover:text-foreground"
+                                >
+                                  <Star className="h-3 w-3" />
+                                  Rate this order
+                                </Link>
+                              )}
                             </div>
                           </div>
 

@@ -21,6 +21,10 @@ export interface BuyerOrderItem {
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
+  /** Product group slug, so the buyer can open the product page to rate it. */
+  slug: string | null;
+  /** True when this buyer already reviewed the product group. */
+  reviewed: boolean;
   refund: BuyerRefund | null;
 }
 
@@ -192,7 +196,7 @@ export const getBuyerOrders = async (
               select: {
                 name: true,
                 sku: true,
-                productGroup: { select: { title: true } },
+                productGroup: { select: { id: true, title: true, slug: true } },
                 images: {
                   orderBy: { isCover: "desc" },
                   take: 1,
@@ -206,6 +210,23 @@ export const getBuyerOrders = async (
     }),
     prisma.order.count({ where: { buyerId } }),
   ]);
+
+  const reviewedGroupIds = new Set(
+    (
+      await prisma.productReview.findMany({
+        where: {
+          userId: buyerId,
+          productGroupId: {
+            in: orders
+              .flatMap((order) => order.items)
+              .map((item) => item.variant?.productGroup.id)
+              .filter((id): id is string => Boolean(id)),
+          },
+        },
+        select: { productGroupId: true },
+      })
+    ).map((row) => row.productGroupId),
+  );
 
   const now = Date.now();
 
@@ -257,6 +278,8 @@ export const getBuyerOrders = async (
             item.returnPeriodDays,
           ),
           canReturn: canReturnItem(order, item, now),
+          slug: item.variant?.productGroup.slug ?? null,
+          reviewed: reviewedGroupIds.has(item.variant?.productGroup.id ?? ""),
           refund: toBuyerRefund(item.refund),
         })),
       };
@@ -459,7 +482,7 @@ export const getBuyerOrderDetail = async (
             select: {
               name: true,
               sku: true,
-              productGroup: { select: { title: true } },
+              productGroup: { select: { id: true, title: true, slug: true } },
               images: {
                 orderBy: { isCover: "desc" },
                 take: 1,
@@ -496,6 +519,21 @@ export const getBuyerOrderDetail = async (
   if (!order) {
     throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
   }
+
+  const orderGroupIds = order.items
+    .map((item) => item.variant?.productGroup.id)
+    .filter((id): id is string => Boolean(id));
+  const reviewedGroupIds = new Set(
+    (
+      await prisma.productReview.findMany({
+        where: {
+          userId: buyerId,
+          productGroupId: { in: orderGroupIds },
+        },
+        select: { productGroupId: true },
+      })
+    ).map((row) => row.productGroupId),
+  );
 
   const returnDays = maxReturnDays(order);
   const returnDeadline = order.deliveredAt
@@ -599,6 +637,8 @@ export const getBuyerOrderDetail = async (
         item.returnPeriodDays,
       ),
       canReturn: canReturnItem(order, item, now),
+      slug: item.variant?.productGroup.slug ?? null,
+      reviewed: reviewedGroupIds.has(item.variant?.productGroup.id ?? ""),
       refund: toBuyerRefund(item.refund),
     })),
   };

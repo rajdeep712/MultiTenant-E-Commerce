@@ -35,6 +35,24 @@ export const authenticate = (
 };
 
 
+export const optionalAuthenticate = (
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) => {
+  const token = req.cookies.accessToken;
+
+  if (token) {
+    try {
+      req.user = verifyAccessToken(token);
+    } catch {
+      // Ignore a bad token on public routes.
+    }
+  }
+
+  next();
+};
+
 export const requireAdmin = (
   req: Request,
   res: Response,

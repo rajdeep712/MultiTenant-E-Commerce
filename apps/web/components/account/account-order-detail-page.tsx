@@ -16,6 +16,7 @@ import {
   MapPin,
   Package,
   RotateCcw,
+  Star,
   Truck,
   X,
 } from "lucide-react";
@@ -73,6 +74,8 @@ interface OrderItemLine {
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
+  slug: string | null;
+  reviewed: boolean;
   refund: BuyerRefund | null;
 }
 
@@ -759,6 +762,31 @@ export function AccountOrderDetailPage() {
                         <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                         {itemReturnLabel(item)}
                       </Button>
+                      {order.status === "DELIVERED" && item.slug &&
+                        (item.reviewed ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled
+                            className="cursor-not-allowed rounded-full opacity-60"
+                          >
+                            <Star className="mr-1.5 h-3.5 w-3.5" />
+                            Reviewed
+                          </Button>
+                        ) : (
+                          <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="cursor-pointer rounded-full"
+                          >
+                            <Link href={`/products/${item.slug}?review=1`}>
+                              <Star className="mr-1.5 h-3.5 w-3.5" />
+                              Rate this
+                            </Link>
+                          </Button>
+                        ))}
                     </div>
                   </div>
                 ))}

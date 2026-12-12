@@ -38,6 +38,7 @@ model User {
   cart                         Cart?
   addresses                    Address[]
   checkouts                    Checkout[]
+  reviewHelpfulVotes           ProductReviewHelpful[]
 
   @@index([email])
 }
@@ -296,11 +297,26 @@ model ProductReview {
   updatedAt          DateTime     @updatedAt
   productGroup       ProductGroup @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
   user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  helpfulVotes       ProductReviewHelpful[]
 
   @@unique([productGroupId, userId])
   @@index([productGroupId])
   @@index([userId])
   @@index([rating])
+}
+
+// One row per helpful vote. It keeps a user from voting twice on a review.
+model ProductReviewHelpful {
+  id        String        @id @default(cuid())
+  reviewId  String
+  userId    String
+  createdAt DateTime      @default(now())
+  review    ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, userId])
+  @@index([reviewId])
+  @@index([userId])
 }
 
 model ProductImage {
