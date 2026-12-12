@@ -17,6 +17,7 @@ import {
   Package,
   RotateCcw,
   Truck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -86,12 +87,15 @@ interface OrderDetail {
   paidAt: string | null;
   deliveredAt: string | null;
   cancelledAt: string | null;
+  cancelledBy: string | null;
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
+  canCancel: boolean;
   notes: string | null;
   store: { name: string; slug: string; logo: string | null };
   items: OrderItemLine[];
+  refund: BuyerRefund | null;
   timeline: TimelineStep[];
   shippingAddress: Record<string, unknown> | null;
   payment: {
@@ -120,9 +124,19 @@ const STATUS_COPY: Record<string, string> = {
   PROCESSING: "Processing",
   SHIPPED: "Shipped",
   DELIVERED: "Delivered",
-  CANCELLED: "Cancelled",
+  CANCELLED: "Cancelled by seller",
   RETURNED: "Return requested",
 };
+
+const orderStatusCopy = (status: string, cancelledBy: string | null) =>
+  status === "CANCELLED" && cancelledBy === "BUYER"
+    ? "Cancelled by you"
+    : (STATUS_COPY[status] ?? status);
+
+const cancelBlockedReason = (status: string) =>
+  status === "SHIPPED"
+    ? "This order is shipped and can no longer be cancelled."
+    : "This order is past shipping and can no longer be cancelled.";
 
 const STATUS_STYLES: Record<string, string> = {
   PENDING: "bg-amber-500/10 text-amber-700",
@@ -303,6 +317,8 @@ export function AccountOrderDetailPage() {
   const [returnReason, setReturnReason] = useState<string>(RETURN_REASONS[0]);
   const [returnNotes, setReturnNotes] = useState("");
   const [returning, setReturning] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
     if (!isAuthenticated || !orderNumber) return;
@@ -350,6 +366,36 @@ export function AccountOrderDetailPage() {
     setReturnReason(RETURN_REASONS[0]);
     setReturnNotes("");
     setReturnTarget(item);
+  };
+
+  const submitCancel = async () => {
+    if (!order || cancelling) return;
+
+    setCancelling(true);
+    try {
+      const response = await api.post(
+        `/orders/${order.orderNumber}/cancel`,
+        {},
+      );
+
+      if (!response.data?.success) {
+        throw new Error(
+          response.data?.message || "Could not cancel this order.",
+        );
+      }
+
+      toast.success("Order cancelled. Your refund has been started.");
+      setCancelOpen(false);
+      await load();
+    } catch (submitError: any) {
+      toast.error(
+        submitError?.response?.data?.message ||
+          submitError?.message ||
+          "Could not cancel this order.",
+      );
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const submitReturn = async () => {
@@ -492,13 +538,48 @@ export function AccountOrderDetailPage() {
                       "bg-muted text-muted-foreground"
                     }`}
                   >
-                    {STATUS_COPY[order.status] ?? order.status}
+                    {orderStatusCopy(order.status, order.cancelledBy)}
                   </span>
                   <p className="mt-1 text-lg font-semibold">
                     {formatINR(order.totalAmount)}
                   </p>
                 </div>
               </div>
+
+              {(order.status === "PENDING" ||
+                order.status === "PROCESSING" ||
+                order.status === "SHIPPED" ||
+                order.status === "DELIVERED") && (
+                <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                  <span className="mr-auto text-[11px] text-muted-foreground">
+                    {order.canCancel
+                      ? "You can cancel this order until the store ships it."
+                      : cancelBlockedReason(order.status)}
+                  </span>
+                  <span
+                    title={
+                      order.canCancel
+                        ? undefined
+                        : cancelBlockedReason(order.status)
+                    }
+                    className={
+                      order.canCancel ? undefined : "cursor-not-allowed"
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!order.canCancel || cancelling}
+                      onClick={() => setCancelOpen(true)}
+                      className="cursor-pointer rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <X className="mr-1.5 h-3.5 w-3.5" />
+                      Cancel order
+                    </Button>
+                  </span>
+                </div>
+              )}
 
               <div className="mt-5 border-t border-border pt-4">
                 <div className="mb-3 flex items-center justify-between">
@@ -510,6 +591,80 @@ export function AccountOrderDetailPage() {
                 <Timeline steps={order.timeline} />
               </div>
             </header>
+
+            {order.refund && (
+              <section className="rounded-2xl border border-border bg-card p-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <RotateCcw className="h-4 w-4 text-muted-foreground" />
+                  <h2 className="text-sm font-semibold">
+                    {order.status === "CANCELLED"
+                      ? order.cancelledBy === "BUYER"
+                        ? "Cancelled by you"
+                        : `Cancelled by ${order.store.name}`
+                      : "Refund"}
+                  </h2>
+                  <span
+                    className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      order.refund.status === "SUCCESS"
+                        ? "bg-emerald-500/10 text-emerald-700"
+                        : order.refund.status === "FAILED" ||
+                            order.refund.status === "CANCELLED"
+                          ? "bg-destructive/10 text-destructive"
+                          : "bg-amber-500/10 text-amber-700"
+                    }`}
+                  >
+                    {REFUND_COPY[order.refund.status] ?? order.refund.status}
+                  </span>
+                </div>
+
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  {order.refund.status === "SUCCESS"
+                    ? `${formatINR(order.refund.amount)} has been refunded to your original payment method.`
+                    : `${formatINR(order.refund.amount)} will go back to your original payment method. This usually takes 5-7 business days.`}
+                </p>
+
+                <DetailRow
+                  label="Refund amount"
+                  value={formatINR(order.refund.amount)}
+                />
+                {order.cancelledAt && (
+                  <DetailRow
+                    label="Cancelled on"
+                    value={formatDateTime(order.cancelledAt)}
+                  />
+                )}
+                {order.refund.requestedAt && (
+                  <DetailRow
+                    label="Refund requested"
+                    value={formatDateTime(order.refund.requestedAt)}
+                  />
+                )}
+                {order.refund.completedAt && (
+                  <DetailRow
+                    label="Refund completed"
+                    value={formatDateTime(order.refund.completedAt)}
+                  />
+                )}
+                {order.refund.reference && (
+                  <DetailRow
+                    label="Refund reference"
+                    value={order.refund.reference}
+                    mono
+                    copy
+                  />
+                )}
+                {order.refund.reason && (
+                  <DetailRow
+                    label={
+                      order.cancelledBy === "BUYER"
+                        ? "Cancellation reason"
+                        : "Seller reason"
+                    }
+                    value={order.refund.reason}
+                  />
+                )}
+              </section>
+            )}
 
             <section className="rounded-2xl border border-border bg-card">
               <div className="flex items-center gap-2 border-b border-border px-5 py-3.5">
@@ -806,6 +961,54 @@ export function AccountOrderDetailPage() {
           </div>
         )}
       </main>
+
+      <Dialog
+        open={cancelOpen}
+        onOpenChange={(open) => {
+          if (!open && !cancelling) setCancelOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Cancel this order?</DialogTitle>
+            <DialogDescription>
+              {order?.store.name} · {formatINR(order?.totalAmount ?? 0)}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border bg-muted/30 p-3 text-[11px] text-muted-foreground">
+              The full amount goes back to your original payment method. This
+              usually takes 5-7 business days. You cannot undo this.
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={cancelling}
+              onClick={() => setCancelOpen(false)}
+              className="cursor-pointer rounded-full"
+            >
+              Keep order
+            </Button>
+            <Button
+              type="button"
+              disabled={cancelling}
+              onClick={() => void submitCancel()}
+              className="cursor-pointer rounded-full"
+            >
+              {cancelling ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <X className="mr-1.5 h-4 w-4" />
+              )}
+              {cancelling ? "Cancelling…" : "Cancel order & refund"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(returnTarget)}

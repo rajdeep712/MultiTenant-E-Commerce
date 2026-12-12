@@ -57,6 +57,7 @@ interface BuyerOrder {
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
+  cancelledBy: string | null;
   refund: BuyerRefund | null;
   store: { name: string; slug: string; logo: string | null };
   items: BuyerOrderItem[];
@@ -75,7 +76,7 @@ const STATUS_COPY: Record<string, string> = {
   PROCESSING: "Processing",
   SHIPPED: "Shipped",
   DELIVERED: "Delivered",
-  CANCELLED: "Cancelled",
+  CANCELLED: "Cancelled by seller",
   RETURNED: "Return requested",
 };
 
@@ -355,7 +356,11 @@ export function AccountOrdersPage() {
                                 >
                                   {order.status === "RETURNED" && refundLabel
                                     ? refundLabel
-                                    : (STATUS_COPY[order.status] ?? order.status)}
+                                    : order.status === "CANCELLED" &&
+                                        order.cancelledBy === "BUYER"
+                                      ? "Cancelled by you"
+                                      : (STATUS_COPY[order.status] ??
+                                        order.status)}
                                 </span>
                                 <span className="text-sm font-semibold">
                                   {formatINR(order.totalAmount)}

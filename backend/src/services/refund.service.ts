@@ -49,21 +49,32 @@ const paymentStatusForRefund = (
   return "REFUND_PENDING";
 };
 
+export type RefundRequestKind = "CANCELLATION" | "RETURN";
+
+/**
+ * Who started the refund decides the settlement status: a seller cancellation
+ * cancels it, a buyer return or buyer cancellation reverses it. The previous
+ * settlement status must not decide this, because a return of a not-yet-settled
+ * order also ends with an empty settlement.
+ */
 const settlementStatusForRefund = (
-  currentStatus: string,
+  kind: RefundRequestKind,
+  byBuyer = false,
 ): "REVERSED" | "CANCELLED" =>
-  currentStatus === "SUCCESS" || currentStatus === "REVERSED"
-    ? "REVERSED"
-    : "CANCELLED";
+  kind === "RETURN" || byBuyer ? "REVERSED" : "CANCELLED";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-export type RefundRequestKind = "CANCELLATION" | "RETURN";
 
 interface RefundRequestOptions {
   kind?: RefundRequestKind;
   /** When supplied, the order must belong to this buyer. */
   buyerId?: string;
+  /**
+   * Buyers may cancel until the store ships the order, so a PROCESSING order
+   * is also cancellable for them. Seller cancellations keep the pending-only
+   * rule because the dashboard checks it on its own.
+   */
+  allowProcessing?: boolean;
 }
 
 interface ItemRefundOptions {
@@ -74,6 +85,8 @@ const applySettlementDeduction = async (
   tx: Prisma.TransactionClient,
   settlementId: string,
   refundAmount: number,
+  kind: RefundRequestKind,
+  byBuyer = false,
 ) => {
   const rows = await tx.$queryRaw<
     { amount: unknown; refundedAmount: unknown; status: string }[]
@@ -88,6 +101,21 @@ const applySettlementDeduction = async (
   if (deduction <= 0) return;
 
   const remaining = round2(currentAmount - deduction);
+  const finalStatus =
+    remaining <= 0 ? settlementStatusForRefund(kind, byBuyer) : null;
+
+  if (deduction <= 0) {
+    // The amount was already refunded by an earlier refund of the same order,
+    // so only the status can still be wrong here.
+    if (finalStatus && settlement.status !== finalStatus) {
+      await tx.settlement.update({
+        where: { id: settlementId },
+        data: { status: finalStatus },
+      });
+    }
+    return;
+  }
+
   await tx.settlement.update({
     where: { id: settlementId },
     data: {
@@ -95,9 +123,7 @@ const applySettlementDeduction = async (
       refundedAmount: round2(
         Number(settlement.refundedAmount) + deduction,
       ),
-      ...(remaining <= 0
-        ? { status: settlementStatusForRefund(settlement.status) }
-        : {}),
+      ...(finalStatus ? { status: finalStatus } : {}),
     },
   });
 };
@@ -287,9 +313,13 @@ export const initiateOrderRefund = async (
         409,
       );
     }
-  } else if (order.status !== "PENDING" || order.paymentStatus !== "PAID") {
+  } else if (
+    order.paymentStatus !== "PAID" ||
+    (order.status !== "PENDING" &&
+      !(options.allowProcessing && order.status === "PROCESSING"))
+  ) {
     throw new AppError(
-      "Only pending orders with confirmed payment can be cancelled.",
+      "Only orders that are not shipped yet and have confirmed payment can be cancelled.",
       "ORDER_NOT_CANCELLABLE",
       409,
     );
@@ -397,19 +427,34 @@ export const initiateOrderRefund = async (
           status: kind === "RETURN" ? "RETURNED" : "CANCELLED",
           paymentStatus: paymentStatusForRefund(status),
           cancelledAt: now,
+          cancelledBy: options.buyerId ? "BUYER" : "SELLER",
           refundReference: cfRefundId ?? refundId,
           refundedAt: status === "SUCCESS" ? now : null,
           cancellationReason: reason?.trim() || null,
         },
       });
 
+      const byBuyer = Boolean(options.buyerId);
+
       if (order.settlement) {
         await tx.settlement.update({
           where: { id: order.settlement.id },
           data: {
-            status: settlementStatusForRefund(order.settlement.status),
+            status: settlementStatusForRefund(kind, byBuyer),
           },
         });
+
+        // A cancellation refunds the full store order, so the simulated
+        // settlement for that store must drop to zero once the money is back.
+        if (kind === "CANCELLATION" && status === "SUCCESS") {
+          await applySettlementDeduction(
+            tx,
+            order.settlement.id,
+            round2(Number(order.totalAmount)),
+            kind,
+            byBuyer,
+          );
+        }
       }
     });
   } catch (error) {
@@ -757,6 +802,7 @@ export const initiateItemRefund = async (
           tx,
           order.settlement.id,
           itemAmount,
+          "RETURN",
         );
       }
     });
@@ -897,6 +943,7 @@ export const applyRefundUpdate = async (
             tx,
             refund.order.settlement.id,
             round2(Number(refund.amount)),
+            "RETURN",
           );
         }
       } else {
@@ -913,14 +960,32 @@ export const applyRefundUpdate = async (
         });
 
         if (refund.order?.settlement) {
+          const settlement = refund.order.settlement;
+          const refundKind: RefundRequestKind =
+            refund.order.status === "RETURNED" ? "RETURN" : "CANCELLATION";
+          const byBuyer = refund.order.cancelledBy === "BUYER";
           await tx.settlement.update({
-            where: { id: refund.order.settlement.id },
+            where: { id: settlement.id },
             data: {
-              status: settlementStatusForRefund(
-                refund.order.settlement.status,
-              ),
+              status: settlementStatusForRefund(refundKind, byBuyer),
             },
           });
+
+          // The Cashfree refund can succeed after the cancel request, so the
+          // settlement deduction is applied here for cancellations.
+          if (
+            status === "SUCCESS" &&
+            previousStatus !== "SUCCESS" &&
+            refund.order.status === "CANCELLED"
+          ) {
+            await applySettlementDeduction(
+              tx,
+              settlement.id,
+              round2(Number(refund.amount)),
+              "CANCELLATION",
+              byBuyer,
+            );
+          }
         }
       }
     }

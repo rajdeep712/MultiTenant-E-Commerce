@@ -60,7 +60,8 @@ export function OrderActionButtons({
   }
 
   return (
-    <div className="flex items-center justify-end gap-1">
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center justify-end gap-1">
       {actions.canConfirm && (
         <button
           type="button"
@@ -196,6 +197,18 @@ export function OrderActionButtons({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
+
+      {actions.canConfirm && (
+        <p
+          title="Once an order is confirmed, it cannot be cancelled."
+          className={`text-right leading-tight text-muted-foreground ${
+            size === "md" ? "text-[11px]" : "text-[10px]"
+          }`}
+        >
+          Once confirmed, this order cannot be cancelled.
+        </p>
+      )}
     </div>
   );
 }

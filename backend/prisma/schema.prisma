@@ -177,9 +177,14 @@ model Order {
   refundReference    String?
   refundedAt         DateTime?
   confirmedAt        DateTime?
+  // Set the first time the seller confirms. A confirmed order can never be
+  // cancelled, even if the seller moves it back to pending with Undo.
+  confirmedOnceAt    DateTime?
   shippedAt          DateTime?
   deliveredAt        DateTime?
   cancelledAt        DateTime?
+  // Who cancelled the order: "BUYER" or "SELLER". Null on older rows.
+  cancelledBy        String?
   returnPeriodDays   Int           @default(7)
   cancellationReason String?
   shippingAddress    Json

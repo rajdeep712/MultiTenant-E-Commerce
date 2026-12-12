@@ -46,6 +46,10 @@ export interface BuyerOrder {
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
+  /** True until the store ships the order. */
+  canCancel: boolean;
+  /** "BUYER" or "SELLER" when cancelled, else null. */
+  cancelledBy: string | null;
   refund: BuyerRefund | null;
   store: { name: string; slug: string; logo: string | null };
   items: BuyerOrderItem[];
@@ -217,6 +221,9 @@ export const getBuyerOrders = async (
         returnDays > 0 &&
         Boolean(returnDeadline) &&
         now <= returnDeadline!.getTime();
+      const canCancel =
+        (order.status === "PENDING" || order.status === "PROCESSING") &&
+        order.paymentStatus === "PAID";
 
       return {
         orderNumber: order.orderNumber,
@@ -231,6 +238,8 @@ export const getBuyerOrders = async (
         returnPeriodDays: returnDays,
         returnDeadline: returnDeadline?.toISOString() ?? null,
         canReturn,
+        canCancel,
+        cancelledBy: order.cancelledBy,
         refund: toBuyerRefund(order.refunds[0]),
         store: order.store,
         items: order.items.map((item) => ({
@@ -315,6 +324,7 @@ const buildTimeline = (input: {
   shippedAt: Date | null;
   deliveredAt: Date | null;
   cancelledAt: Date | null;
+  cancelledBy: string | null;
   status: string;
   refunds: { initiatedAt: Date | null; completedAt: Date | null; status: string }[];
   returnDeadline: Date | null;
@@ -344,7 +354,10 @@ const buildTimeline = (input: {
     steps.push({
       key: "cancelled",
       label: "Order cancelled",
-      detail: "The store cancelled this order.",
+      detail:
+        input.cancelledBy === "BUYER"
+          ? "You cancelled this order."
+          : "The store cancelled this order.",
       at: input.cancelledAt?.toISOString() ?? null,
       state: "DONE",
     });
@@ -494,6 +507,9 @@ export const getBuyerOrderDetail = async (
     returnDays > 0 &&
     Boolean(returnDeadline) &&
     Date.now() <= returnDeadline!.getTime();
+  const canCancel =
+    (order.status === "PENDING" || order.status === "PROCESSING") &&
+    order.paymentStatus === "PAID";
   const now = Date.now();
 
   const payment = order.checkout?.payments[0];
@@ -511,6 +527,8 @@ export const getBuyerOrderDetail = async (
     returnPeriodDays: returnDays,
     returnDeadline: returnDeadline?.toISOString() ?? null,
     canReturn,
+    canCancel,
+    cancelledBy: order.cancelledBy,
     cancelledAt: order.cancelledAt?.toISOString() ?? null,
     notes: order.notes,
     shippingAddress:
@@ -544,6 +562,7 @@ export const getBuyerOrderDetail = async (
       shippedAt: order.shippedAt,
       deliveredAt: order.deliveredAt,
       cancelledAt: order.cancelledAt,
+      cancelledBy: order.cancelledBy,
       status: order.status,
       refunds: order.refunds.map((item) => ({
         initiatedAt: item.initiatedAt,
@@ -583,6 +602,53 @@ export const getBuyerOrderDetail = async (
       refund: toBuyerRefund(item.refund),
     })),
   };
+};
+
+/**
+ * A buyer can cancel a store order until the store ships it. The refund uses
+ * the same Cashfree path as a seller cancellation, so the settlement drops to
+ * zero as well.
+ */
+export const requestBuyerCancel = async (
+  buyerId: string,
+  orderNumber: string,
+  reason?: string,
+) => {
+  const order = await prisma.order.findFirst({
+    where: { orderNumber, buyerId },
+    select: {
+      storeId: true,
+      status: true,
+      paymentStatus: true,
+      shippedAt: true,
+    },
+  });
+
+  if (!order) {
+    throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
+  }
+
+  const cancellable =
+    (order.status === "PENDING" || order.status === "PROCESSING") &&
+    order.paymentStatus === "PAID" &&
+    !order.shippedAt;
+
+  if (!cancellable) {
+    throw new AppError(
+      "This order can no longer be cancelled because it is already shipped.",
+      "ORDER_NOT_CANCELLABLE",
+      409,
+    );
+  }
+
+  const status = await initiateOrderRefund(
+    order.storeId,
+    orderNumber,
+    reason ?? "Cancelled by the buyer",
+    { kind: "CANCELLATION", buyerId, allowProcessing: true },
+  );
+
+  return { status };
 };
 
 export const requestBuyerReturn = async (

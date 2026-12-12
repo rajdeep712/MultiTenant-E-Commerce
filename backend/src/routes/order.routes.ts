@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
   getBuyerOrderDetailController,
   getBuyerOrdersController,
+  requestBuyerCancelController,
   requestBuyerItemReturnController,
   requestBuyerReturnController,
 } from "../controllers/order.controller.js";
@@ -17,6 +18,7 @@ orderRouter.post(
   "/:orderNumber/items/:itemId/return",
   requestBuyerItemReturnController,
 );
+orderRouter.post("/:orderNumber/cancel", requestBuyerCancelController);
 orderRouter.post("/:orderNumber/return", requestBuyerReturnController);
 
 export default orderRouter;

@@ -212,9 +212,11 @@ export function SettlementsPage() {
                         </span>
                       </td>
                       <td className="hidden p-3 text-xs text-muted-foreground sm:table-cell">
-                        {row.deliveredAt
-                          ? formatDate(row.eligibleAt)
-                          : "Awaiting delivery"}
+                        {row.amount <= 0
+                          ? "-"
+                          : row.deliveredAt
+                            ? formatDate(row.eligibleAt)
+                            : "Awaiting delivery"}
                       </td>
                       <td className="hidden p-3 text-xs text-muted-foreground lg:table-cell">
                         {row.settledAt ? (
