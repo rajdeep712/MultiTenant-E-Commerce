@@ -686,6 +686,24 @@ const mapStorefrontProduct = (group, rating) => {
         .filter((url) => Boolean(url));
     const price = round2(Number(variant?.sellingPrice ?? 0));
     const actual = round2(Number(variant?.actualPrice ?? 0));
+    const variants = group.variants.map((item) => {
+        const variantPrice = round2(Number(item.sellingPrice));
+        const variantActual = round2(Number(item.actualPrice));
+        return {
+            variantId: item.id,
+            sku: item.sku,
+            name: item.name,
+            variantType: item.variantType,
+            variantValue: item.variantValue,
+            sellingPrice: variantPrice,
+            actualPrice: variantActual,
+            discountPercent: discountPercent(variantActual, variantPrice),
+            returnPeriodDays: item.returnPeriodDays,
+            variantStatus: item.variantStatus,
+            quantity: item.inventory?.quantity ?? 0,
+            image: coverImage(item.images),
+        };
+    });
     return {
         id: group.id,
         slug: group.slug,
@@ -700,7 +718,8 @@ const mapStorefrontProduct = (group, rating) => {
         hoverImage: images[1] ?? images[0] ?? null,
         images,
         description: group.description,
-        inStock: (variant?.inventory?.quantity ?? 0) > 0,
+        inStock: variants.some((item) => item.quantity > 0 && item.variantStatus !== "OUT_OF_STOCK"),
+        variants,
     };
 };
 export const getStorefrontBySlug = async (slug) => {

@@ -1181,8 +1181,15 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
       return;
     }
 
-    if (searchParams.get("reason") === "checkout") {
-      toast.info("Please login first.");
+    const reason = searchParams.get("reason");
+    if (reason === "checkout") {
+      toast.info("Please login to continue to checkout.");
+      loginNoticeShown.current = true;
+    } else if (reason === "cart") {
+      toast.info("Please login first to add items to your cart.");
+      loginNoticeShown.current = true;
+    } else if (reason === "orders") {
+      toast.info("Please login to view your orders.");
       loginNoticeShown.current = true;
     }
   }, [mounted, searchParams, isLoading, isAuthenticated]);

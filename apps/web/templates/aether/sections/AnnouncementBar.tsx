@@ -1,12 +1,21 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
+import { EditableText } from '@/components/editor/editable-text';
+
+export const DEFAULT_AETHER_ANNOUNCEMENT =
+  'Free Express Shipping on Orders Over ₹499';
 
 interface AnnouncementBarProps {
   visible: boolean;
   onClose: () => void;
+  text?: string;
 }
 
-export default function AnnouncementBar({ visible, onClose }: AnnouncementBarProps) {
+export default function AnnouncementBar({
+  visible,
+  onClose,
+  text = DEFAULT_AETHER_ANNOUNCEMENT,
+}: AnnouncementBarProps) {
   return (
     <AnimatePresence>
       {visible && (
@@ -19,7 +28,7 @@ export default function AnnouncementBar({ visible, onClose }: AnnouncementBarPro
           className="fixed top-0 left-0 right-0 text-xs tracking-wider uppercase py-2.5 px-4 text-center text-white select-none z-50 flex items-center justify-center overflow-hidden bg-[#0B0805]"
         >
           <span id="announcement-bar-text" className="font-sans font-medium">
-            Free Express Shipping on Orders Over $300
+            <EditableText propKey="text" tagName="span">{text}</EditableText>
           </span>
           <button
             id="announcement-bar-close-btn"

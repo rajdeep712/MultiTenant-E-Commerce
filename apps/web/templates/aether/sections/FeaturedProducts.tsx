@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Heart, Star, ShoppingBag, Eye } from 'lucide-react';
+import { formatINR } from '@/lib/format';
 import { Product } from '../types';
 import { EditableText } from '@/components/editor/editable-text';
 
@@ -162,11 +163,11 @@ export default function FeaturedProducts({
                   {/* Price Row */}
                   <div id={`product-price-row-${product.id}`} className="flex items-baseline space-x-2 pt-0.5">
                     <span className="text-sm font-bold text-[#0B0805] font-mono">
-                      ${product.price}.00
+                      {formatINR(product.price)}
                     </span>
                     {product.originalPrice && (
                       <span className="text-xs text-[#60564C]/60 line-through font-mono">
-                        ${product.originalPrice}.00
+                        {formatINR(product.originalPrice)}
                       </span>
                     )}
                   </div>

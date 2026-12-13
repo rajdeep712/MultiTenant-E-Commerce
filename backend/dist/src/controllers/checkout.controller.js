@@ -11,6 +11,7 @@ const firstString = (value) => typeof value === "string" && value.trim() ? value
 export const createCheckoutController = async (req, res) => {
     const userId = requireUser(req);
     const addressId = firstString(req.body?.addressId);
+    const storeSlug = firstString(req.body?.storeSlug);
     const idempotencyKey = firstString(req.header("idempotency-key"));
     if (!addressId) {
         throw new AppError("Select a delivery address.", "ADDRESS_REQUIRED", 400);
@@ -19,7 +20,12 @@ export const createCheckoutController = async (req, res) => {
         !/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey)) {
         throw new AppError("Invalid idempotency key.", "INVALID_IDEMPOTENCY_KEY", 400);
     }
-    const data = await createCheckout({ userId, addressId, idempotencyKey });
+    const data = await createCheckout({
+        userId,
+        addressId,
+        idempotencyKey,
+        storeSlug,
+    });
     return res
         .status(201)
         .json(successResponse("Checkout created.", data));

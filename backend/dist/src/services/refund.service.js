@@ -28,11 +28,15 @@ const paymentStatusForRefund = (status) => {
         return "REFUND_FAILED";
     return "REFUND_PENDING";
 };
-const settlementStatusForRefund = (currentStatus) => currentStatus === "SUCCESS" || currentStatus === "REVERSED"
-    ? "REVERSED"
-    : "CANCELLED";
+/**
+ * Who started the refund decides the settlement status: a seller cancellation
+ * cancels it, a buyer return or buyer cancellation reverses it. The previous
+ * settlement status must not decide this, because a return of a not-yet-settled
+ * order also ends with an empty settlement.
+ */
+const settlementStatusForRefund = (kind, byBuyer = false) => kind === "RETURN" || byBuyer ? "REVERSED" : "CANCELLED";
 const DAY_MS = 24 * 60 * 60 * 1000;
-const applySettlementDeduction = async (tx, settlementId, refundAmount) => {
+const applySettlementDeduction = async (tx, settlementId, refundAmount, kind, byBuyer = false) => {
     const rows = await tx.$queryRaw `SELECT "amount", "refundedAmount", "status" FROM "Settlement" WHERE "id" = ${settlementId} FOR UPDATE`;
     const settlement = rows[0];
     if (!settlement)
@@ -42,14 +46,24 @@ const applySettlementDeduction = async (tx, settlementId, refundAmount) => {
     if (deduction <= 0)
         return;
     const remaining = round2(currentAmount - deduction);
+    const finalStatus = remaining <= 0 ? settlementStatusForRefund(kind, byBuyer) : null;
+    if (deduction <= 0) {
+        // The amount was already refunded by an earlier refund of the same order,
+        // so only the status can still be wrong here.
+        if (finalStatus && settlement.status !== finalStatus) {
+            await tx.settlement.update({
+                where: { id: settlementId },
+                data: { status: finalStatus },
+            });
+        }
+        return;
+    }
     await tx.settlement.update({
         where: { id: settlementId },
         data: {
             amount: remaining,
             refundedAmount: round2(Number(settlement.refundedAmount) + deduction),
-            ...(remaining <= 0
-                ? { status: settlementStatusForRefund(settlement.status) }
-                : {}),
+            ...(finalStatus ? { status: finalStatus } : {}),
         },
     });
 };
@@ -180,8 +194,10 @@ export const initiateOrderRefund = async (storeId, orderNumber, reason, options 
             throw new AppError(`The return window closed on ${returnDeadline.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`, "RETURN_WINDOW_EXPIRED", 409);
         }
     }
-    else if (order.status !== "PENDING" || order.paymentStatus !== "PAID") {
-        throw new AppError("Only pending orders with confirmed payment can be cancelled.", "ORDER_NOT_CANCELLABLE", 409);
+    else if (order.paymentStatus !== "PAID" ||
+        (order.status !== "PENDING" &&
+            !(options.allowProcessing && order.status === "PROCESSING"))) {
+        throw new AppError("Only orders that are not shipped yet and have confirmed payment can be cancelled.", "ORDER_NOT_CANCELLABLE", 409);
     }
     if (!order.checkout?.cashfreeOrderId) {
         throw new AppError("This order has no Cashfree payment reference and cannot be refunded online.", "REFUND_NOT_AVAILABLE", 409);
@@ -249,18 +265,25 @@ export const initiateOrderRefund = async (storeId, orderNumber, reason, options 
                     status: kind === "RETURN" ? "RETURNED" : "CANCELLED",
                     paymentStatus: paymentStatusForRefund(status),
                     cancelledAt: now,
+                    cancelledBy: options.buyerId ? "BUYER" : "SELLER",
                     refundReference: cfRefundId ?? refundId,
                     refundedAt: status === "SUCCESS" ? now : null,
                     cancellationReason: reason?.trim() || null,
                 },
             });
+            const byBuyer = Boolean(options.buyerId);
             if (order.settlement) {
                 await tx.settlement.update({
                     where: { id: order.settlement.id },
                     data: {
-                        status: settlementStatusForRefund(order.settlement.status),
+                        status: settlementStatusForRefund(kind, byBuyer),
                     },
                 });
+                // A cancellation refunds the full store order, so the simulated
+                // settlement for that store must drop to zero once the money is back.
+                if (kind === "CANCELLATION" && status === "SUCCESS") {
+                    await applySettlementDeduction(tx, order.settlement.id, round2(Number(order.totalAmount)), kind, byBuyer);
+                }
             }
         });
     }
@@ -499,7 +522,7 @@ export const initiateItemRefund = async (storeId, orderNumber, itemId, reason, o
             }
             await syncOrderReturnStatus(tx, order.id);
             if (status === "SUCCESS" && !alreadySucceeded && order.settlement) {
-                await applySettlementDeduction(tx, order.settlement.id, itemAmount);
+                await applySettlementDeduction(tx, order.settlement.id, itemAmount, "RETURN");
             }
         });
     }
@@ -610,7 +633,7 @@ export const applyRefundUpdate = async (refundEntity) => {
                 if (status === "SUCCESS" &&
                     previousStatus !== "SUCCESS" &&
                     refund.order?.settlement) {
-                    await applySettlementDeduction(tx, refund.order.settlement.id, round2(Number(refund.amount)));
+                    await applySettlementDeduction(tx, refund.order.settlement.id, round2(Number(refund.amount)), "RETURN");
                 }
             }
             else {
@@ -625,12 +648,22 @@ export const applyRefundUpdate = async (refundEntity) => {
                     },
                 });
                 if (refund.order?.settlement) {
+                    const settlement = refund.order.settlement;
+                    const refundKind = refund.order.status === "RETURNED" ? "RETURN" : "CANCELLATION";
+                    const byBuyer = refund.order.cancelledBy === "BUYER";
                     await tx.settlement.update({
-                        where: { id: refund.order.settlement.id },
+                        where: { id: settlement.id },
                         data: {
-                            status: settlementStatusForRefund(refund.order.settlement.status),
+                            status: settlementStatusForRefund(refundKind, byBuyer),
                         },
                     });
+                    // The Cashfree refund can succeed after the cancel request, so the
+                    // settlement deduction is applied here for cancellations.
+                    if (status === "SUCCESS" &&
+                        previousStatus !== "SUCCESS" &&
+                        refund.order.status === "CANCELLED") {
+                        await applySettlementDeduction(tx, settlement.id, round2(Number(refund.amount)), "CANCELLATION", byBuyer);
+                    }
                 }
             }
         }

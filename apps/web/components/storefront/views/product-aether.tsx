@@ -1,13 +1,24 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import ProductDetailsView from "@/templates/aether/pages/ProductDetailsView";
+import { useMarketplaceProduct } from "@/hooks/use-marketplace";
+import { useProductReviews } from "@/hooks/use-product-reviews";
 import { useStoreProduct } from "@/hooks/use-storefront";
+import { useAuthStore } from "@/stores/auth-store";
+import { ReviewDialog } from "@/components/marketplace/review-dialog";
+import type { MarketplaceProductDetail } from "@/lib/marketplace-types";
+import type { ReviewFeed } from "@/lib/review-types";
+import type { StorefrontProduct } from "@/lib/storefront-types";
 import { StorefrontChrome } from "../storefront-chrome";
 import { useStorefrontContext } from "../storefront-context";
-import { toAetherProduct, type RenderAetherProduct } from "../product-mapper";
+import {
+  toAetherProduct,
+  variantExtrasFromDetail,
+  type RenderAetherProduct,
+} from "../product-mapper";
 
 export default function AetherProductView({
   productSlug,
@@ -19,24 +30,17 @@ export default function AetherProductView({
     ctx.slug,
     productSlug,
   );
-
-  const product = useMemo(
-    () => (data?.product ? toAetherProduct(data.product) : null),
-    [data],
-  );
-  const related = useMemo(
-    () => (data?.related ?? []).map(toAetherProduct),
-    [data],
-  );
+  const marketplace = useMarketplaceProduct(productSlug);
+  const isLoading = loading || marketplace.loading;
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#0B0805]">
       <StorefrontChrome part="top" />
-      {loading ? (
+      {isLoading ? (
         <div className="py-40 flex justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[#9A9186]" />
         </div>
-      ) : notFound || !product ? (
+      ) : notFound || !data?.product ? (
         <div className="py-40 text-center px-6">
           <p className="text-lg font-semibold text-[#0B0805]">
             Product not found
@@ -52,25 +56,104 @@ export default function AetherProductView({
           </button>
         </div>
       ) : (
-        <ProductDetailsView
-          product={product}
-          relatedProducts={related}
-          wishlistIds={ctx.wishlistIds}
-          onBack={ctx.goShop}
-          onAddToCart={(p, quantity, selectedVariants) =>
-            ctx.addToCart(p as RenderAetherProduct, quantity, {
-              selectedVariants,
-            })
-          }
-          onToggleWishlist={(p, event) =>
-            ctx.toggleWishlist(p as RenderAetherProduct, event)
-          }
-          onProductClick={(p) =>
-            ctx.goProduct((p as RenderAetherProduct).slug)
-          }
+        <AetherProductDetail
+          product={data.product}
+          related={data.related}
+          detail={marketplace.data}
+          productSlug={productSlug}
         />
       )}
       <StorefrontChrome part="bottom" />
     </div>
+  );
+}
+
+function AetherProductDetail({
+  product: storeProduct,
+  related,
+  detail,
+  productSlug,
+}: {
+  product: StorefrontProduct;
+  related: StorefrontProduct[];
+  detail: MarketplaceProductDetail | null;
+  productSlug: string;
+}) {
+  const ctx = useStorefrontContext();
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const isLoggedIn = useAuthStore((state) => state.isAuthenticated);
+
+  const product = useMemo(() => toAetherProduct(storeProduct), [storeProduct]);
+  const relatedProducts = useMemo(() => related.map(toAetherProduct), [related]);
+  const variantDetails = useMemo(
+    () => variantExtrasFromDetail(detail),
+    [detail],
+  );
+
+  const reviews = useProductReviews(productSlug, {
+    rating: detail?.rating ?? storeProduct.rating,
+    totalReviews: detail?.totalReviews ?? storeProduct.reviewCount,
+    breakdown: detail?.ratingBreakdown ?? {},
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("review") !== "1") return;
+
+    setReviewOpen(true);
+    params.delete("review");
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, []);
+
+  const reviewFeed: ReviewFeed = {
+    reviews: reviews.reviews,
+    summary: reviews.summary,
+    loading: reviews.loading,
+    error: reviews.error,
+    hasMore: reviews.hasMore,
+    loadingMore: reviews.loadingMore,
+    onLoadMore: () => void reviews.loadMore(),
+    onReload: () => void reviews.reload(),
+    onHelpful: reviews.markHelpful,
+    isLoggedIn,
+    onWrite: () => setReviewOpen(true),
+  };
+
+  return (
+    <>
+      <ProductDetailsView
+        product={product}
+        relatedProducts={relatedProducts}
+        wishlistIds={ctx.wishlistIds}
+        onBack={ctx.goShop}
+        onAddToCart={(p, quantity, selectedVariants, variantId) =>
+          ctx.addToCart(p as RenderAetherProduct, quantity, {
+            selectedVariants,
+            variantId,
+          })
+        }
+        onToggleWishlist={(p, event) =>
+          ctx.toggleWishlist(p as RenderAetherProduct, event)
+        }
+        onProductClick={(p) => ctx.goProduct((p as RenderAetherProduct).slug)}
+        reviews={reviewFeed}
+        variantDetails={variantDetails}
+        warranty={detail?.warranty ?? null}
+        manufacturer={detail?.manufacturer ?? null}
+      />
+      <ReviewDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        slug={productSlug}
+        productTitle={product.name}
+        onSaved={reviews.addReview}
+        returnUrl={`/store/${ctx.slug}/products/${productSlug}?review=1`}
+      />
+    </>
   );
 }

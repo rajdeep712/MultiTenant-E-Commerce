@@ -513,6 +513,21 @@ export interface BulkImportJob {
   completedAt: string | null;
 }
 
+export interface StoreDesignStore {
+  id: string;
+  name: string;
+  slug: string;
+  logo: string | null;
+  template: string;
+  preset: string;
+  editorState: string | null;
+  hasCustomization: boolean;
+}
+
+export interface StoreDesign {
+  store: StoreDesignStore;
+}
+
 export type CategoryOverviewSort = "products" | "name" | "stock" | "sales";
 
 export interface CategoryOverviewRow {

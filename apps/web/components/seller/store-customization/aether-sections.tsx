@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import { useNode } from '@craftjs/core';
 import { GripVertical } from 'lucide-react';
 
-import AetherAnnouncementBar from '@/templates/aether/sections/AnnouncementBar';
+import AetherAnnouncementBar, {
+  DEFAULT_AETHER_ANNOUNCEMENT,
+} from '@/templates/aether/sections/AnnouncementBar';
 import AetherNavbar from '@/templates/aether/sections/Navbar';
 import AetherHero from '@/templates/aether/sections/Hero';
 import AetherFeaturedCategories from '@/templates/aether/sections/FeaturedCategories';
@@ -19,6 +21,18 @@ import AetherNewsletter from '@/templates/aether/sections/Newsletter';
 import AetherFooter from '@/templates/aether/sections/Footer';
 import { SettingsPanel, SettingsSection, TextField, TextAreaField } from '@/components/editor/settings-ui';
 import { ImageUpload } from '@/components/editor/image-upload';
+import {
+  DEFAULT_AETHER_CATEGORY_LINKS,
+  DEFAULT_AETHER_EXPLORER_LINKS,
+  DEFAULT_AETHER_LEGAL_LINKS,
+  DEFAULT_AETHER_SOCIAL_LINKS,
+  normalizeFooterLinks,
+  normalizeSocialLinks,
+} from '@/lib/footer-links';
+import {
+  FooterLinksEditor,
+  FooterSocialEditor,
+} from './footer-settings';
 
 /* ── SectionWrap ── */
 function SectionWrap({ children, label }: { children: React.ReactNode; label: string }) {
@@ -66,23 +80,23 @@ function AnnouncementBarSettings() {
   const { props, actions: { setProp } } = useNode((node) => ({ props: node.data.props }));
   return (
     <SettingsPanel title="Announcement Bar" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
-      <p className="text-[11px] text-gray-400 leading-relaxed">Top announcement banner. Content is preset and not editable.</p>
+      <TextAreaField label="Announcement Text" value={props.text || ''} onChange={(v) => setProp((p: any) => { p.text = v; })} rows={2} />
     </SettingsPanel>
   );
 }
 
-export const AetherAnnouncementBarComponent = ({ visible = true }: { visible?: boolean }) => {
+export const AetherAnnouncementBarComponent = ({ visible = true, text = DEFAULT_AETHER_ANNOUNCEMENT }: { visible?: boolean; text?: string }) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Announcement Bar">
       <div>
         <style>{'#announcement-bar-container { position: relative !important; top: auto !important; left: auto !important; right: auto !important; z-index: auto !important; }'}</style>
-        <AetherAnnouncementBar visible={true} onClose={() => {}} />
+        <AetherAnnouncementBar visible={true} onClose={() => {}} text={text} />
       </div>
     </SectionWrap>
   );
 };
-AetherAnnouncementBarComponent.craft = { displayName: 'Announcement Bar', props: { visible: true }, related: { settings: AnnouncementBarSettings } };
+AetherAnnouncementBarComponent.craft = { displayName: 'Announcement Bar', props: { visible: true, text: DEFAULT_AETHER_ANNOUNCEMENT }, related: { settings: AnnouncementBarSettings } };
 
 /* ──────── Navbar ──────── */
 function NavbarSettings() {
@@ -303,7 +317,7 @@ function FeatureGridSettings() {
   );
 }
 
-export const AetherFeatureGridComponent = ({ visible = true, feat1Title = 'Complimentary Dispatch', feat1Desc = 'Your orders are packaged in recycled rigid materials and shipped with neutral emissions. Free on orders over $250.', feat2Title = 'Aesthetic Review Period', feat2Desc = 'We encourage you to live with each item for up to 30 days. If the balance in your space is not perfect, we offer full returns.', feat3Title = 'Generational Promise', feat3Desc = 'Built with premium joinery and durable components, every piece carries a lifetime warranty against physical disintegration.' }: { visible?: boolean; feat1Title?: string; feat1Desc?: string; feat2Title?: string; feat2Desc?: string; feat3Title?: string; feat3Desc?: string }) => {
+export const AetherFeatureGridComponent = ({ visible = true, feat1Title = 'Complimentary Dispatch', feat1Desc = 'Your orders are packaged in recycled rigid materials and shipped with neutral emissions. Free on orders over ₹499.', feat2Title = 'Aesthetic Review Period', feat2Desc = 'We encourage you to live with each item for up to 30 days. If the balance in your space is not perfect, we offer full returns.', feat3Title = 'Generational Promise', feat3Desc = 'Built with premium joinery and durable components, every piece carries a lifetime warranty against physical disintegration.' }: { visible?: boolean; feat1Title?: string; feat1Desc?: string; feat2Title?: string; feat2Desc?: string; feat3Title?: string; feat3Desc?: string }) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Feature Grid">
@@ -311,7 +325,7 @@ export const AetherFeatureGridComponent = ({ visible = true, feat1Title = 'Compl
     </SectionWrap>
   );
 };
-AetherFeatureGridComponent.craft = { displayName: 'Feature Grid', props: { visible: true, feat1Title: 'Complimentary Dispatch', feat1Desc: 'Your orders are packaged in recycled rigid materials and shipped with neutral emissions. Free on orders over $250.', feat2Title: 'Aesthetic Review Period', feat2Desc: 'We encourage you to live with each item for up to 30 days. If the balance in your space is not perfect, we offer full returns.', feat3Title: 'Generational Promise', feat3Desc: 'Built with premium joinery and durable components, every piece carries a lifetime warranty against physical disintegration.' }, related: { settings: FeatureGridSettings } };
+AetherFeatureGridComponent.craft = { displayName: 'Feature Grid', props: { visible: true, feat1Title: 'Complimentary Dispatch', feat1Desc: 'Your orders are packaged in recycled rigid materials and shipped with neutral emissions. Free on orders over ₹499.', feat2Title: 'Aesthetic Review Period', feat2Desc: 'We encourage you to live with each item for up to 30 days. If the balance in your space is not perfect, we offer full returns.', feat3Title: 'Generational Promise', feat3Desc: 'Built with premium joinery and durable components, every piece carries a lifetime warranty against physical disintegration.' }, related: { settings: FeatureGridSettings } };
 
 /* ──────── Testimonials ──────── */
 function TestimonialsSettings() {
@@ -466,24 +480,95 @@ AetherNewsletterComponent.craft = { displayName: 'Newsletter', props: { visible:
 /* ──────── Footer ──────── */
 function FooterSettings() {
   const { props, actions: { setProp } } = useNode((node) => ({ props: node.data.props }));
+  const explorerLinks = normalizeFooterLinks(props.explorerLinks, DEFAULT_AETHER_EXPLORER_LINKS);
+  const categoryLinks = normalizeFooterLinks(props.categoryLinks, DEFAULT_AETHER_CATEGORY_LINKS);
+  const legalLinks = normalizeFooterLinks(props.legalLinks, DEFAULT_AETHER_LEGAL_LINKS);
+  const socialLinks = normalizeSocialLinks(props.socialLinks, DEFAULT_AETHER_SOCIAL_LINKS);
+
   return (
     <SettingsPanel title="Footer" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
-      <div className="bg-gray-50/80 rounded-xl px-3.5 py-3 border border-gray-100">
-        <p className="text-[11px] text-gray-400 leading-relaxed">Multi-column footer with links and brand info. Content is not editable.</p>
-      </div>
+      <SettingsSection title="Brand">
+        <TextAreaField label="Description" value={props.description ?? 'Aether is a premium boutique design storefront, optimized for the Marketly e-commerce multitenancy system.'} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={3} />
+        <TextField label="Copyright Name" value={props.copyright ?? 'Marketly Multitenant Systems Inc.'} onChange={(v) => setProp((p: any) => { p.copyright = v; })} />
+      </SettingsSection>
+      <SettingsSection title="Contact">
+        <TextField label="Email" value={props.email ?? 'concierge@marketly-aether.com'} onChange={(v) => setProp((p: any) => { p.email = v; })} />
+      </SettingsSection>
+      <FooterLinksEditor
+        title="Explorer Links"
+        links={explorerLinks}
+        onChange={(links) => setProp((p: any) => { p.explorerLinks = links; })}
+      />
+      <FooterLinksEditor
+        title="Category Links"
+        links={categoryLinks}
+        onChange={(links) => setProp((p: any) => { p.categoryLinks = links; })}
+      />
+      <FooterLinksEditor
+        title="Legal Links"
+        links={legalLinks}
+        onChange={(links) => setProp((p: any) => { p.legalLinks = links; })}
+      />
+      <FooterSocialEditor
+        links={socialLinks}
+        onChange={(links) => setProp((p: any) => { p.socialLinks = links; })}
+      />
     </SettingsPanel>
   );
 }
 
-export const AetherFooterComponent = ({ visible = true, logo }: { visible?: boolean; logo?: string | null }) => {
+export const AetherFooterComponent = ({
+  visible = true,
+  logo,
+  description,
+  email,
+  copyright,
+  explorerLinks,
+  categoryLinks,
+  legalLinks,
+  socialLinks,
+}: {
+  visible?: boolean;
+  logo?: string | null;
+  description?: string;
+  email?: string;
+  copyright?: string;
+  explorerLinks?: unknown;
+  categoryLinks?: unknown;
+  legalLinks?: unknown;
+  socialLinks?: unknown;
+}) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Footer">
-      <AetherFooter setActivePage={() => {}} logo={logo} />
+      <AetherFooter
+        setActivePage={() => {}}
+        logo={logo}
+        description={description}
+        email={email}
+        copyright={copyright}
+        explorerLinks={explorerLinks}
+        categoryLinks={categoryLinks}
+        legalLinks={legalLinks}
+        socialLinks={socialLinks}
+      />
     </SectionWrap>
   );
 };
-AetherFooterComponent.craft = { displayName: 'Footer', props: { visible: true }, related: { settings: FooterSettings } };
+AetherFooterComponent.craft = {
+  displayName: 'Footer',
+  props: {
+    visible: true,
+    description: 'Aether is a premium boutique design storefront, optimized for the Marketly e-commerce multitenancy system. Hand-crafted in Scandinavia to embody absolute structural restraint and material honesty.',
+    email: 'concierge@marketly-aether.com',
+    copyright: 'Marketly Multitenant Systems Inc.',
+    explorerLinks: DEFAULT_AETHER_EXPLORER_LINKS,
+    categoryLinks: DEFAULT_AETHER_CATEGORY_LINKS,
+    legalLinks: DEFAULT_AETHER_LEGAL_LINKS,
+    socialLinks: DEFAULT_AETHER_SOCIAL_LINKS,
+  },
+  related: { settings: FooterSettings },
+};
 
 /* ── Resolver & Section List ── */
 export const aetherResolver = {

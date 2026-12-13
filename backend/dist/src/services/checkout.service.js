@@ -112,13 +112,23 @@ export const getCheckoutSummary = async (userId, key) => {
  * Creates the local checkout snapshot, then creates one Cashfree order for the
  * whole cart. Internal orders are only created once payment is confirmed.
  */
-export const createCheckout = async ({ userId, addressId, idempotencyKey, }) => {
+export const createCheckout = async ({ userId, addressId, idempotencyKey, storeSlug, }) => {
+    const assertCheckoutStore = (stores) => {
+        if (storeSlug &&
+            (stores.length !== 1 || stores[0].storeSlug !== storeSlug)) {
+            throw new AppError("This checkout was created for a different store.", "IDEMPOTENCY_STORE_MISMATCH", 409);
+        }
+    };
     if (idempotencyKey) {
         const existing = await prisma.checkout.findFirst({
             where: { buyerId: userId, idempotencyKey },
-            select: { id: true },
+            select: {
+                id: true,
+                stores: { select: { storeSlug: true } },
+            },
         });
         if (existing) {
+            assertCheckoutStore(existing.stores);
             return getCheckoutSummary(userId, existing.id);
         }
     }
@@ -174,7 +184,13 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, }) => 
     if (!cart || cart.items.length === 0) {
         throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
     }
-    for (const item of cart.items) {
+    const scopedItems = storeSlug
+        ? cart.items.filter((item) => item.variant.productGroup.store.slug === storeSlug)
+        : cart.items;
+    if (scopedItems.length === 0) {
+        throw new AppError("Your cart has no items from this store.", "CART_EMPTY", 409);
+    }
+    for (const item of scopedItems) {
         const variant = item.variant;
         const stock = variant.inventory?.quantity ?? 0;
         if (variant.status !== "PUBLISHED" ||
@@ -186,11 +202,11 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, }) => 
             throw new AppError(`Only ${stock} unit(s) of ${variant.productGroup.title} are available.`, "INSUFFICIENT_STOCK", 409);
         }
     }
-    const subtotal = cart.items.reduce((sum, item) => sum + Number(item.variant.sellingPrice) * item.quantity, 0);
+    const subtotal = scopedItems.reduce((sum, item) => sum + Number(item.variant.sellingPrice) * item.quantity, 0);
     const shipping = shippingForSubtotal(subtotal);
     const tax = 0;
     const groups = new Map();
-    for (const item of cart.items) {
+    for (const item of scopedItems) {
         const store = item.variant.productGroup.store;
         const existing = groups.get(store.id);
         const lineTotal = Number(item.variant.sellingPrice) * item.quantity;
@@ -288,9 +304,14 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, }) => 
             error.code === "P2002") {
             const existing = await prisma.checkout.findFirst({
                 where: { buyerId: userId, idempotencyKey },
-                select: { id: true, paymentSessionId: true },
+                select: {
+                    id: true,
+                    paymentSessionId: true,
+                    stores: { select: { storeSlug: true } },
+                },
             });
             if (existing?.paymentSessionId) {
+                assertCheckoutStore(existing.stores);
                 return getCheckoutSummary(userId, existing.id);
             }
             throw new AppError("This checkout is already being created. Please retry in a moment.", "CHECKOUT_IN_PROGRESS", 409);
@@ -619,7 +640,12 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
             select: { id: true },
         });
         if (cart) {
-            await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+            const variantIds = current.items
+                .map((item) => item.variantId)
+                .filter((variantId) => Boolean(variantId));
+            await tx.cartItem.deleteMany({
+                where: { cartId: cart.id, variantId: { in: variantIds } },
+            });
         }
         await tx.checkout.update({
             where: { id: current.id },

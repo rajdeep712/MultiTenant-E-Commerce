@@ -41,10 +41,14 @@ const canReturnItem = (order, item, now) => {
     return false;
 };
 export const getBuyerOrders = async (buyerId, options) => {
-    const { page, limit } = options;
+    const { page, limit, storeSlug } = options;
+    const where = {
+        buyerId,
+        ...(storeSlug ? { store: { slug: storeSlug } } : {}),
+    };
     const [orders, total] = await Promise.all([
         prisma.order.findMany({
-            where: { buyerId },
+            where,
             orderBy: { createdAt: "desc" },
             skip: (page - 1) * limit,
             take: limit,
@@ -79,7 +83,7 @@ export const getBuyerOrders = async (buyerId, options) => {
                             select: {
                                 name: true,
                                 sku: true,
-                                productGroup: { select: { title: true } },
+                                productGroup: { select: { id: true, title: true, slug: true } },
                                 images: {
                                     orderBy: { isCover: "desc" },
                                     take: 1,
@@ -91,8 +95,20 @@ export const getBuyerOrders = async (buyerId, options) => {
                 },
             },
         }),
-        prisma.order.count({ where: { buyerId } }),
+        prisma.order.count({ where }),
     ]);
+    const reviewedGroupIds = new Set((await prisma.productReview.findMany({
+        where: {
+            userId: buyerId,
+            productGroupId: {
+                in: orders
+                    .flatMap((order) => order.items)
+                    .map((item) => item.variant?.productGroup.id)
+                    .filter((id) => Boolean(id)),
+            },
+        },
+        select: { productGroupId: true },
+    })).map((row) => row.productGroupId));
     const now = Date.now();
     return {
         orders: orders.map((order) => {
@@ -105,6 +121,8 @@ export const getBuyerOrders = async (buyerId, options) => {
                 returnDays > 0 &&
                 Boolean(returnDeadline) &&
                 now <= returnDeadline.getTime();
+            const canCancel = (order.status === "PENDING" || order.status === "PROCESSING") &&
+                order.paymentStatus === "PAID";
             return {
                 orderNumber: order.orderNumber,
                 checkoutId: order.checkoutId,
@@ -118,8 +136,29 @@ export const getBuyerOrders = async (buyerId, options) => {
                 returnPeriodDays: returnDays,
                 returnDeadline: returnDeadline?.toISOString() ?? null,
                 canReturn,
+                canCancel,
+                cancelledBy: order.cancelledBy,
                 refund: toBuyerRefund(order.refunds[0]),
                 store: order.store,
+                shippingAddress: order.shippingAddress && typeof order.shippingAddress === "object"
+                    ? order.shippingAddress
+                    : null,
+                timeline: buildTimeline({
+                    createdAt: order.createdAt,
+                    paidAt: order.paidAt,
+                    confirmedAt: order.confirmedAt,
+                    shippedAt: order.shippedAt,
+                    deliveredAt: order.deliveredAt,
+                    cancelledAt: order.cancelledAt,
+                    cancelledBy: order.cancelledBy,
+                    status: order.status,
+                    refunds: order.refunds.map((refund) => ({
+                        initiatedAt: refund.initiatedAt,
+                        completedAt: refund.completedAt,
+                        status: refund.status,
+                    })),
+                    returnDeadline,
+                }),
                 items: order.items.map((item) => ({
                     id: item.id,
                     name: item.variant?.productGroup.title ?? item.variant?.name ?? "Item",
@@ -132,6 +171,10 @@ export const getBuyerOrders = async (buyerId, options) => {
                     returnPeriodDays: item.returnPeriodDays,
                     returnDeadline: itemReturnDeadline(order.deliveredAt, item.returnPeriodDays),
                     canReturn: canReturnItem(order, item, now),
+                    slug: item.variant?.productGroup.slug ?? null,
+                    productSlug: item.variant?.productGroup.slug ?? null,
+                    variantId: item.variantId,
+                    reviewed: reviewedGroupIds.has(item.variant?.productGroup.id ?? ""),
                     refund: toBuyerRefund(item.refund),
                 })),
             };
@@ -165,7 +208,9 @@ const buildTimeline = (input) => {
         steps.push({
             key: "cancelled",
             label: "Order cancelled",
-            detail: "The store cancelled this order.",
+            detail: input.cancelledBy === "BUYER"
+                ? "You cancelled this order."
+                : "The store cancelled this order.",
             at: input.cancelledAt?.toISOString() ?? null,
             state: "DONE",
         });
@@ -230,9 +275,13 @@ const buildTimeline = (input) => {
         return { ...step, state: "UPCOMING" };
     });
 };
-export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
+export const getBuyerOrderDetail = async (buyerId, orderNumber, storeSlug) => {
     const order = await prisma.order.findFirst({
-        where: { orderNumber, buyerId },
+        where: {
+            orderNumber,
+            buyerId,
+            ...(storeSlug ? { store: { slug: storeSlug } } : {}),
+        },
         include: {
             store: { select: { name: true, slug: true, logo: true } },
             refunds: {
@@ -255,7 +304,7 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
                         select: {
                             name: true,
                             sku: true,
-                            productGroup: { select: { title: true } },
+                            productGroup: { select: { id: true, title: true, slug: true } },
                             images: {
                                 orderBy: { isCover: "desc" },
                                 take: 1,
@@ -291,6 +340,16 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
     if (!order) {
         throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
     }
+    const orderGroupIds = order.items
+        .map((item) => item.variant?.productGroup.id)
+        .filter((id) => Boolean(id));
+    const reviewedGroupIds = new Set((await prisma.productReview.findMany({
+        where: {
+            userId: buyerId,
+            productGroupId: { in: orderGroupIds },
+        },
+        select: { productGroupId: true },
+    })).map((row) => row.productGroupId));
     const returnDays = maxReturnDays(order);
     const returnDeadline = order.deliveredAt
         ? new Date(order.deliveredAt.getTime() + returnDays * DAY_MS)
@@ -300,6 +359,8 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
         returnDays > 0 &&
         Boolean(returnDeadline) &&
         Date.now() <= returnDeadline.getTime();
+    const canCancel = (order.status === "PENDING" || order.status === "PROCESSING") &&
+        order.paymentStatus === "PAID";
     const now = Date.now();
     const payment = order.checkout?.payments[0];
     return {
@@ -315,6 +376,8 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
         returnPeriodDays: returnDays,
         returnDeadline: returnDeadline?.toISOString() ?? null,
         canReturn,
+        canCancel,
+        cancelledBy: order.cancelledBy,
         cancelledAt: order.cancelledAt?.toISOString() ?? null,
         notes: order.notes,
         shippingAddress: order.shippingAddress && typeof order.shippingAddress === "object"
@@ -346,6 +409,7 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
             shippedAt: order.shippedAt,
             deliveredAt: order.deliveredAt,
             cancelledAt: order.cancelledAt,
+            cancelledBy: order.cancelledBy,
             status: order.status,
             refunds: order.refunds.map((item) => ({
                 initiatedAt: item.initiatedAt,
@@ -379,9 +443,40 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber) => {
             returnPeriodDays: item.returnPeriodDays,
             returnDeadline: itemReturnDeadline(order.deliveredAt, item.returnPeriodDays),
             canReturn: canReturnItem(order, item, now),
+            slug: item.variant?.productGroup.slug ?? null,
+            productSlug: item.variant?.productGroup.slug ?? null,
+            variantId: item.variantId,
+            reviewed: reviewedGroupIds.has(item.variant?.productGroup.id ?? ""),
             refund: toBuyerRefund(item.refund),
         })),
     };
+};
+/**
+ * A buyer can cancel a store order until the store ships it. The refund uses
+ * the same Cashfree path as a seller cancellation, so the settlement drops to
+ * zero as well.
+ */
+export const requestBuyerCancel = async (buyerId, orderNumber, reason) => {
+    const order = await prisma.order.findFirst({
+        where: { orderNumber, buyerId },
+        select: {
+            storeId: true,
+            status: true,
+            paymentStatus: true,
+            shippedAt: true,
+        },
+    });
+    if (!order) {
+        throw new AppError("Order not found.", "ORDER_NOT_FOUND", 404);
+    }
+    const cancellable = (order.status === "PENDING" || order.status === "PROCESSING") &&
+        order.paymentStatus === "PAID" &&
+        !order.shippedAt;
+    if (!cancellable) {
+        throw new AppError("This order can no longer be cancelled because it is already shipped.", "ORDER_NOT_CANCELLABLE", 409);
+    }
+    const status = await initiateOrderRefund(order.storeId, orderNumber, reason ?? "Cancelled by the buyer", { kind: "CANCELLATION", buyerId, allowProcessing: true });
+    return { status };
 };
 export const requestBuyerReturn = async (buyerId, orderNumber, reason) => {
     const order = await prisma.order.findFirst({

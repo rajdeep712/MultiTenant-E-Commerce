@@ -296,9 +296,12 @@ export const getActivity = async (storeId, limit = 6) => {
 const deriveActions = (order) => {
     const isPaid = order.paymentStatus === "PAID";
     const isPending = order.status === "PENDING";
+    // Once a seller confirms an order it can never be cancelled again, even if
+    // the order was moved back to pending with Undo.
+    const isCancellable = isPending && isPaid && !order.confirmedOnceAt;
     return {
         canConfirm: isPending && isPaid,
-        canCancel: isPending && isPaid,
+        canCancel: isCancellable,
         canUndo: order.status === "PROCESSING" && order.confirmedAt !== null,
         canShip: order.status === "PROCESSING",
         canDeliver: order.status === "SHIPPED",
@@ -333,6 +336,7 @@ export const getOrders = async (storeId, options) => {
                 status: true,
                 paymentStatus: true,
                 confirmedAt: true,
+                confirmedOnceAt: true,
                 cancelledAt: true,
                 createdAt: true,
                 buyer: { select: { name: true, email: true } },
@@ -381,6 +385,7 @@ const orderDetailSelect = {
     createdAt: true,
     updatedAt: true,
     confirmedAt: true,
+    confirmedOnceAt: true,
     shippedAt: true,
     deliveredAt: true,
     cancelledAt: true,
@@ -614,7 +619,12 @@ export const getOrderDetail = async (storeId, orderNumber) => {
 export const confirmOrder = async (storeId, orderNumber) => {
     const order = await prisma.order.findFirst({
         where: { storeId, orderNumber },
-        select: { id: true, status: true, paymentStatus: true },
+        select: {
+            id: true,
+            status: true,
+            paymentStatus: true,
+            confirmedOnceAt: true,
+        },
     });
     if (!order) {
         throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
@@ -622,13 +632,31 @@ export const confirmOrder = async (storeId, orderNumber) => {
     if (order.status !== "PENDING" || order.paymentStatus !== "PAID") {
         throw new OrderActionError("ORDER_NOT_CONFIRMABLE", "Only pending orders with confirmed payment can be confirmed.", 409);
     }
+    const now = new Date();
     await prisma.order.update({
         where: { id: order.id },
-        data: { status: "PROCESSING", confirmedAt: new Date() },
+        data: {
+            status: "PROCESSING",
+            confirmedAt: now,
+            // Keep the first confirmation time. Undo does not clear it.
+            confirmedOnceAt: order.confirmedOnceAt ?? now,
+        },
     });
     return getOrderDetail(storeId, orderNumber);
 };
 export const cancelOrder = async (storeId, orderNumber, reason) => {
+    const order = await prisma.order.findFirst({
+        where: { storeId, orderNumber },
+        select: { id: true, status: true, confirmedOnceAt: true },
+    });
+    if (!order) {
+        throw new OrderActionError("ORDER_NOT_FOUND", "Order not found.", 404);
+    }
+    // The buyer already saw the order as accepted by the store, so a confirmed
+    // order can no longer be cancelled. Undo does not reopen cancelling.
+    if (order.confirmedOnceAt) {
+        throw new OrderActionError("ORDER_ALREADY_CONFIRMED", "This order was confirmed and can no longer be cancelled.", 409);
+    }
     await initiateOrderRefund(storeId, orderNumber, reason);
     return getOrderDetail(storeId, orderNumber);
 };

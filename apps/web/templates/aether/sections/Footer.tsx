@@ -1,11 +1,104 @@
-import { Mail, Instagram, Twitter, Compass } from 'lucide-react';
+import {
+  Mail,
+  Instagram,
+  Twitter,
+  Facebook,
+  Youtube,
+} from 'lucide-react';
+import {
+  DEFAULT_AETHER_CATEGORY_LINKS,
+  DEFAULT_AETHER_EXPLORER_LINKS,
+  DEFAULT_AETHER_LEGAL_LINKS,
+  DEFAULT_AETHER_SOCIAL_LINKS,
+  isExternalFooterUrl,
+  normalizeFooterLinks,
+  normalizeSocialLinks,
+  type FooterLink,
+  type FooterSocialPlatform,
+} from '@/lib/footer-links';
 
 interface FooterProps {
   setActivePage: (page: 'home' | 'shop' | 'details' | 'checkout' | 'orders') => void;
   logo?: string | null;
+  description?: string;
+  email?: string;
+  copyright?: string;
+  explorerLinks?: unknown;
+  categoryLinks?: unknown;
+  legalLinks?: unknown;
+  socialLinks?: unknown;
 }
 
-export default function Footer({ setActivePage, logo }: FooterProps) {
+const SOCIAL_ICONS: Record<
+  FooterSocialPlatform,
+  React.ComponentType<{ className?: string }>
+> = {
+  instagram: Instagram,
+  twitter: Twitter,
+  facebook: Facebook,
+  youtube: Youtube,
+  mail: Mail,
+};
+
+const SOCIAL_LABELS: Record<FooterSocialPlatform, string> = {
+  instagram: 'Instagram',
+  twitter: 'Twitter',
+  facebook: 'Facebook',
+  youtube: 'YouTube',
+  mail: 'Email',
+};
+
+const linkClass =
+  'hover:text-white transition-colors cursor-pointer text-left';
+
+export default function Footer({
+  setActivePage,
+  logo,
+  description = 'Aether is a premium boutique design storefront, optimized for the Marketly e-commerce multitenancy system. Hand-crafted in Scandinavia to embody absolute structural restraint and material honesty.',
+  email = 'concierge@marketly-aether.com',
+  copyright = 'Marketly Multitenant Systems Inc.',
+  explorerLinks,
+  categoryLinks,
+  legalLinks,
+  socialLinks,
+}: FooterProps) {
+  const explorer = normalizeFooterLinks(
+    explorerLinks,
+    DEFAULT_AETHER_EXPLORER_LINKS,
+  );
+  const categories = normalizeFooterLinks(
+    categoryLinks,
+    DEFAULT_AETHER_CATEGORY_LINKS,
+  );
+  const legal = normalizeFooterLinks(legalLinks, DEFAULT_AETHER_LEGAL_LINKS);
+  const socials = normalizeSocialLinks(socialLinks, DEFAULT_AETHER_SOCIAL_LINKS);
+
+  const renderPageLink = (link: FooterLink) => {
+    const target = link.target;
+    if (target === 'custom') {
+      const href = link.url || '#';
+      return (
+        <a
+          href={href}
+          className={linkClass}
+          target={isExternalFooterUrl(href) ? '_blank' : undefined}
+          rel={isExternalFooterUrl(href) ? 'noreferrer' : undefined}
+        >
+          {link.label}
+        </a>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => setActivePage(target)}
+        className={linkClass}
+      >
+        {link.label}
+      </button>
+    );
+  };
+
   return (
     <footer id="storefront-footer" className="bg-[#0B0805] text-white pt-24 pb-12 select-none border-t border-[#ECE8E3]/10">
       <div id="footer-inner" className="max-w-7xl mx-auto px-6 md:px-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-12 lg:gap-16 pb-16 border-b border-[#ECE8E3]/10">
@@ -20,35 +113,28 @@ export default function Footer({ setActivePage, logo }: FooterProps) {
             </span>
           )}
           <p className="text-xs text-white/50 leading-relaxed font-sans max-w-sm">
-            Aether is a premium boutique design storefront, optimized for the Marketly e-commerce multitenancy system. Hand-crafted in Scandinavia to embody absolute structural restraint and material honesty.
+            {description}
           </p>
           
           {/* Social Icons */}
           <div id="footer-socials" className="flex items-center space-x-4 pt-2">
-            <a
-              id="social-instagram"
-              href="#instagram"
-              className="p-2.5 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/15 transition-all duration-300"
-              aria-label="Instagram Profile"
-            >
-              <Instagram className="w-3.5 h-3.5" />
-            </a>
-            <a
-              id="social-twitter"
-              href="#twitter"
-              className="p-2.5 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/15 transition-all duration-300"
-              aria-label="Twitter Feed"
-            >
-              <Twitter className="w-3.5 h-3.5" />
-            </a>
-            <a
-              id="social-coordinates"
-              href="#maps"
-              className="p-2.5 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/15 transition-all duration-300"
-              aria-label="Atelier Coordinates"
-            >
-              <Compass className="w-3.5 h-3.5" />
-            </a>
+            {socials.map((social, index) => {
+              const Icon = SOCIAL_ICONS[social.platform];
+              const href = social.url || '#';
+              return (
+                <a
+                  key={`${social.platform}-${index}`}
+                  id={`social-${social.platform}-${index}`}
+                  href={href}
+                  aria-label={SOCIAL_LABELS[social.platform]}
+                  target={isExternalFooterUrl(href) ? '_blank' : undefined}
+                  rel={isExternalFooterUrl(href) ? 'noreferrer' : undefined}
+                  className="p-2.5 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/15 transition-all duration-300"
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </a>
+              );
+            })}
           </div>
         </div>
 
@@ -58,30 +144,11 @@ export default function Footer({ setActivePage, logo }: FooterProps) {
             Explorer
           </h4>
           <ul className="space-y-4 text-xs font-sans text-white/60">
-            <li>
-              <button
-                onClick={() => setActivePage('home')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Home Portfolio
-              </button>
-            </li>
-            <li>
-              <button
-                onClick={() => setActivePage('shop')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Catalog Shop
-              </button>
-            </li>
-            <li>
-              <button
-                onClick={() => setActivePage('orders')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Order Tracker
-              </button>
-            </li>
+            {explorer.map((link, index) => (
+              <li key={`explorer-${index}-${link.label}`}>
+                {renderPageLink(link)}
+              </li>
+            ))}
           </ul>
         </div>
 
@@ -91,38 +158,11 @@ export default function Footer({ setActivePage, logo }: FooterProps) {
             Series Categories
           </h4>
           <ul className="space-y-4 text-xs font-sans text-white/60">
-            <li>
-              <button
-                onClick={() => setActivePage('shop')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Minimalist Fashion
-              </button>
-            </li>
-            <li>
-              <button
-                onClick={() => setActivePage('shop')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Exposed Electronics
-              </button>
-            </li>
-            <li>
-              <button
-                onClick={() => setActivePage('shop')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Slow-Dried Furniture
-              </button>
-            </li>
-            <li>
-              <button
-                onClick={() => setActivePage('shop')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Botanical Skincare
-              </button>
-            </li>
+            {categories.map((link, index) => (
+              <li key={`category-${index}-${link.label}`}>
+                {renderPageLink(link)}
+              </li>
+            ))}
           </ul>
         </div>
 
@@ -137,11 +177,11 @@ export default function Footer({ setActivePage, logo }: FooterProps) {
             </p>
             <a
               id="footer-email-link"
-              href="mailto:concierge@marketly-aether.com"
-              className="inline-flex items-center space-x-2 text-xs font-semibold text-white hover:opacity-80 transition-all font-sans"
+              href={`mailto:${email}`}
+              className="inline-flex items-center space-x-2 text-xs font-semibold text-white hover:opacity-80 transition-all font-sans break-all"
             >
-              <Mail className="w-3.5 h-3.5 text-white/60" />
-              <span>concierge@marketly-aether.com</span>
+              <Mail className="w-3.5 h-3.5 text-white/60 shrink-0" />
+              <span>{email}</span>
             </a>
           </div>
         </div>
@@ -151,12 +191,14 @@ export default function Footer({ setActivePage, logo }: FooterProps) {
       {/* Footer Bottom copyright notes */}
       <div id="footer-bottom" className="max-w-7xl mx-auto px-6 md:px-12 pt-12 flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0 text-[10px] text-white/40 font-sans">
         <span>
-          © {new Date().getFullYear()} Marketly Multitenant Systems Inc. All rights reserved.
+          © {new Date().getFullYear()} {copyright}. All rights reserved.
         </span>
         <div id="footer-bottom-links" className="flex space-x-6">
-          <a href="#terms" className="hover:text-white transition-colors">Terms of Use</a>
-          <a href="#privacy" className="hover:text-white transition-colors">Privacy Charter</a>
-          <a href="#cookies" className="hover:text-white transition-colors">Cookie Balance</a>
+          {legal.map((link, index) => (
+            <span key={`legal-${index}-${link.label}`}>
+              {renderPageLink(link)}
+            </span>
+          ))}
         </div>
       </div>
     </footer>

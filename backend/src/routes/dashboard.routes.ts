@@ -37,6 +37,10 @@ import {
   getAnalyticsCustomerGrowthController,
   getAnalyticsTopCustomersController,
 } from "../controllers/dashboard.controller.js";
+import {
+  getDesignController,
+  saveDesignController,
+} from "../controllers/design.controller.js";
 
 const dashboardRouter = Router();
 
@@ -46,6 +50,8 @@ dashboardRouter.get("/stores", authenticate, getStoresController);
 // All remaining dashboard routes require authentication + store access.
 dashboardRouter.use(authenticate, dashboardGuard);
 
+dashboardRouter.get("/design", getDesignController);
+dashboardRouter.patch("/design", saveDesignController);
 dashboardRouter.get("/settlements", getSettlementsController);
 dashboardRouter.get(
   "/settlements/:settlementId",

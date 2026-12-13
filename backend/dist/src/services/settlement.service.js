@@ -25,7 +25,7 @@ export const getSettlements = async (storeId, options) => {
     const [rows, total, grouped] = await Promise.all([
         prisma.settlement.findMany({
             where,
-            orderBy: [{ eligibleAt: "desc" }, { createdAt: "desc" }],
+            orderBy: [{ createdAt: "desc" }, { eligibleAt: "desc" }],
             skip: (page - 1) * limit,
             take: limit,
             include: {

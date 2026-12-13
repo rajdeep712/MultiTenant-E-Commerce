@@ -1,0 +1,269 @@
+import prisma from "../db/prisma.js";
+import { AppError } from "../utils/appError.js";
+const round2 = (n) => Math.round(n * 100) / 100;
+const DEFAULT_LIMIT = 3;
+const MAX_LIMIT = 20;
+const mapReview = (review, helpfulVoted = false) => ({
+    id: review.id,
+    userName: review.userName,
+    rating: review.rating,
+    title: review.title,
+    comment: review.comment,
+    isVerifiedPurchase: review.isVerifiedPurchase,
+    helpfulCount: review.helpfulCount,
+    helpfulVoted,
+    createdAt: review.createdAt.toISOString(),
+});
+const reviewSelect = {
+    id: true,
+    userName: true,
+    rating: true,
+    title: true,
+    comment: true,
+    isVerifiedPurchase: true,
+    helpfulCount: true,
+    createdAt: true,
+};
+const findGroupId = async (slug) => {
+    const group = await prisma.productGroup.findFirst({
+        where: { slug, status: "PUBLISHED" },
+        select: { id: true },
+    });
+    if (!group) {
+        throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
+    }
+    return group.id;
+};
+const buildSummary = async (productGroupId) => {
+    const [agg, rows] = await Promise.all([
+        prisma.productReview.aggregate({
+            where: { productGroupId },
+            _avg: { rating: true },
+            _count: { _all: true },
+        }),
+        prisma.productReview.groupBy({
+            by: ["rating"],
+            where: { productGroupId },
+            _count: { _all: true },
+        }),
+    ]);
+    const breakdown = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+    for (const row of rows) {
+        const key = String(Math.min(5, Math.max(1, row.rating)));
+        breakdown[key] = row._count._all;
+    }
+    return {
+        rating: round2(agg._avg.rating ?? 0),
+        totalReviews: agg._count._all,
+        breakdown,
+    };
+};
+/** Review ids the given user already marked as helpful. */
+const findVotedReviewIds = async (userId, reviewIds) => {
+    if (!userId || reviewIds.length === 0)
+        return new Set();
+    const rows = await prisma.productReviewHelpful.findMany({
+        where: { userId, reviewId: { in: reviewIds } },
+        select: { reviewId: true },
+    });
+    return new Set(rows.map((row) => row.reviewId));
+};
+/**
+ * Reviews for a product group. Only reviews that carry a title or a comment,
+ * best rated first. The caller asks for a small first page and can load more.
+ */
+export const listProductReviews = async (slug, options = {}) => {
+    const productGroupId = await findGroupId(slug);
+    const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
+    const rawLimit = Math.floor(Number(options.limit) || DEFAULT_LIMIT);
+    const limit = Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
+    const where = {
+        productGroupId,
+        OR: [
+            { title: { not: null } },
+            { comment: { not: null } },
+        ],
+    };
+    const [rows, total, summary] = await Promise.all([
+        prisma.productReview.findMany({
+            where,
+            orderBy: [{ rating: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+            skip: offset,
+            take: limit,
+            select: reviewSelect,
+        }),
+        prisma.productReview.count({ where }),
+        buildSummary(productGroupId),
+    ]);
+    const kept = rows.filter((review) => (review.title?.trim().length ?? 0) > 0 ||
+        (review.comment?.trim().length ?? 0) > 0);
+    const voted = await findVotedReviewIds(options.userId ?? null, kept.map((review) => review.id));
+    const reviews = kept.map((review) => mapReview(review, voted.has(review.id)));
+    return {
+        reviews,
+        total,
+        hasMore: offset + limit < total,
+        nextOffset: offset + limit,
+        summary,
+    };
+};
+const hasPurchasedGroup = async (userId, productGroupId) => {
+    const item = await prisma.orderItem.findFirst({
+        where: {
+            variant: { productGroupId },
+            order: { buyerId: userId, status: "DELIVERED" },
+        },
+        select: { id: true },
+    });
+    return Boolean(item);
+};
+export const getReviewStatus = async (slug, userId) => {
+    const productGroupId = await findGroupId(slug);
+    if (!userId) {
+        return {
+            loggedIn: false,
+            canReview: false,
+            hasPurchased: false,
+            alreadyReviewed: false,
+            reason: "NOT_LOGGED_IN",
+            review: null,
+        };
+    }
+    const [existing, purchased] = await Promise.all([
+        prisma.productReview.findUnique({
+            where: { productGroupId_userId: { productGroupId, userId } },
+            select: reviewSelect,
+        }),
+        hasPurchasedGroup(userId, productGroupId),
+    ]);
+    if (existing) {
+        const voted = await findVotedReviewIds(userId, [existing.id]);
+        return {
+            loggedIn: true,
+            canReview: false,
+            hasPurchased: true,
+            alreadyReviewed: true,
+            reason: "ALREADY_REVIEWED",
+            review: mapReview(existing, voted.has(existing.id)),
+        };
+    }
+    if (!purchased) {
+        return {
+            loggedIn: true,
+            canReview: false,
+            hasPurchased: false,
+            alreadyReviewed: false,
+            reason: "NOT_PURCHASED",
+            review: null,
+        };
+    }
+    return {
+        loggedIn: true,
+        canReview: true,
+        hasPurchased: true,
+        alreadyReviewed: false,
+        reason: null,
+        review: null,
+    };
+};
+export const createProductReview = async (userId, slug, input) => {
+    const productGroupId = await findGroupId(slug);
+    const rating = Math.floor(Number(input.rating));
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+        throw new AppError("Choose a star rating from 1 to 5.", "INVALID_RATING", 400);
+    }
+    const title = typeof input.title === "string" ? input.title.trim().slice(0, 120) : "";
+    const comment = typeof input.comment === "string"
+        ? input.comment.trim().slice(0, 2000)
+        : "";
+    const purchased = await hasPurchasedGroup(userId, productGroupId);
+    if (!purchased) {
+        throw new AppError("Only buyers of this product can write a review.", "NOT_PURCHASED", 403);
+    }
+    const existing = await prisma.productReview.findUnique({
+        where: { productGroupId_userId: { productGroupId, userId } },
+        select: { id: true },
+    });
+    if (existing) {
+        throw new AppError("You already reviewed this product.", "REVIEW_EXISTS", 409);
+    }
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true },
+    });
+    const created = await prisma.productReview.create({
+        data: {
+            productGroupId,
+            userId,
+            userName: user?.name?.trim() || "Buyer",
+            rating,
+            title: title.length > 0 ? title : null,
+            comment: comment.length > 0 ? comment : null,
+            isVerifiedPurchase: true,
+            helpfulCount: 0,
+        },
+        select: reviewSelect,
+    });
+    const summary = await buildSummary(productGroupId);
+    await prisma.productGroup.update({
+        where: { id: productGroupId },
+        data: {
+            averageRating: summary.rating,
+            totalReviews: summary.totalReviews,
+            totalRatings: summary.totalReviews,
+        },
+    });
+    return { review: mapReview(created), summary };
+};
+/**
+ * One helpful vote per user per review. A second click returns the current
+ * count and changes nothing.
+ */
+export const markReviewHelpful = async (reviewId, userId) => {
+    const review = await prisma.productReview.findUnique({
+        where: { id: reviewId },
+        select: { id: true, helpfulCount: true },
+    });
+    if (!review) {
+        throw new AppError("Review not found.", "REVIEW_NOT_FOUND", 404);
+    }
+    const existing = await prisma.productReviewHelpful.findUnique({
+        where: { reviewId_userId: { reviewId, userId } },
+        select: { id: true },
+    });
+    if (existing) {
+        return {
+            id: review.id,
+            helpfulCount: review.helpfulCount,
+            helpfulVoted: true,
+            alreadyVoted: true,
+        };
+    }
+    try {
+        await prisma.productReviewHelpful.create({ data: { reviewId, userId } });
+    }
+    catch {
+        // Two fast clicks can race each other. Keep the count unchanged.
+        const current = await prisma.productReview.findUnique({
+            where: { id: reviewId },
+            select: { helpfulCount: true },
+        });
+        return {
+            id: reviewId,
+            helpfulCount: current?.helpfulCount ?? review.helpfulCount,
+            helpfulVoted: true,
+            alreadyVoted: true,
+        };
+    }
+    const updated = await prisma.productReview.update({
+        where: { id: reviewId },
+        data: { helpfulCount: { increment: 1 } },
+        select: { id: true, helpfulCount: true },
+    });
+    return {
+        id: updated.id,
+        helpfulCount: updated.helpfulCount,
+        helpfulVoted: true,
+        alreadyVoted: false,
+    };
+};

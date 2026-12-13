@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CreditCard, Truck, ShieldCheck, ShoppingBag, ArrowLeft, Check, Printer } from 'lucide-react';
 import { CartItem, Order, ShippingAddress } from '../types';
+import { formatINR } from '@/lib/format';
 
 interface CheckoutPageProps {
   cartItems: CartItem[];
@@ -30,7 +31,7 @@ export default function CheckoutPage({
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
   const subtotal = cartItems.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
-  const shippingFee = subtotal >= 250 ? 0 : 15;
+  const shippingFee = subtotal >= 499 ? 0 : 49;
   const taxes = Math.round(subtotal * 0.08); // 8% tax
   const total = subtotal + shippingFee + taxes - appliedDiscount;
 
@@ -130,7 +131,7 @@ export default function CheckoutPage({
               </div>
               <div className="flex justify-between py-1">
                 <span className="font-semibold uppercase tracking-wider text-[#0B0805]">Invoice Amount Paid</span>
-                <span className="font-mono font-bold text-base text-[#0B0805]">${placedOrder.total}.00</span>
+                <span className="font-mono font-bold text-base text-[#0B0805]">{formatINR(placedOrder.total)}</span>
               </div>
             </div>
 
@@ -457,7 +458,7 @@ export default function CheckoutPage({
                         <span className="text-[9px] text-[#60564C] uppercase tracking-wider">Qty {item.quantity} {vk && `• ${vk}`}</span>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#0B0805] font-mono">${item.product.price * item.quantity}.00</span>
+                    <span className="text-xs font-bold text-[#0B0805] font-mono">{formatINR(item.product.price * item.quantity)}</span>
                   </div>
                 );
               })}
@@ -493,15 +494,15 @@ export default function CheckoutPage({
             <div id="breakdown-details" className="space-y-2 pt-2 border-t border-[#ECE8E3]/60 text-xs text-[#60564C] font-sans">
               <div className="flex justify-between">
                 <span>Subtotal</span>
-                <span className="font-mono font-bold text-[#0B0805]">${subtotal}.00</span>
+                <span className="font-mono font-bold text-[#0B0805]">{formatINR(subtotal)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Carbon Neutral Courier</span>
-                <span className="font-mono font-bold text-[#0B0805]">{shippingFee === 0 ? 'FREE' : `$${shippingFee}.00`}</span>
+                <span className="font-mono font-bold text-[#0B0805]">{shippingFee === 0 ? 'FREE' : formatINR(shippingFee)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Customs Taxation (8%)</span>
-                <span className="font-mono font-bold text-[#0B0805]">${taxes}.00</span>
+                <span className="font-mono font-bold text-[#0B0805]">{formatINR(taxes)}</span>
               </div>
               {appliedDiscount > 0 && (
                 <div className="flex justify-between text-emerald-800 font-semibold">
@@ -511,7 +512,7 @@ export default function CheckoutPage({
               )}
               <div className="flex justify-between text-sm pt-3 border-t border-[#ECE8E3] font-bold text-[#0B0805]">
                 <span>Total Due</span>
-                <span className="font-mono font-extrabold text-[#0B0805]">${total}.00</span>
+                <span className="font-mono font-extrabold text-[#0B0805]">{formatINR(total)}</span>
               </div>
             </div>
 

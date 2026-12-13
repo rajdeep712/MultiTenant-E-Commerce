@@ -822,6 +822,21 @@ export const getMarketplaceProductBySlug = async (slug: string) => {
   };
 };
 
+export interface StorefrontProductVariant {
+  variantId: string;
+  sku: string;
+  name: string;
+  variantType: string | null;
+  variantValue: string | null;
+  sellingPrice: number;
+  actualPrice: number;
+  discountPercent: number;
+  returnPeriodDays: number;
+  variantStatus: string;
+  quantity: number;
+  image: string | null;
+}
+
 export interface StorefrontProduct {
   id: string;
   slug: string;
@@ -837,6 +852,7 @@ export interface StorefrontProduct {
   images: string[];
   description: string | null;
   inStock: boolean;
+  variants: StorefrontProductVariant[];
 }
 
 export interface StorefrontStoreSummary {
@@ -933,6 +949,26 @@ const mapStorefrontProduct = (
   const price = round2(Number(variant?.sellingPrice ?? 0));
   const actual = round2(Number(variant?.actualPrice ?? 0));
 
+  const variants = group.variants.map((item) => {
+    const variantPrice = round2(Number(item.sellingPrice));
+    const variantActual = round2(Number(item.actualPrice));
+
+    return {
+      variantId: item.id,
+      sku: item.sku,
+      name: item.name,
+      variantType: item.variantType,
+      variantValue: item.variantValue,
+      sellingPrice: variantPrice,
+      actualPrice: variantActual,
+      discountPercent: discountPercent(variantActual, variantPrice),
+      returnPeriodDays: item.returnPeriodDays,
+      variantStatus: item.variantStatus,
+      quantity: item.inventory?.quantity ?? 0,
+      image: coverImage(item.images),
+    };
+  });
+
   return {
     id: group.id,
     slug: group.slug,
@@ -947,7 +983,10 @@ const mapStorefrontProduct = (
     hoverImage: images[1] ?? images[0] ?? null,
     images,
     description: group.description,
-    inStock: (variant?.inventory?.quantity ?? 0) > 0,
+    inStock: variants.some(
+      (item) => item.quantity > 0 && item.variantStatus !== "OUT_OF_STOCK",
+    ),
+    variants,
   };
 };
 

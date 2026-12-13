@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Lock, CreditCard, MapPin, Truck } from 'lucide-react';
 import { CartItem } from '../types';
+import { formatINR } from '@/lib/format';
 
 type CheckoutStep = 'information' | 'shipping' | 'payment' | 'confirmation';
 
@@ -30,7 +31,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
   });
 
   const cartTotal = cartItems.reduce((total, item) => total + item.product.price * item.quantity, 0);
-  const shippingCost = cartTotal > 75 ? 0 : 5.99;
+  const shippingCost = cartTotal > 499 ? 0 : 49;
   const tax = cartTotal * 0.08;
   const finalTotal = cartTotal + shippingCost + tax;
 
@@ -205,7 +206,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
                             <p className="text-sm text-gray-500">3-5 business days</p>
                           </div>
                         </div>
-                        <span className="font-medium text-gray-900">{shippingCost === 0 ? 'Free' : `$${shippingCost}`}</span>
+                        <span className="font-medium text-gray-900">{shippingCost === 0 ? 'Free' : formatINR(shippingCost)}</span>
                       </label>
                       <label className="flex items-center justify-between p-4 border border-gray-200 hover:border-blue-500/50 bg-white rounded-xl cursor-pointer transition-colors">
                         <div className="flex items-center gap-3">
@@ -215,7 +216,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
                             <p className="text-sm text-gray-500">1-2 business days</p>
                           </div>
                         </div>
-                        <span className="font-medium text-gray-900">$14.99</span>
+                        <span className="font-medium text-gray-900">{formatINR(149)}</span>
                       </label>
                     </div>
                   </div>
@@ -271,7 +272,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
                       Back
                     </button>
                     <button type="submit" className="flex-1 h-14 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-lg font-medium shadow-md">
-                      Pay ${finalTotal.toFixed(2)}
+                      Pay {formatINR(finalTotal)}
                     </button>
                   </div>
                 </motion.div>
@@ -297,7 +298,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
                     <p className="font-medium text-sm line-clamp-1 text-gray-900">{item.product.name}</p>
                     <p className="text-xs text-gray-500">{item.color} {item.size ? `/ ${item.size}` : ''}</p>
                   </div>
-                  <span className="font-medium text-gray-900">${(item.product.price * item.quantity).toFixed(2)}</span>
+                  <span className="font-medium text-gray-900">{formatINR(item.product.price * item.quantity)}</span>
                 </div>
               ))}
             </div>
@@ -307,15 +308,15 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
             <div className="space-y-3 mb-6 text-sm">
               <div className="flex justify-between">
                 <span className="text-gray-500">Subtotal</span>
-                <span className="font-medium text-gray-900">${cartTotal.toFixed(2)}</span>
+                <span className="font-medium text-gray-900">{formatINR(cartTotal)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-500">Shipping</span>
-                <span className="font-medium text-gray-900">{shippingCost === 0 ? 'Free' : `$${shippingCost.toFixed(2)}`}</span>
+                <span className="font-medium text-gray-900">{shippingCost === 0 ? 'Free' : formatINR(shippingCost)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-500">Estimated Tax</span>
-                <span className="font-medium text-gray-900">${tax.toFixed(2)}</span>
+                <span className="font-medium text-gray-900">{formatINR(tax)}</span>
               </div>
             </div>
 
@@ -323,7 +324,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
 
             <div className="flex justify-between items-end">
               <span className="font-bold text-lg text-gray-900">Total</span>
-              <span className="text-3xl font-bold text-blue-600">${finalTotal.toFixed(2)}</span>
+              <span className="text-3xl font-bold text-blue-600">{formatINR(finalTotal)}</span>
             </div>
           </div>
         </div>

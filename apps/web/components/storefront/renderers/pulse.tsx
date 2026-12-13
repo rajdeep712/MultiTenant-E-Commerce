@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import AnnouncementBar from "@/templates/pulse/sections/AnnouncementBar";
@@ -27,10 +27,12 @@ import {
   nodeProps,
 } from "../layout";
 import { getDefaultPulseNodes } from "../default-layout";
-import { toPulseProduct, type RenderPulseProduct } from "../product-mapper";
+import {
+  firstAvailableVariant,
+  toPulseProduct,
+  type RenderPulseProduct,
+} from "../product-mapper";
 import { useStorefrontContext } from "../storefront-context";
-
-const noop = () => {};
 
 export default function PulseStorefront({
   layout,
@@ -39,6 +41,7 @@ export default function PulseStorefront({
   mode = "page",
   chromePart = "top",
 }: TemplateRendererProps) {
+  const [announcementOpen, setAnnouncementOpen] = useState(true);
   const {
     page,
     navigate,
@@ -59,7 +62,13 @@ export default function PulseStorefront({
   const renderSection = (name: string, p: Record<string, any>): ReactNode => {
     switch (name) {
       case "PulseAnnouncementBar":
-        return <AnnouncementBar visible onClose={noop} />;
+        return (
+          <AnnouncementBar
+            visible={announcementOpen}
+            onClose={() => setAnnouncementOpen(false)}
+            text={p.text}
+          />
+        );
 
       case "PulseNavbar":
         return (
@@ -146,12 +155,14 @@ export default function PulseStorefront({
             onProductClick={(product) =>
               goProduct((product as RenderPulseProduct).slug)
             }
-            onAddToCart={(product, event) => {
+            onAddToCart={(product, event, variantId) => {
               event.stopPropagation();
               const mapped = product as RenderPulseProduct;
               addToCart(mapped, 1, {
                 color: mapped.colors?.[0],
                 size: mapped.sizes?.[0],
+                variantId:
+                  variantId ?? firstAvailableVariant(mapped)?.variantId,
               });
             }}
             onToggleWishlist={(product, event) =>
@@ -244,7 +255,17 @@ export default function PulseStorefront({
 
       case "PulseFooter":
         return (
-          <Footer setActivePage={navigate} logo={p.logo ?? logo} />
+          <Footer
+            setActivePage={navigate}
+            logo={p.logo ?? logo}
+            description={p.description}
+            email={p.email}
+            phone={p.phone}
+            copyright={p.copyright}
+            shopLinks={p.shopLinks}
+            helpLinks={p.helpLinks}
+            socialLinks={p.socialLinks}
+          />
         );
 
       default:

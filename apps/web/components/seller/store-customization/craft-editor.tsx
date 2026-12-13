@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState, createElement, useMemo, useEffect, useRef } from 'react';
 import { Editor, Frame, Element, useEditor, useNode, ROOT_NODE } from '@craftjs/core';
-import { Save, Layers, Plus, PanelRightOpen, PanelLeftOpen, ChevronDown, Check, LoaderIcon } from 'lucide-react';
+import { Save, Layers, Plus, PanelRightOpen, PanelLeftOpen, ChevronDown, Check, LoaderIcon, RotateCcw } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 
@@ -117,19 +117,30 @@ function BlockPicker({ sectionList, resolver }: { sectionList: TemplateModule['s
   );
 }
 
-const EDITOR_STATE_KEY = 'seller-store-editor-state';
+export const EDITOR_STATE_KEY = 'seller-store-editor-state';
 
-function EditorStateLoader() {
+function EditorStateLoader({ initialState }: { initialState?: string | null }) {
   const { actions } = useEditor();
 
   useEffect(() => {
+    // When a state is passed in, this is an edit session. An empty value means
+    // start from the preset, not from the onboarding draft in localStorage.
+    if (initialState !== undefined) {
+      if (initialState) {
+        try {
+          actions.deserialize(initialState);
+        } catch {}
+      }
+      return;
+    }
+
     const saved = localStorage.getItem(EDITOR_STATE_KEY);
     if (saved) {
       try {
         actions.deserialize(saved);
       } catch {}
     }
-  }, [actions]);
+  }, [actions, initialState]);
 
   return null;
 }
@@ -138,7 +149,7 @@ function SaveIndicator() {
   const { query, nodes } = useEditor((state) => ({
     nodes: state.nodes,
   }));
-  const [status, setStatus] = useState<'saved' | 'saving'>('saved');
+  const [status, setStatus] = useState<'draft' | 'editing'>('draft');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedRef = useRef<string>('');
   const readyRef = useRef(false);
@@ -155,7 +166,7 @@ function SaveIndicator() {
 
     if (current === lastSavedRef.current) return;
 
-    setStatus('saving');
+    setStatus('editing');
 
     if (timerRef.current) clearTimeout(timerRef.current);
 
@@ -164,7 +175,7 @@ function SaveIndicator() {
         localStorage.setItem(EDITOR_STATE_KEY, current);
         lastSavedRef.current = current;
       } catch {}
-      setStatus('saved');
+      setStatus('draft');
     }, 300);
 
     return () => {
@@ -174,22 +185,70 @@ function SaveIndicator() {
 
   return (
     <div className="flex items-center gap-1.5 px-3 text-xs">
-      {status === 'saving' ? (
+      {status === 'editing' ? (
         <>
           <LoaderIcon className="w-3 h-3 text-foreground animate-spin" />
-          <span className="text-foreground font-medium">Saving...</span>
+          <span className="text-foreground font-medium">Editing...</span>
         </>
       ) : (
         <>
           <Check className="w-3.5 h-3.5 text-muted-foreground/40" />
-          <span className="text-muted-foreground/40">Saved</span>
+          <span className="text-muted-foreground/40">Draft</span>
         </>
       )}
     </div>
   );
 }
 
-function SaveButton({ template, preset }: { template: string; preset: string }) {
+function ResetButton({
+  onReset,
+}: {
+  onReset: () => Promise<void> | void;
+}) {
+  const [resetting, setResetting] = useState(false);
+
+  const handleClick = async () => {
+    setResetting(true);
+    try {
+      await onReset();
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={resetting}
+      title="Discard local changes and load the saved design"
+      className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-wait disabled:opacity-60"
+    >
+      {resetting ? (
+        <LoaderIcon className="w-3.5 h-3.5 animate-spin" />
+      ) : (
+        <RotateCcw className="w-3.5 h-3.5" />
+      )}
+      {resetting ? 'Loading...' : 'Reset to saved'}
+    </button>
+  );
+}
+
+function SaveButton({
+  template,
+  preset,
+  endpoint = '/seller/save-customization',
+  method = 'post',
+  redirectUrl = '/dashboard',
+  onSaved,
+}: {
+  template: string;
+  preset: string;
+  endpoint?: string;
+  method?: 'post' | 'patch';
+  redirectUrl?: string;
+  onSaved?: () => void;
+}) {
   const { query } = useEditor();
   const [saving, setSaving] = useState(false);
 
@@ -197,8 +256,14 @@ function SaveButton({ template, preset }: { template: string; preset: string }) 
     setSaving(true);
     try {
       const editorState = query.serialize();
-      await api.post('/seller/save-customization', { template, preset, editorState });
-      window.location.href = "/dashboard";
+      await api.request({
+        url: endpoint,
+        method,
+        data: { template, preset, editorState },
+      });
+
+      if (onSaved) onSaved();
+      else window.location.href = redirectUrl;
     } catch {
       setSaving(false);
     }
@@ -216,7 +281,22 @@ function SaveButton({ template, preset }: { template: string; preset: string }) 
   );
 }
 
-export default function CraftEditor({ template, preset, storeLogo, storeName, onTemplateChange, onPresetChange }: { template: TemplateName; preset: string; storeLogo?: string | null; storeName?: string; onTemplateChange: (t: TemplateName) => void; onPresetChange: (p: string) => void }) {
+export default function CraftEditor({ template, preset, storeLogo, storeName, onTemplateChange, onPresetChange, initialState, saveEndpoint, saveMethod, saveRedirectUrl, onSaved, onReset, editorKey = 0 }: {
+  template: TemplateName;
+  preset: string;
+  storeLogo?: string | null;
+  storeName?: string;
+  onTemplateChange: (t: TemplateName) => void;
+  onPresetChange: (p: string) => void;
+  /** Pass a saved layout to edit it. Pass null to ignore the local draft. */
+  initialState?: string | null;
+  saveEndpoint?: string;
+  saveMethod?: 'post' | 'patch';
+  saveRedirectUrl?: string;
+  onSaved?: () => void;
+  onReset?: () => Promise<void> | void;
+  editorKey?: number;
+}) {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [module, setModule] = useState<TemplateModule | null>(null);
@@ -247,9 +327,9 @@ export default function CraftEditor({ template, preset, storeLogo, storeName, on
   }
 
   return (
-    <Editor resolver={{ Container, ...module.resolver }} enabled={true} key={template + '-' + preset + '-' + (storeLogo || 'none')}>
+    <Editor resolver={{ Container, ...module.resolver }} enabled={true} key={template + '-' + preset + '-' + (storeLogo || 'none') + '-' + editorKey}>
       <style>{`@keyframes dash-rotate{to{stroke-dashoffset:-24}}[data-editor-canvas] *{cursor:none!important}`}</style>
-      <EditorStateLoader />
+      <EditorStateLoader initialState={initialState} />
       <ActiveEditProvider>
       <EditorEnabledContext.Provider value={true}>
         <div className="h-screen flex flex-col bg-background">
@@ -288,12 +368,20 @@ export default function CraftEditor({ template, preset, storeLogo, storeName, on
               </DropdownMenu>
             </div>
             <div className="flex items-center gap-2">
+              {initialState !== undefined && onReset && <ResetButton onReset={onReset} />}
               <SaveIndicator />
               <button onClick={() => setRightOpen((v) => !v)} className={`p-1.5 rounded-lg transition-colors ${rightOpen ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
                 <PanelRightOpen className="w-4 h-4" />
               </button>
               <div className="w-px h-6 bg-border" />
-              <SaveButton template={template} preset={preset} />
+              <SaveButton
+                template={template}
+                preset={preset}
+                endpoint={saveEndpoint}
+                method={saveMethod}
+                redirectUrl={saveRedirectUrl}
+                onSaved={onSaved}
+              />
             </div>
           </div>
           <div className="flex-1 flex overflow-hidden">

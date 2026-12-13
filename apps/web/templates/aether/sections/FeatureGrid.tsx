@@ -15,7 +15,7 @@ const iconComponents = [Truck, RotateCcw, ShieldCheck];
 
 export default function FeatureGrid({
   feat1Title = 'Complimentary Dispatch',
-  feat1Desc = 'Your orders are packaged in recycled rigid materials and shipped with neutral emissions. Free on orders over $250.',
+  feat1Desc = 'Your orders are packaged in recycled rigid materials and shipped with neutral emissions. Free on orders over ₹499.',
   feat2Title = 'Aesthetic Review Period',
   feat2Desc = 'We encourage you to live with each item for up to 30 days. If the balance in your space is not perfect, we offer full returns.',
   feat3Title = 'Generational Promise',

@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { X, ShoppingBag, Trash2, ArrowRight, Minus, Plus, Sparkles } from 'lucide-react';
+import { formatINR } from '@/lib/format';
 import { CartItem, Product } from '../types';
 
 interface CartDrawerProps {
@@ -23,8 +24,10 @@ export default function CartDrawer({
   suggestedProducts,
   onAddSuggested,
 }: CartDrawerProps) {
-  const subtotal = cartItems.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
-  const freeShippingThreshold = 250;
+  const linePrice = (item: CartItem) => item.unitPrice ?? item.product.price;
+  const subtotal = cartItems.reduce((acc, item) => acc + linePrice(item) * item.quantity, 0);
+  const freeShippingThreshold = 499;
+  const flatShippingFee = 49;
   const progressToFreeShipping = Math.min((subtotal / freeShippingThreshold) * 100, 100);
   const remainingForFreeShipping = freeShippingThreshold - subtotal;
 
@@ -74,7 +77,7 @@ export default function CartDrawer({
               <div id="cart-shipping-progress" className="px-6 py-4 bg-[#FAFAF8] border-b border-[#ECE8E3]/60 text-xs text-[#60564C]">
                 {remainingForFreeShipping > 0 ? (
                   <p className="mb-2 leading-relaxed font-sans">
-                    Add <span className="font-bold text-[#0B0805]">${remainingForFreeShipping}.00</span> more to qualify for <span className="font-bold text-[#0B0805]">complimentary shipping</span>.
+                     Add <span className="font-bold text-[#0B0805]">{formatINR(remainingForFreeShipping)}</span> more to qualify for <span className="font-bold text-[#0B0805]">complimentary shipping</span>.
                   </p>
                 ) : (
                   <p className="mb-2 text-emerald-800 font-semibold leading-relaxed font-sans flex items-center">
@@ -117,7 +120,7 @@ export default function CartDrawer({
                 /* Shopping List items */
                 <div id="cart-items-list" className="space-y-6">
                   {cartItems.map((item) => {
-                    const variantsKey = Object.values(item.selectedVariants).join(' / ');
+                    const variantsKey = item.variantLabel || Object.values(item.selectedVariants).join(' / ');
                     return (
                       <div
                         key={item.id}
@@ -128,7 +131,7 @@ export default function CartDrawer({
                         <div id={`cart-item-image-frame-${item.id}`} className="w-20 aspect-[3/4] rounded-[12px] overflow-hidden bg-[#FAFAF8] border border-[#ECE8E3]/50 flex-shrink-0">
                           <img
                             id={`cart-item-img-${item.id}`}
-                            src={item.product.image}
+                            src={item.variantImage ?? item.product.image}
                             alt={item.product.name}
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
@@ -147,7 +150,7 @@ export default function CartDrawer({
                               </span>
                             )}
                             <span className="text-xs font-bold text-[#0B0805] font-mono block">
-                              ${item.product.price}.00
+                              {formatINR(linePrice(item))}
                             </span>
                           </div>
 
@@ -167,7 +170,7 @@ export default function CartDrawer({
                               </span>
                               <button
                                 id={`cart-item-inc-${item.id}`}
-                                onClick={() => onUpdateQuantity(item.id, item.quantity + 1)}
+                                onClick={() => onUpdateQuantity(item.id, Math.min(item.quantity + 1, item.maxQuantity ?? item.quantity + 1))}
                                 className="p-1.5 rounded-md text-[#60564C] hover:bg-[#FAFAF8]"
                                 aria-label="Increase quantity"
                               >
@@ -215,7 +218,7 @@ export default function CartDrawer({
                           />
                           <div className="text-left">
                             <h5 className="text-[11px] font-semibold text-[#0B0805] line-clamp-1">{prod.name}</h5>
-                            <span className="text-[10px] font-mono font-bold text-[#60564C]">${prod.price}.00</span>
+                            <span className="text-[10px] font-mono font-bold text-[#60564C]">{formatINR(prod.price)}</span>
                           </div>
                         </div>
                         <button
@@ -239,11 +242,11 @@ export default function CartDrawer({
                 <div className="space-y-1.5 text-xs text-[#60564C]">
                   <div className="flex justify-between items-center">
                     <span>Shipping fee</span>
-                    <span className="font-medium text-[#0B0805]">{remainingForFreeShipping > 0 ? '$15.00' : 'FREE'}</span>
+                    <span className="font-medium text-[#0B0805]">{remainingForFreeShipping > 0 ? formatINR(flatShippingFee) : 'FREE'}</span>
                   </div>
                   <div className="flex justify-between items-center text-sm pt-1.5 border-t border-[#ECE8E3]/60">
                     <span className="font-semibold text-[#0B0805]">Subtotal</span>
-                    <span className="text-base font-bold text-[#0B0805] font-mono">${subtotal}.00</span>
+                    <span className="text-base font-bold text-[#0B0805] font-mono">{formatINR(subtotal)}</span>
                   </div>
                 </div>
 

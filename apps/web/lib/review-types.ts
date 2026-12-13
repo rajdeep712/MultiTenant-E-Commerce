@@ -30,6 +30,20 @@ export type ReviewBlockedReason =
   | "ALREADY_REVIEWED"
   | null;
 
+export interface ReviewFeed {
+  reviews: ProductReviewItem[];
+  summary: ReviewSummary;
+  loading: boolean;
+  error: string | null;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+  onReload: () => void;
+  onHelpful: (review: ProductReviewItem) => Promise<boolean> | void;
+  isLoggedIn: boolean;
+  onWrite: () => void;
+}
+
 export interface ReviewStatus {
   loggedIn: boolean;
   canReview: boolean;

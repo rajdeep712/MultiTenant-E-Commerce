@@ -82,6 +82,7 @@ interface CheckoutCreationInput {
   userId: string;
   addressId: string;
   idempotencyKey?: string;
+  storeSlug?: string;
 }
 
 const currentCashfreeEnv = (): string =>
@@ -231,13 +232,33 @@ export const createCheckout = async ({
   userId,
   addressId,
   idempotencyKey,
+  storeSlug,
 }: CheckoutCreationInput): Promise<CheckoutSummary> => {
+  const assertCheckoutStore = (
+    stores: { storeSlug: string }[],
+  ) => {
+    if (
+      storeSlug &&
+      (stores.length !== 1 || stores[0].storeSlug !== storeSlug)
+    ) {
+      throw new AppError(
+        "This checkout was created for a different store.",
+        "IDEMPOTENCY_STORE_MISMATCH",
+        409,
+      );
+    }
+  };
+
   if (idempotencyKey) {
     const existing = await prisma.checkout.findFirst({
       where: { buyerId: userId, idempotencyKey },
-      select: { id: true },
+      select: {
+        id: true,
+        stores: { select: { storeSlug: true } },
+      },
     });
     if (existing) {
+      assertCheckoutStore(existing.stores);
       return getCheckoutSummary(userId, existing.id);
     }
   }
@@ -302,7 +323,21 @@ export const createCheckout = async ({
     throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
   }
 
-  for (const item of cart.items) {
+  const scopedItems = storeSlug
+    ? cart.items.filter(
+        (item) => item.variant.productGroup.store.slug === storeSlug,
+      )
+    : cart.items;
+
+  if (scopedItems.length === 0) {
+    throw new AppError(
+      "Your cart has no items from this store.",
+      "CART_EMPTY",
+      409,
+    );
+  }
+
+  for (const item of scopedItems) {
     const variant = item.variant;
     const stock = variant.inventory?.quantity ?? 0;
 
@@ -329,7 +364,7 @@ export const createCheckout = async ({
     }
   }
 
-  const subtotal = cart.items.reduce(
+  const subtotal = scopedItems.reduce(
     (sum, item) => sum + Number(item.variant.sellingPrice) * item.quantity,
     0,
   );
@@ -344,7 +379,7 @@ export const createCheckout = async ({
   };
 
   const groups = new Map<string, StoreGroup>();
-  for (const item of cart.items) {
+  for (const item of scopedItems) {
     const store = item.variant.productGroup.store;
     const existing = groups.get(store.id);
     const lineTotal = Number(item.variant.sellingPrice) * item.quantity;
@@ -460,9 +495,14 @@ export const createCheckout = async ({
     ) {
       const existing = await prisma.checkout.findFirst({
         where: { buyerId: userId, idempotencyKey },
-        select: { id: true, paymentSessionId: true },
+        select: {
+          id: true,
+          paymentSessionId: true,
+          stores: { select: { storeSlug: true } },
+        },
       });
       if (existing?.paymentSessionId) {
+        assertCheckoutStore(existing.stores);
         return getCheckoutSummary(userId, existing.id);
       }
       throw new AppError(
@@ -952,7 +992,12 @@ export const finalizeCheckout = async (
       select: { id: true },
     });
     if (cart) {
-      await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+      const variantIds = current.items
+        .map((item) => item.variantId)
+        .filter((variantId): variantId is string => Boolean(variantId));
+      await tx.cartItem.deleteMany({
+        where: { cartId: cart.id, variantId: { in: variantIds } },
+      });
     }
 
     await tx.checkout.update({

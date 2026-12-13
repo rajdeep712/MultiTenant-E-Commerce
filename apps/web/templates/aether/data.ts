@@ -689,7 +689,7 @@ export const COMMON_FAQS = [
   },
   {
     question: 'What is your shipping and dispatch policy?',
-    answer: 'All items are prepared and dispatched from our local fulfillment centers in Copenhagen and New Jersey within 24–48 business hours. Ground shipping takes 3–5 business days, and we offer complimentary express shipping on all orders over $250.',
+    answer: 'All items are prepared and dispatched from our local fulfillment centers in Copenhagen and New Jersey within 24–48 business hours. Ground shipping takes 3–5 business days, and we offer complimentary express shipping on all orders over ₹499.',
   },
   {
     question: 'How do returns work?',

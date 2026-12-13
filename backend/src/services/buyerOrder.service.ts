@@ -23,6 +23,8 @@ export interface BuyerOrderItem {
   canReturn: boolean;
   /** Product group slug, so the buyer can open the product page to rate it. */
   slug: string | null;
+  productSlug: string | null;
+  variantId: string | null;
   /** True when this buyer already reviewed the product group. */
   reviewed: boolean;
   refund: BuyerRefund | null;
@@ -56,6 +58,8 @@ export interface BuyerOrder {
   cancelledBy: string | null;
   refund: BuyerRefund | null;
   store: { name: string; slug: string; logo: string | null };
+  shippingAddress: Record<string, unknown> | null;
+  timeline: BuyerOrderTimelineStep[];
   items: BuyerOrderItem[];
 }
 
@@ -155,13 +159,17 @@ const canReturnItem = (
 
 export const getBuyerOrders = async (
   buyerId: string,
-  options: { page: number; limit: number },
+  options: { page: number; limit: number; storeSlug?: string },
 ): Promise<BuyerOrdersPage> => {
-  const { page, limit } = options;
+  const { page, limit, storeSlug } = options;
+  const where = {
+    buyerId,
+    ...(storeSlug ? { store: { slug: storeSlug } } : {}),
+  };
 
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
-      where: { buyerId },
+      where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
@@ -208,7 +216,7 @@ export const getBuyerOrders = async (
         },
       },
     }),
-    prisma.order.count({ where: { buyerId } }),
+    prisma.order.count({ where }),
   ]);
 
   const reviewedGroupIds = new Set(
@@ -263,6 +271,26 @@ export const getBuyerOrders = async (
         cancelledBy: order.cancelledBy,
         refund: toBuyerRefund(order.refunds[0]),
         store: order.store,
+        shippingAddress:
+          order.shippingAddress && typeof order.shippingAddress === "object"
+            ? (order.shippingAddress as Record<string, unknown>)
+            : null,
+        timeline: buildTimeline({
+          createdAt: order.createdAt,
+          paidAt: order.paidAt,
+          confirmedAt: order.confirmedAt,
+          shippedAt: order.shippedAt,
+          deliveredAt: order.deliveredAt,
+          cancelledAt: order.cancelledAt,
+          cancelledBy: order.cancelledBy,
+          status: order.status,
+          refunds: order.refunds.map((refund) => ({
+            initiatedAt: refund.initiatedAt,
+            completedAt: refund.completedAt,
+            status: refund.status,
+          })),
+          returnDeadline,
+        }),
         items: order.items.map((item) => ({
           id: item.id,
           name: item.variant?.productGroup.title ?? item.variant?.name ?? "Item",
@@ -279,6 +307,8 @@ export const getBuyerOrders = async (
           ),
           canReturn: canReturnItem(order, item, now),
           slug: item.variant?.productGroup.slug ?? null,
+          productSlug: item.variant?.productGroup.slug ?? null,
+          variantId: item.variantId,
           reviewed: reviewedGroupIds.has(item.variant?.productGroup.id ?? ""),
           refund: toBuyerRefund(item.refund),
         })),
@@ -457,9 +487,14 @@ const buildTimeline = (input: {
 export const getBuyerOrderDetail = async (
   buyerId: string,
   orderNumber: string,
+  storeSlug?: string,
 ): Promise<BuyerOrderDetail> => {
   const order = await prisma.order.findFirst({
-    where: { orderNumber, buyerId },
+    where: {
+      orderNumber,
+      buyerId,
+      ...(storeSlug ? { store: { slug: storeSlug } } : {}),
+    },
     include: {
       store: { select: { name: true, slug: true, logo: true } },
       refunds: {
@@ -638,6 +673,8 @@ export const getBuyerOrderDetail = async (
       ),
       canReturn: canReturnItem(order, item, now),
       slug: item.variant?.productGroup.slug ?? null,
+      productSlug: item.variant?.productGroup.slug ?? null,
+      variantId: item.variantId,
       reviewed: reviewedGroupIds.has(item.variant?.productGroup.id ?? ""),
       refund: toBuyerRefund(item.refund),
     })),

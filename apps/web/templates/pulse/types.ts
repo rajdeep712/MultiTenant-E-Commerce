@@ -1,3 +1,5 @@
+import type { StorefrontProductVariant } from "@/lib/storefront-types";
+
 export interface Variant {
   name: string;
   options: string[];
@@ -28,6 +30,7 @@ export interface Product {
   colors: string[];
   sizes: string[];
   variants?: Variant[];
+  storefrontVariants?: StorefrontProductVariant[];
   reviews?: Review[];
   inStock: boolean;
 }
@@ -47,9 +50,17 @@ export interface CartItem {
   color?: string;
   size?: string;
   selectedVariants?: Record<string, string>;
+  variantId?: string;
+  unitPrice?: number;
+  variantLabel?: string;
+  variantImage?: string | null;
+  maxQuantity?: number;
+  canReturn?: boolean;
+  returnDeadline?: string | null;
+  productSlug?: string;
 }
 
-export type OrderStatus = 'Processing' | 'Shipped' | 'Out for Delivery' | 'Delivered';
+export type OrderStatus = 'Processing' | 'Shipped' | 'Out for Delivery' | 'Delivered' | 'Cancelled' | 'Returned';
 
 export interface OrderTimelineEvent {
   status: string;
@@ -76,6 +87,8 @@ export interface Order {
   trackingNumber?: string;
   shippingAddress?: ShippingAddress;
   timeline?: OrderTimelineEvent[];
+  canCancel?: boolean;
+  canReturn?: boolean;
 }
 
 export interface Testimonial {

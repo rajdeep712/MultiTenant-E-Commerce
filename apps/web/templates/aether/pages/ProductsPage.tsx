@@ -1,12 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, Heart, Star, SlidersHorizontal, ArrowUpDown, X, ShoppingBag } from 'lucide-react';
+import { formatINR } from '@/lib/format';
+import { useDebouncedValue } from '@/hooks/use-instant-search';
 import { Product } from '../types';
 
 interface ProductsPageProps {
   products: Product[];
   onProductClick: (product: Product) => void;
-  onAddToCart: (product: Product, event: React.MouseEvent) => void;
+  onAddToCart: (
+    product: Product,
+    event: React.MouseEvent,
+    variantId?: string,
+  ) => void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   wishlistIds: string[];
   selectedCategoryFilter: string | null;
@@ -25,10 +31,23 @@ export default function ProductsPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string | null>(selectedCategoryFilter);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [priceRange, setPriceRange] = useState<number>(2000); // Max cap
+  const [priceRange, setPriceRange] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<'featured' | 'price-low' | 'price-high' | 'rating'>('featured');
   const [isLoading, setIsLoading] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+
+  const debouncedSearch = useDebouncedValue(searchQuery, 250);
+
+  const maxPrice = useMemo(() => {
+    const highest = products.reduce(
+      (max, product) => Math.max(max, product.price),
+      0,
+    );
+    return Math.max(100, Math.ceil(highest / 100) * 100);
+  }, [products]);
+
+  const activePriceRange = priceRange ?? maxPrice;
+  const debouncedPriceRange = useDebouncedValue(activePriceRange, 250);
 
   // Sync selectedCategoryFilter from parent (e.g. from Home category cards)
   useEffect(() => {
@@ -63,8 +82,9 @@ export default function ProductsPage({
 
   // Main Filter Logic
   const filteredProducts = products.filter((product) => {
-    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          product.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const term = debouncedSearch.toLowerCase();
+    const matchesSearch = product.name.toLowerCase().includes(term) || 
+                          product.description.toLowerCase().includes(term);
     
     const matchesCategory = activeCategory ? product.category === activeCategory : true;
     
@@ -72,7 +92,7 @@ export default function ProductsPage({
       ? selectedTags.every((tag) => product.tags.includes(tag))
       : true;
     
-    const matchesPrice = product.price <= priceRange;
+    const matchesPrice = product.price <= debouncedPriceRange;
 
     return matchesSearch && matchesCategory && matchesTags && matchesPrice;
   });
@@ -90,7 +110,7 @@ export default function ProductsPage({
     setSearchQuery('');
     setActiveCategory(null);
     setSelectedTags([]);
-    setPriceRange(2000);
+    setPriceRange(null);
     setSortBy('featured');
     onClearCategoryFilter();
   };
@@ -228,16 +248,16 @@ export default function ProductsPage({
                 <input
                   type="range"
                   id="price-range-slider"
-                  min="10"
-                  max="1500"
-                  step="10"
-                  value={priceRange}
+                  min="0"
+                  max={maxPrice}
+                  step="100"
+                  value={activePriceRange}
                   onChange={(e) => setPriceRange(Number(e.target.value))}
                   className="w-full accent-emerald-700 h-1 bg-[#ECE8E3] rounded-lg appearance-none cursor-pointer"
                 />
                 <div className="flex justify-between text-[11px] font-mono text-[#60564C]">
-                  <span>Under $10</span>
-                  <span className="font-bold text-[#0B0805]">${priceRange}.00 max</span>
+                  <span>{formatINR(0)}</span>
+                  <span className="font-bold text-[#0B0805]">{formatINR(activePriceRange)} max</span>
                 </div>
               </div>
             </div>
@@ -269,7 +289,7 @@ export default function ProductsPage({
             </div>
 
             {/* Reset Button */}
-            {(activeCategory !== null || selectedTags.length > 0 || priceRange < 2000 || searchQuery) && (
+            {(activeCategory !== null || selectedTags.length > 0 || priceRange !== null || searchQuery) && (
               <button
                 id="filter-reset-desktop"
                 onClick={clearAllFilters}
@@ -327,86 +347,16 @@ export default function ProductsPage({
                 layout
                 className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-12"
               >
-                {sortedProducts.map((product) => {
-                  const isWishlisted = wishlistIds.includes(product.id);
-                  return (
-                    <motion.div
-                      key={product.id}
-                      id={`catalog-product-card-${product.id}`}
-                      layout
-                      onClick={() => onProductClick(product)}
-                      className="group cursor-pointer flex flex-col h-full text-left"
-                    >
-                      {/* Card visual frame */}
-                      <div className="relative aspect-[3/4] w-full rounded-[22px] overflow-hidden bg-white border border-[#ECE8E3]/50 shadow-[0_4px_24px_rgba(0,0,0,0.01)] transition-all duration-300 group-hover:shadow-[0_8px_30px_rgba(0,0,0,0.02)] mb-4">
-                        
-                        {/* Image swap on hover */}
-                        <img
-                          id={`cat-primary-img-${product.id}`}
-                          src={product.image}
-                          alt={product.name}
-                          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-104 group-hover:opacity-0"
-                          referrerPolicy="no-referrer"
-                        />
-                        <img
-                          id={`cat-hover-img-${product.id}`}
-                          src={product.hoverImage || product.image}
-                          alt={`${product.name} Alternate`}
-                          className="absolute inset-0 w-full h-full object-cover object-center opacity-0 scale-102 transition-all duration-700 ease-out group-hover:scale-104 group-hover:opacity-100"
-                          referrerPolicy="no-referrer"
-                        />
-
-                        {/* Top-Right Wishlist icon */}
-                        <button
-                          id={`cat-wishlist-${product.id}`}
-                          onClick={(e) => onToggleWishlist(product, e)}
-                          className="absolute top-4 right-4 p-2.5 rounded-full bg-white/80 backdrop-blur-md text-[#0B0805] hover:bg-white transition-all duration-300 shadow-sm border border-[#ECE8E3]/30 z-10"
-                          aria-label="Add to Wishlist"
-                        >
-                          <Heart
-                            className={`w-3.5 h-3.5 transition-all duration-300 ${
-                              isWishlisted
-                                ? 'fill-red-500 stroke-red-500 scale-110'
-                                : 'stroke-[#0B0805]/80'
-                            }`}
-                          />
-                        </button>
-
-                        {/* Quick action buttons on hover */}
-                        <div className="absolute bottom-4 left-4 right-4 translate-y-3 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 flex space-x-2 z-10">
-                          <button
-                            id={`cat-quickadd-${product.id}`}
-                            onClick={(e) => onAddToCart(product, e)}
-                            className="flex-1 py-3 px-4 rounded-[14px] text-[10px] tracking-wider uppercase font-semibold text-white flex items-center justify-center space-x-2 transition-all duration-300 cursor-pointer border border-transparent bg-teal-700"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5" />
-                            <span>Quick Add</span>
-                          </button>
-                        </div>
-
-                      </div>
-
-                      {/* Card meta row */}
-                      <div className="flex flex-col space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] tracking-wider uppercase text-[#60564C]/70">
-                          <span>{product.category}</span>
-                          <div className="flex items-center space-x-1">
-                            <Star className="w-3 h-3 fill-amber-400 stroke-amber-400" />
-                            <span className="font-semibold text-[#0B0805]">{product.rating}</span>
-                          </div>
-                        </div>
-
-                        <h3 className="text-sm font-semibold text-[#0B0805] tracking-tight line-clamp-1 font-sans">
-                          {product.name}
-                        </h3>
-
-                        <span className="text-sm font-bold text-[#0B0805] font-mono pt-0.5">
-                          ${product.price}.00
-                        </span>
-                      </div>
-                    </motion.div>
-                  );
-                })}
+                {sortedProducts.map((product) => (
+                  <CatalogCard
+                    key={product.id}
+                    product={product}
+                    wishlistIds={wishlistIds}
+                    onProductClick={onProductClick}
+                    onAddToCart={onAddToCart}
+                    onToggleWishlist={onToggleWishlist}
+                  />
+                ))}
               </motion.div>
             )}
 
@@ -480,16 +430,16 @@ export default function ProductsPage({
                   <h4 className="text-xs font-semibold uppercase tracking-widest text-[#0B0805]">Price Limit</h4>
                   <input
                     type="range"
-                    min="10"
-                    max="1500"
-                    step="10"
-                    value={priceRange}
+                    min="0"
+                    max={maxPrice}
+                    step="100"
+                    value={activePriceRange}
                     onChange={(e) => setPriceRange(Number(e.target.value))}
                     className="w-full accent-emerald-700 h-1 bg-[#ECE8E3] rounded-lg appearance-none"
                   />
                   <div className="flex justify-between text-[11px] font-mono text-[#60564C]">
-                    <span>Under $10</span>
-                    <span className="font-bold text-[#0B0805]">${priceRange}.00 max</span>
+                    <span>{formatINR(0)}</span>
+                    <span className="font-bold text-[#0B0805]">{formatINR(activePriceRange)} max</span>
                   </div>
                 </div>
 
@@ -539,5 +489,162 @@ export default function ProductsPage({
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+
+function CatalogCard({
+  product,
+  wishlistIds,
+  onProductClick,
+  onAddToCart,
+  onToggleWishlist,
+}: {
+  product: Product;
+  wishlistIds: string[];
+  onProductClick: (product: Product) => void;
+  onAddToCart: (
+    product: Product,
+    event: React.MouseEvent,
+    variantId?: string,
+  ) => void;
+  onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
+}) {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const isWishlisted = wishlistIds.includes(product.id);
+
+  const variants = product.storefrontVariants ?? [];
+  const hasChoices = variants.length > 1;
+  const activeVariant = variants[selectedIndex] ?? variants[0];
+  const outOfStock = activeVariant
+    ? activeVariant.variantStatus === 'OUT_OF_STOCK' ||
+      activeVariant.quantity <= 0
+    : product.inStock === false;
+  const image = activeVariant?.image ?? product.image;
+  const price = activeVariant?.sellingPrice ?? product.price;
+  const originalPrice = activeVariant?.actualPrice ?? product.originalPrice;
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [product.id]);
+
+  return (
+    <motion.div
+      id={`catalog-product-card-${product.id}`}
+      layout
+      onClick={() => onProductClick(product)}
+      className="group cursor-pointer flex flex-col h-full text-left"
+    >
+      {/* Card visual frame */}
+      <div className="relative aspect-[3/4] w-full rounded-[22px] overflow-hidden bg-white border border-[#ECE8E3]/50 shadow-[0_4px_24px_rgba(0,0,0,0.01)] transition-all duration-300 group-hover:shadow-[0_8px_30px_rgba(0,0,0,0.02)] mb-4">
+        {/* Image swap on hover */}
+        <img
+          id={`cat-primary-img-${product.id}`}
+          src={image}
+          alt={product.name}
+          className={`absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-104 group-hover:opacity-0 ${
+            outOfStock ? 'opacity-60' : ''
+          }`}
+          referrerPolicy="no-referrer"
+        />
+        <img
+          id={`cat-hover-img-${product.id}`}
+          src={product.hoverImage || image}
+          alt={`${product.name} Alternate`}
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-0 scale-102 transition-all duration-700 ease-out group-hover:scale-104 group-hover:opacity-100"
+          referrerPolicy="no-referrer"
+        />
+
+        {outOfStock && (
+          <span className="absolute top-4 left-4 z-10 px-3 py-1 rounded-full bg-white/90 backdrop-blur-md text-[10px] font-semibold uppercase tracking-wider text-[#0B0805] border border-[#ECE8E3]/60">
+            Out of stock
+          </span>
+        )}
+
+        {/* Top-Right Wishlist icon */}
+        <button
+          id={`cat-wishlist-${product.id}`}
+          onClick={(e) => onToggleWishlist(product, e)}
+          className="absolute top-4 right-4 p-2.5 rounded-full bg-white/80 backdrop-blur-md text-[#0B0805] hover:bg-white transition-all duration-300 shadow-sm border border-[#ECE8E3]/30 z-10"
+          aria-label="Add to Wishlist"
+        >
+          <Heart
+            className={`w-3.5 h-3.5 transition-all duration-300 ${
+              isWishlisted
+                ? 'fill-red-500 stroke-red-500 scale-110'
+                : 'stroke-[#0B0805]/80'
+            }`}
+          />
+        </button>
+
+        {/* Quick action buttons on hover */}
+        <div className="absolute bottom-4 left-4 right-4 translate-y-3 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 flex space-x-2 z-10">
+          <button
+            id={`cat-quickadd-${product.id}`}
+            onClick={(e) => onAddToCart(product, e, activeVariant?.variantId)}
+            disabled={outOfStock}
+            className="flex-1 py-3 px-4 rounded-[14px] text-[10px] tracking-wider uppercase font-semibold text-white flex items-center justify-center space-x-2 transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>{outOfStock ? 'Out of stock' : 'Quick Add'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Card meta row */}
+      <div className="flex flex-col space-y-1.5">
+        <div className="flex items-center justify-between text-[11px] tracking-wider uppercase text-[#60564C]/70">
+          <span>{product.category}</span>
+          <div className="flex items-center space-x-1">
+            <Star className="w-3 h-3 fill-amber-400 stroke-amber-400" />
+            <span className="font-semibold text-[#0B0805]">{product.rating}</span>
+            <span className="text-[#60564C]/50">({product.reviewCount})</span>
+          </div>
+        </div>
+
+        <h3 className="text-sm font-semibold text-[#0B0805] tracking-tight line-clamp-1 font-sans">
+          {product.name}
+        </h3>
+
+        {hasChoices && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {variants.map((option, i) => {
+              const unavailable =
+                option.variantStatus === 'OUT_OF_STOCK' ||
+                option.quantity <= 0;
+              return (
+                <button
+                  key={option.variantId}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedIndex(i);
+                  }}
+                  aria-pressed={i === selectedIndex}
+                  className={`px-2.5 py-1 rounded-[8px] border text-[10px] uppercase tracking-wider font-semibold transition-all ${
+                    i === selectedIndex
+                      ? 'border-transparent bg-[#0B0805] text-white'
+                      : 'border-[#ECE8E3] bg-white text-[#60564C] hover:border-[#0B0805]/40'
+                  } ${unavailable && i !== selectedIndex ? 'line-through opacity-60' : ''}`}
+                >
+                  {option.variantValue ?? `Option ${i + 1}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex items-baseline gap-2 pt-0.5">
+          <span className="text-sm font-bold text-[#0B0805] font-mono">
+            {formatINR(price)}
+          </span>
+          {originalPrice && originalPrice > price && (
+            <span className="text-xs text-[#60564C]/60 line-through font-mono">
+              {formatINR(originalPrice)}
+            </span>
+          )}
+        </div>
+      </div>
+    </motion.div>
   );
 }

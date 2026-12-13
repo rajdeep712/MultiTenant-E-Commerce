@@ -1,15 +1,20 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Heart, ShoppingCart, Star } from 'lucide-react';
+import { formatINR } from '@/lib/format';
 import { Product } from '../types';
 
 interface ProductCardProps {
   product: Product;
   index?: number;
   wishlistIds: string[];
-  onQuickAdd: (product: Product, event: React.MouseEvent) => void;
+  onQuickAdd: (
+    product: Product,
+    event: React.MouseEvent,
+    variantId?: string,
+  ) => void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   onClick: (product: Product) => void;
 }
@@ -22,7 +27,25 @@ export default function ProductCard({
   onToggleWishlist,
   onClick,
 }: ProductCardProps) {
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const isWishlisted = wishlistIds.includes(product.id);
+
+  const variants = product.storefrontVariants ?? [];
+  const hasChoices = variants.length > 1;
+  const activeVariant = variants[selectedIndex] ?? variants[0];
+  const outOfStock = activeVariant
+    ? activeVariant.variantStatus === 'OUT_OF_STOCK' ||
+      activeVariant.quantity <= 0
+    : product.inStock === false;
+
+  const price = activeVariant?.sellingPrice ?? product.price;
+  const originalPrice = activeVariant?.actualPrice ?? product.originalPrice;
+  const discount = activeVariant?.discountPercent ?? product.discount;
+  const image = activeVariant?.image ?? product.image;
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [product.id]);
 
   return (
     <motion.div
@@ -41,9 +64,11 @@ export default function ProductCard({
       >
         <div className="relative aspect-[4/5] rounded-[24px] overflow-hidden bg-gray-100 m-2">
           <img
-            src={product.image}
+            src={image}
             alt={product.name}
-            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+            className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-105 ${
+              outOfStock ? 'opacity-60' : ''
+            }`}
             loading="lazy"
           />
 
@@ -57,9 +82,14 @@ export default function ProductCard({
                 {product.badge}
               </span>
             )}
-            {product.discount && (
+            {discount ? (
               <span className="px-3 py-1 rounded-full text-xs font-bold text-white bg-red-500">
-                -{product.discount}%
+                -{discount}%
+              </span>
+            ) : null}
+            {outOfStock && (
+              <span className="px-3 py-1 rounded-full text-xs font-bold text-gray-900 bg-white/90 backdrop-blur-sm shadow-sm">
+                Out of stock
               </span>
             )}
           </div>
@@ -73,11 +103,12 @@ export default function ProductCard({
 
           <div className="absolute inset-x-0 bottom-0 p-4 translate-y-full opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300">
             <button
-              onClick={(e) => onQuickAdd(product, e)}
-              className="w-full bg-white/90 backdrop-blur-md text-black hover:bg-white rounded-full shadow-lg h-11 font-medium text-sm inline-flex items-center justify-center"
+              onClick={(e) => onQuickAdd(product, e, activeVariant?.variantId)}
+              disabled={outOfStock}
+              className="w-full bg-white/90 backdrop-blur-md text-black hover:bg-white rounded-full shadow-lg h-11 font-medium text-sm inline-flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <ShoppingCart className="w-4 h-4 mr-2" />
-              Quick Add
+              {outOfStock ? 'Out of stock' : 'Quick Add'}
             </button>
           </div>
         </div>
@@ -94,10 +125,48 @@ export default function ProductCard({
           </h3>
           <p className="text-sm text-gray-500 mb-3">{product.category}</p>
 
+          {hasChoices && (
+            <div className="mb-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                  {activeVariant?.variantType ?? 'Options'}
+                </span>
+                <span className="text-[10px] text-gray-400">
+                  {variants.length} options
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {variants.map((option, i) => {
+                  const unavailable =
+                    option.variantStatus === 'OUT_OF_STOCK' ||
+                    option.quantity <= 0;
+                  return (
+                    <button
+                      key={option.variantId}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedIndex(i);
+                      }}
+                      aria-pressed={i === selectedIndex}
+                      className={`px-2.5 py-1 rounded-full border text-[11px] transition-colors ${
+                        i === selectedIndex
+                          ? 'border-gray-900 bg-gray-900 text-white'
+                          : 'border-gray-200 text-gray-500 hover:border-gray-400 hover:text-gray-900'
+                      } ${unavailable && i !== selectedIndex ? 'line-through opacity-60' : ''}`}
+                    >
+                      {option.variantValue ?? `Option ${i + 1}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
-            <span className="text-lg font-bold text-gray-900">${product.price}</span>
-            {product.originalPrice && (
-              <span className="text-sm text-gray-500 line-through">${product.originalPrice}</span>
+            <span className="text-lg font-bold text-gray-900">{formatINR(price)}</span>
+            {originalPrice && originalPrice > price && (
+              <span className="text-sm text-gray-500 line-through">{formatINR(originalPrice)}</span>
             )}
           </div>
         </div>

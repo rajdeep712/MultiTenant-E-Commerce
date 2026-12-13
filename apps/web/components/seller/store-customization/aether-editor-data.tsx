@@ -1,10 +1,11 @@
 import { aetherResolver, aetherSectionList, AetherHeroComponent, AetherAnnouncementBarComponent, AetherNavbarComponent, AetherFeaturedCategoriesComponent, AetherCollectionBannerComponent, AetherFeaturedProductsComponent, AetherBrandStoryComponent, AetherFeatureGridComponent, AetherTestimonialsComponent, AetherFAQComponent, AetherContactComponent, AetherNewsletterComponent, AetherFooterComponent } from './aether-sections';
 import { getPresetData } from './helpers';
+import { DEFAULT_AETHER_ANNOUNCEMENT } from '@/templates/aether/sections/AnnouncementBar';
 
 export function buildAetherFrameContent(preset: string, storeLogo?: string | null) {
   const data = getPresetData('aether', preset);
   return [
-    <AetherAnnouncementBarComponent key="announce" visible />,
+    <AetherAnnouncementBarComponent key="announce" visible text={DEFAULT_AETHER_ANNOUNCEMENT} />,
     <AetherNavbarComponent key="navbar" visible logo={storeLogo} />,
     <AetherHeroComponent key="hero" visible tagline={data?.heroTagline} heading={data?.heroHeading} description={data?.heroDescription} heroImage={data?.heroImage} />,
     <AetherFeaturedCategoriesComponent key="categories" visible />,

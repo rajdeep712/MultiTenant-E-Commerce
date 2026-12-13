@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Heart, X, ShoppingBag, Eye, ArrowRight } from 'lucide-react';
+import { formatINR } from '@/lib/format';
 import { Product, CartItem, Order } from '../types';
 import { PRESETS } from '../data';
 
@@ -366,7 +367,7 @@ export default function Home() {
                           <img src={item.image} alt={item.name} className="w-10 h-12 object-cover rounded-[8px]" />
                           <div>
                             <h4 className="text-xs font-semibold text-gray-900 line-clamp-1">{item.name}</h4>
-                            <span className="text-[10px] font-bold text-gray-500">${item.price}.00</span>
+                            <span className="text-[10px] font-bold text-gray-500">{formatINR(item.price)}</span>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -469,7 +470,7 @@ export default function Home() {
                         <div className="flex-grow">
                           <span className="text-[9px] uppercase tracking-wider text-gray-500">{prod.category}</span>
                           <h5 className="text-sm font-semibold text-gray-900 line-clamp-1">{prod.name}</h5>
-                          <span className="text-xs font-bold text-gray-900">${prod.price}.00</span>
+                          <span className="text-xs font-bold text-gray-900">{formatINR(prod.price)}</span>
                         </div>
                         <ArrowRight className="w-4 h-4 text-gray-500" />
                       </div>

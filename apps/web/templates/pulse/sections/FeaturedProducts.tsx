@@ -11,7 +11,11 @@ interface FeaturedProductsProps {
   products: Product[];
   wishlistIds: string[];
   onProductClick: (product: Product) => void;
-  onAddToCart: (product: Product, event: React.MouseEvent) => void;
+  onAddToCart: (
+    product: Product,
+    event: React.MouseEvent,
+    variantId?: string,
+  ) => void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   onViewAll: () => void;
   heading?: string;

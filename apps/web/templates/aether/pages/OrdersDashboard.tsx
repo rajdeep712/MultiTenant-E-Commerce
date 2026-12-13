@@ -1,20 +1,43 @@
 import { useState } from 'react';
-import { Compass, ChevronRight, Package, RefreshCw } from 'lucide-react';
-import { Order } from '../types';
+import { Compass, ChevronRight, Package, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
+import { formatINR } from '@/lib/format';
+import { CartItem, Order } from '../types';
 
 interface OrdersDashboardProps {
   orders: Order[];
   onReorder: (order: Order) => void;
   onNavigateToShop: () => void;
+  initialOrderNumber?: string | null;
+  onReturnItem?: (order: Order, item: CartItem) => void;
+  onCancelOrder?: (order: Order) => void;
 }
+
+const statusStyle = (status: string) => {
+  switch (status) {
+    case 'Delivered':
+      return { backgroundColor: '#D1FAE5', color: '#065F46' };
+    case 'Shipped':
+      return { backgroundColor: '#E0E7FF', color: '#3730A3' };
+    case 'Cancelled':
+      return { backgroundColor: '#FEE2E2', color: '#991B1B' };
+    case 'Returned':
+      return { backgroundColor: '#EDE9FE', color: '#5B21B6' };
+    default:
+      return { backgroundColor: '#FEF3C7', color: '#92400E' };
+  }
+};
 
 export default function OrdersDashboard({
   orders,
   onReorder,
   onNavigateToShop,
+  initialOrderNumber,
+  onReturnItem,
+  onCancelOrder,
 }: OrdersDashboardProps) {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(
-    orders.length > 0 ? orders[0].id : null
+    orders.find((order) => order.id === initialOrderNumber)?.id ??
+      (orders.length > 0 ? orders[0].id : null)
   );
 
   const activeOrder = orders.find((o) => o.id === selectedOrderId);
@@ -85,10 +108,7 @@ export default function OrdersDashboard({
                         <span>{ord.date}</span>
                         <span
                           className="px-2 py-1 rounded-full text-[9px] font-bold"
-                          style={{
-                            backgroundColor: ord.status === 'Delivered' ? '#D1FAE5' : '#FEF3C7',
-                            color: ord.status === 'Delivered' ? '#065F46' : '#92400E',
-                          }}
+                          style={statusStyle(ord.status)}
                         >
                           {ord.status}
                         </span>
@@ -99,7 +119,7 @@ export default function OrdersDashboard({
                       </h4>
 
                       <p className="text-xs text-[#60564C] mb-4 font-sans">
-                        {totalItemsCount} pieces purchased • <strong className="text-[#0B0805] font-mono">${ord.total}.00</strong>
+                        {totalItemsCount} pieces purchased • <strong className="text-[#0B0805] font-mono">{formatINR(ord.total)}</strong>
                       </p>
 
                       <div className="flex items-center text-xs font-semibold uppercase tracking-wider text-[#0B0805] hover:opacity-80 transition-opacity">
@@ -127,15 +147,25 @@ export default function OrdersDashboard({
                       <p className="text-xs text-[#60564C] font-sans">Registered on {activeOrder.date}</p>
                     </div>
 
-                    {/* Reorder CTA Button */}
-                    <button
-                      id="active-order-reorder"
-                      onClick={() => onReorder(activeOrder)}
-                      className="px-5 py-3 rounded-[12px] text-[10px] tracking-wider uppercase font-semibold bg-[#0B0805] text-white hover:bg-zinc-800 transition-colors flex items-center justify-center space-x-2 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Reorder Bundle</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeOrder.canCancel && onCancelOrder && (
+                        <button
+                          onClick={() => onCancelOrder(activeOrder)}
+                          className="px-5 py-3 rounded-[12px] text-[10px] tracking-wider uppercase font-semibold border border-red-200 text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Cancel Order</span>
+                        </button>
+                      )}
+                      <button
+                        id="active-order-reorder"
+                        onClick={() => onReorder(activeOrder)}
+                        className="px-5 py-3 rounded-[12px] text-[10px] tracking-wider uppercase font-semibold bg-[#0B0805] text-white hover:bg-zinc-800 transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reorder Bundle</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* CARGO TRACKING PROCESS TIMELINE */}
@@ -182,16 +212,16 @@ export default function OrdersDashboard({
 
                     <div className="space-y-4 max-h-[220px] overflow-y-auto">
                       {activeOrder.items.map((item) => {
-                        const variantText = Object.values(item.selectedVariants).join(' / ');
+                        const variantText = item.variantLabel || Object.values(item.selectedVariants).join(' / ');
                         return (
                           <div
                             key={item.id}
                             id={`acquired-item-${item.id}`}
-                            className="flex items-center justify-between text-xs"
+                            className="flex items-center justify-between gap-3 text-xs"
                           >
                             <div className="flex items-center space-x-3">
                               <img
-                                src={item.product.image}
+                                src={item.variantImage ?? item.product.image}
                                 alt={item.product.name}
                                 className="w-10 h-12 object-cover rounded-[8px] border border-[#ECE8E3]"
                                 referrerPolicy="no-referrer"
@@ -203,7 +233,20 @@ export default function OrdersDashboard({
                                 </span>
                               </div>
                             </div>
-                            <span className="font-mono font-bold text-[#0B0805]">${item.product.price * item.quantity}.00</span>
+                            <div className="flex items-center gap-2">
+                              {item.canReturn && onReturnItem && (
+                                <button
+                                  onClick={() => onReturnItem(activeOrder, item)}
+                                  className="px-3 py-2 rounded-[8px] text-[9px] font-bold uppercase tracking-wider border border-[#ECE8E3] text-[#0B0805] hover:border-[#0B0805] transition-colors"
+                                >
+                                  <RotateCcw className="w-3 h-3 inline mr-1" />
+                                  Return
+                                </button>
+                              )}
+                              <span className="font-mono font-bold text-[#0B0805]">
+                                {formatINR((item.unitPrice ?? item.product.price) * item.quantity)}
+                              </span>
+                            </div>
                           </div>
                         );
                       })}
@@ -238,7 +281,7 @@ export default function OrdersDashboard({
                       </div>
                       <div className="flex justify-between font-bold text-sm text-[#0B0805]">
                         <span>Total Paid</span>
-                        <span className="font-mono text-base">${activeOrder.total}.00</span>
+                        <span className="font-mono text-base">{formatINR(activeOrder.total)}</span>
                       </div>
                     </div>
                   </div>

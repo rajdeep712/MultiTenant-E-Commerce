@@ -428,7 +428,7 @@ export const PRESETS = {
     heroDescription: 'Discover hand-picked fashion essentials that blend timeless elegance with modern comfort. Curated for those who refuse to compromise on quality.',
     bannerImage: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=1800&h=600&fit=crop&auto=format',
     bannerHeading: 'Seasonal Collection',
-    bannerText: 'Discover our latest arrivals — from luxurious cashmere to tailored essentials. Free shipping on orders over $75.',
+    bannerText: 'Discover our latest arrivals — from luxurious cashmere to tailored essentials. Free shipping on orders over ₹499.',
     brandStoryText: 'At PULSE, fashion is personal. We believe what you wear should reflect who you are. Our buyers travel from the ateliers of Milan to the workshops of Tokyo, seeking out brands that prioritize craftsmanship, sustainability, and authentic style over fleeting trends.',
     storyImage: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1200&h=800&fit=crop&auto=format',
   },

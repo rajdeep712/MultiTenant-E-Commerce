@@ -49,11 +49,7 @@ export const collapsibleNavGroups: CollapsibleNavGroup[] = [
     items: [
       { label: "Templates", path: "/design/templates" },
       { label: "Homepage", path: "/design/homepage" },
-      { label: "Sections", path: "/design/sections" },
-      { label: "Theme", path: "/design/theme" },
-      { label: "Typography", path: "/design/typography" },
-      { label: "Colors", path: "/design/colors" },
-      { label: "Preview", path: "/design/preview" },
+      { label: "Redesign", path: "/design/redesign" },
     ],
   },
   {

@@ -5,7 +5,11 @@ import { useMemo } from "react";
 import ProductsPage from "@/templates/aether/pages/ProductsPage";
 import { StorefrontChrome } from "../storefront-chrome";
 import { useStorefrontContext } from "../storefront-context";
-import { toAetherProduct, type RenderAetherProduct } from "../product-mapper";
+import {
+  firstAvailableVariant,
+  toAetherProduct,
+  type RenderAetherProduct,
+} from "../product-mapper";
 
 const defaultVariants = (
   product: RenderAetherProduct,
@@ -31,11 +35,12 @@ export default function AetherShopView() {
         onProductClick={(product) =>
           ctx.goProduct((product as RenderAetherProduct).slug)
         }
-        onAddToCart={(product, event) => {
+        onAddToCart={(product, event, variantId) => {
           event.stopPropagation();
           const mapped = product as RenderAetherProduct;
           ctx.addToCart(mapped, 1, {
             selectedVariants: defaultVariants(mapped),
+            variantId: variantId ?? firstAvailableVariant(mapped)?.variantId,
           });
         }}
         onToggleWishlist={(product, event) =>

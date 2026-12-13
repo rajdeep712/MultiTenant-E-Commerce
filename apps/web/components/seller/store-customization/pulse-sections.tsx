@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import { useNode } from '@craftjs/core';
 import { GripVertical } from 'lucide-react';
 
-import PulseAnnouncementBar from '@/templates/pulse/sections/AnnouncementBar';
+import PulseAnnouncementBar, {
+  DEFAULT_PULSE_ANNOUNCEMENT,
+} from '@/templates/pulse/sections/AnnouncementBar';
 import PulseNavbar from '@/templates/pulse/sections/Navbar';
 import PulseHero from '@/templates/pulse/sections/Hero';
 import PulseCategories from '@/templates/pulse/sections/Categories';
@@ -18,6 +20,17 @@ import PulseNewsletter from '@/templates/pulse/sections/Newsletter';
 import PulseFooter from '@/templates/pulse/sections/Footer';
 import { SettingsPanel, SettingsSection, TextField, TextAreaField } from '@/components/editor/settings-ui';
 import { ImageUpload } from '@/components/editor/image-upload';
+import {
+  DEFAULT_PULSE_HELP_LINKS,
+  DEFAULT_PULSE_SHOP_LINKS,
+  DEFAULT_PULSE_SOCIAL_LINKS,
+  normalizeFooterLinks,
+  normalizeSocialLinks,
+} from '@/lib/footer-links';
+import {
+  FooterLinksEditor,
+  FooterSocialEditor,
+} from './footer-settings';
 
 /* ── SectionWrap: handles Craft.js connectivity + hover/selected border ── */
 function SectionWrap({ children, label }: { children: React.ReactNode; label: string }) {
@@ -61,8 +74,6 @@ function SectionWrap({ children, label }: { children: React.ReactNode; label: st
 }
 
 /* ──────── AnnouncementBar ──────── */
-const defaultAnnounceText = 'Free shipping on orders over $75. Shop now →';
-
 function AnnouncementBarSettings() {
   const { props, actions: { setProp } } = useNode((node) => ({ props: node.data.props }));
   return (
@@ -72,17 +83,17 @@ function AnnouncementBarSettings() {
   );
 }
 
-export const PulseAnnouncementBarComponent = ({ visible = true }: { visible?: boolean; text?: string }) => {
+export const PulseAnnouncementBarComponent = ({ visible = true, text = DEFAULT_PULSE_ANNOUNCEMENT }: { visible?: boolean; text?: string }) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Announcement Bar">
-      <PulseAnnouncementBar visible={true} onClose={() => {}} />
+      <PulseAnnouncementBar visible={true} onClose={() => {}} text={text} />
     </SectionWrap>
   );
 };
 PulseAnnouncementBarComponent.craft = {
   displayName: 'Announcement Bar',
-  props: { visible: true, text: defaultAnnounceText },
+  props: { visible: true, text: DEFAULT_PULSE_ANNOUNCEMENT },
   related: { settings: AnnouncementBarSettings },
 };
 
@@ -447,24 +458,90 @@ PulseNewsletterComponent.craft = { displayName: 'Newsletter', props: { visible: 
 /* ──────── Footer ──────── */
 function FooterSettings() {
   const { props, actions: { setProp } } = useNode((node) => ({ props: node.data.props }));
+  const shopLinks = normalizeFooterLinks(props.shopLinks, DEFAULT_PULSE_SHOP_LINKS);
+  const helpLinks = normalizeFooterLinks(props.helpLinks, DEFAULT_PULSE_HELP_LINKS);
+  const socialLinks = normalizeSocialLinks(props.socialLinks, DEFAULT_PULSE_SOCIAL_LINKS);
+
   return (
     <SettingsPanel title="Footer" visible={props.visible} onToggle={(v) => setProp((p: any) => { p.visible = v; })}>
-      <div className="bg-gray-50/80 rounded-xl px-3.5 py-3 border border-gray-100">
-        <p className="text-[11px] text-gray-400 leading-relaxed">Multi-column footer with links, payment icons, and brand info.</p>
-      </div>
+      <SettingsSection title="Brand">
+        <TextAreaField label="Description" value={props.description ?? 'The future of shopping is here. Experience premium products with lightning-fast delivery and unparalleled customer service.'} onChange={(v) => setProp((p: any) => { p.description = v; })} rows={3} />
+        <TextField label="Copyright Name" value={props.copyright ?? 'PULSE Commerce'} onChange={(v) => setProp((p: any) => { p.copyright = v; })} />
+      </SettingsSection>
+      <SettingsSection title="Contact">
+        <TextField label="Email" value={props.email ?? 'support@pulsestore.com'} onChange={(v) => setProp((p: any) => { p.email = v; })} />
+        <TextField label="Phone" value={props.phone ?? '+1 (800) 123-4567'} onChange={(v) => setProp((p: any) => { p.phone = v; })} />
+      </SettingsSection>
+      <FooterLinksEditor
+        title="Shop Links"
+        links={shopLinks}
+        onChange={(links) => setProp((p: any) => { p.shopLinks = links; })}
+      />
+      <FooterLinksEditor
+        title="Help & Support Links"
+        links={helpLinks}
+        onChange={(links) => setProp((p: any) => { p.helpLinks = links; })}
+      />
+      <FooterSocialEditor
+        links={socialLinks}
+        onChange={(links) => setProp((p: any) => { p.socialLinks = links; })}
+      />
     </SettingsPanel>
   );
 }
 
-export const PulseFooterComponent = ({ visible = true, logo }: { visible?: boolean; logo?: string | null }) => {
+export const PulseFooterComponent = ({
+  visible = true,
+  logo,
+  description,
+  email,
+  phone,
+  copyright,
+  shopLinks,
+  helpLinks,
+  socialLinks,
+}: {
+  visible?: boolean;
+  logo?: string | null;
+  description?: string;
+  email?: string;
+  phone?: string;
+  copyright?: string;
+  shopLinks?: unknown;
+  helpLinks?: unknown;
+  socialLinks?: unknown;
+}) => {
   if (!visible) return null;
   return (
     <SectionWrap label="Footer">
-      <PulseFooter setActivePage={() => {}} logo={logo} />
+      <PulseFooter
+        setActivePage={() => {}}
+        logo={logo}
+        description={description}
+        email={email}
+        phone={phone}
+        copyright={copyright}
+        shopLinks={shopLinks}
+        helpLinks={helpLinks}
+        socialLinks={socialLinks}
+      />
     </SectionWrap>
   );
 };
-PulseFooterComponent.craft = { displayName: 'Footer', props: { visible: true }, related: { settings: FooterSettings } };
+PulseFooterComponent.craft = {
+  displayName: 'Footer',
+  props: {
+    visible: true,
+    description: 'The future of shopping is here. Experience premium products with lightning-fast delivery and unparalleled customer service.',
+    email: 'support@pulsestore.com',
+    phone: '+1 (800) 123-4567',
+    copyright: 'PULSE Commerce',
+    shopLinks: DEFAULT_PULSE_SHOP_LINKS,
+    helpLinks: DEFAULT_PULSE_HELP_LINKS,
+    socialLinks: DEFAULT_PULSE_SOCIAL_LINKS,
+  },
+  related: { settings: FooterSettings },
+};
 
 /* ── Resolver & Section List ── */
 export const pulseResolver = {

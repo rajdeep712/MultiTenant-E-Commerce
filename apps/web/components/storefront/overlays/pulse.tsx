@@ -9,6 +9,8 @@ import type {
   CartItem as PulseCartItem,
   Product as PulseProduct,
 } from "@/templates/pulse/types";
+import { formatINR } from "@/lib/format";
+import { firstAvailableVariant } from "../product-mapper";
 import { useStorefrontContext } from "../storefront-context";
 
 export default function PulseStoreOverlays() {
@@ -23,6 +25,12 @@ export default function PulseStoreOverlays() {
     quantity: item.quantity,
     color: item.color,
     size: item.size,
+    selectedVariants: item.selectedVariants,
+    variantId: item.variantId,
+    unitPrice: item.unitPrice,
+    variantLabel: item.variantLabel,
+    variantImage: item.variantImage,
+    maxQuantity: item.maxQuantity,
   }));
 
   const results = query.trim()
@@ -46,7 +54,7 @@ export default function PulseStoreOverlays() {
         cartItems={cartItems}
         onUpdateQuantity={ctx.updateCartQty}
         onRemoveItem={ctx.removeCartItem}
-        onCheckout={ctx.closeCart}
+        onCheckout={ctx.goCheckout}
       />
 
       <AnimatePresence>
@@ -101,7 +109,7 @@ export default function PulseStoreOverlays() {
                             {item.name}
                           </h4>
                           <span className="text-[10px] font-bold text-gray-500">
-                            ${item.price}.00
+                            {formatINR(item.price)}
                           </span>
                         </div>
                       </div>
@@ -121,6 +129,7 @@ export default function PulseStoreOverlays() {
                             ctx.addToCart(item, 1, {
                               color: product.colors?.[0],
                               size: product.sizes?.[0],
+                              variantId: firstAvailableVariant(item)?.variantId,
                             });
                             ctx.toggleWishlist(item);
                           }}
@@ -215,7 +224,7 @@ export default function PulseStoreOverlays() {
                             {product.name}
                           </h5>
                           <span className="text-xs font-bold text-gray-900">
-                            ${product.price}.00
+                            {formatINR(product.price)}
                           </span>
                         </div>
                         <ArrowRight className="w-4 h-4 text-gray-500" />

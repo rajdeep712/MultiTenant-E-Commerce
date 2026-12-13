@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Heart, ShoppingBag, User, Menu, X, ArrowRight } from 'lucide-react';
+import { Search, ShoppingBag, Menu, X, ArrowRight } from 'lucide-react';
 
 interface NavbarProps {
   activePage: 'home' | 'shop' | 'details' | 'checkout' | 'orders';
@@ -19,9 +19,7 @@ export default function Navbar({
   activePage,
   setActivePage,
   cartCount,
-  wishlistCount,
   onOpenCart,
-  onOpenWishlist,
   onOpenSearch,
   announcementVisible = true,
   logo,
@@ -123,21 +121,6 @@ export default function Navbar({
             </button>
 
             <button
-              id="navbar-wishlist-btn"
-              onClick={onOpenWishlist}
-              className="relative p-2 text-[#0B0805] hover:opacity-70 transition-opacity"
-              aria-label="View Wishlist"
-            >
-              <Heart className="w-4.5 h-4.5 stroke-[1.5]" />
-              {wishlistCount > 0 && (
-                <span
-                  id="wishlist-badge"
-                  className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-teal-700"
-                />
-              )}
-            </button>
-
-            <button
               id="navbar-cart-btn"
               onClick={onOpenCart}
               className="relative p-2 text-[#0B0805] hover:opacity-70 transition-opacity flex items-center"
@@ -152,15 +135,6 @@ export default function Navbar({
                   {cartCount}
                 </span>
               )}
-            </button>
-
-            <button
-              id="navbar-profile-btn"
-              onClick={() => setActivePage('orders')}
-              className="hidden sm:block p-2 text-[#0B0805] hover:opacity-70 transition-opacity"
-              aria-label="Merchant or Customer Orders Dashboard"
-            >
-              <User className="w-4.5 h-4.5 stroke-[1.5]" />
             </button>
           </div>
         </div>
@@ -235,32 +209,6 @@ export default function Navbar({
               </nav>
 
               <hr className="my-8 border-[#ECE8E3]" />
-
-              {/* Extra controls inside mobile menu */}
-              <div id="mobile-drawer-extra" className="flex flex-col space-y-4">
-                <button
-                  id="mobile-profile-btn"
-                  onClick={() => {
-                    setActivePage('orders');
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className="text-xs tracking-[0.15em] uppercase font-medium text-[#60564C] flex items-center space-x-3"
-                >
-                  <User className="w-4 h-4 stroke-[1.2]" />
-                  <span>Your Dashboard</span>
-                </button>
-                <button
-                  id="mobile-wishlist-btn"
-                  onClick={() => {
-                    setIsMobileMenuOpen(false);
-                    onOpenWishlist();
-                  }}
-                  className="text-xs tracking-[0.15em] uppercase font-medium text-[#60564C] flex items-center space-x-3"
-                >
-                  <Heart className="w-4 h-4 stroke-[1.2]" />
-                  <span>Wishlist ({wishlistCount})</span>
-                </button>
-              </div>
 
               {/* Footer inside mobile menu */}
               <div id="mobile-drawer-footer" className="mt-auto pt-8">

@@ -9,8 +9,13 @@ import type {
   CartItem as AetherCartItem,
   Product as AetherProduct,
 } from "@/templates/aether/types";
+import { formatINR } from "@/lib/format";
 import { useStorefrontContext } from "../storefront-context";
-import { toAetherProduct, type RenderAetherProduct } from "../product-mapper";
+import {
+  firstAvailableVariant,
+  toAetherProduct,
+  type RenderAetherProduct,
+} from "../product-mapper";
 
 const defaultVariants = (
   product: AetherProduct,
@@ -30,6 +35,11 @@ export default function AetherStoreOverlays() {
     product: item.product as AetherProduct,
     quantity: item.quantity,
     selectedVariants: item.selectedVariants ?? {},
+    variantId: item.variantId,
+    unitPrice: item.unitPrice,
+    variantLabel: item.variantLabel,
+    variantImage: item.variantImage,
+    maxQuantity: item.maxQuantity,
   }));
 
   const inCart = new Set(cart.map((item) => item.productId));
@@ -58,7 +68,7 @@ export default function AetherStoreOverlays() {
         cartItems={cartItems}
         onUpdateQuantity={ctx.updateCartQty}
         onRemoveItem={ctx.removeCartItem}
-        onCheckout={ctx.closeCart}
+        onCheckout={ctx.goCheckout}
         suggestedProducts={suggestedProducts}
         onAddSuggested={(product) => {
           const mapped = product as RenderAetherProduct;
@@ -121,7 +131,7 @@ export default function AetherStoreOverlays() {
                               {item.name}
                             </h4>
                             <span className="text-[10px] font-mono font-bold text-[#60564C]">
-                              ${item.price}.00
+                              {formatINR(item.price)}
                             </span>
                           </div>
                         </div>
@@ -144,6 +154,8 @@ export default function AetherStoreOverlays() {
                                 selectedVariants: defaultVariants(
                                   item as AetherProduct,
                                 ),
+                                variantId: firstAvailableVariant(item)
+                                  ?.variantId,
                               });
                               ctx.toggleWishlist(item);
                             }}
@@ -239,7 +251,7 @@ export default function AetherStoreOverlays() {
                             {product.name}
                           </h5>
                           <span className="text-xs font-bold text-[#0B0805] font-mono">
-                            ${product.price}.00
+                            {formatINR(product.price)}
                           </span>
                         </div>
                         <ArrowRight className="w-4 h-4 text-[#60564C]" />

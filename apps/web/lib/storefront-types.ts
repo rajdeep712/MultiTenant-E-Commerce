@@ -10,6 +10,26 @@ export interface StorefrontStore {
   preset: string;
 }
 
+export interface StorefrontProductVariant {
+  variantId: string;
+  sku: string;
+  name: string;
+  variantType: string | null;
+  variantValue: string | null;
+  sellingPrice: number;
+  actualPrice: number;
+  discountPercent: number;
+  returnPeriodDays: number;
+  variantStatus: string;
+  quantity: number;
+  image: string | null;
+}
+
+export interface StorefrontVariantExtra {
+  specifications: Record<string, Record<string, unknown>> | null;
+  images: string[];
+}
+
 export interface StorefrontProduct {
   id: string;
   slug: string;
@@ -25,6 +45,7 @@ export interface StorefrontProduct {
   images: string[];
   description: string | null;
   inStock: boolean;
+  variants: StorefrontProductVariant[];
 }
 
 export interface CraftNode {

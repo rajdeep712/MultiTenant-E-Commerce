@@ -2,16 +2,28 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Package, Clock, Truck, CheckCircle2, ChevronRight, ChevronDown } from 'lucide-react';
-import { Order } from '../types';
+import { Package, Clock, Truck, CheckCircle2, ChevronRight, ChevronDown, RotateCcw, XCircle } from 'lucide-react';
+import { formatINR } from '@/lib/format';
+import { CartItem, Order } from '../types';
 
 interface OrdersDashboardProps {
   orders: Order[];
   onReorder: (order: Order) => void;
   onNavigateToShop: () => void;
+  initialOrderNumber?: string | null;
+  onReturnItem?: (order: Order, item: CartItem) => void;
+  onCancelOrder?: (order: Order) => void;
 }
 
 function Timeline({ currentStatus }: { currentStatus: string }) {
+  if (currentStatus === 'Cancelled' || currentStatus === 'Returned') {
+    return (
+      <div className="py-6 text-sm text-gray-500">
+        This order was {currentStatus.toLowerCase()}.
+      </div>
+    );
+  }
+
   const steps = ['Processing', 'Shipped', 'Out for Delivery', 'Delivered'];
   const currentIndex = steps.indexOf(currentStatus) === -1 ? 0 : steps.indexOf(currentStatus);
 
@@ -54,8 +66,19 @@ function Timeline({ currentStatus }: { currentStatus: string }) {
   );
 }
 
-export default function OrdersDashboard({ orders, onReorder, onNavigateToShop }: OrdersDashboardProps) {
-  const [expandedOrder, setExpandedOrder] = useState<string | null>(orders[0]?.id || null);
+export default function OrdersDashboard({
+  orders,
+  onReorder,
+  onNavigateToShop,
+  initialOrderNumber,
+  onReturnItem,
+  onCancelOrder,
+}: OrdersDashboardProps) {
+  const [expandedOrder, setExpandedOrder] = useState<string | null>(
+    orders.find((order) => order.id === initialOrderNumber)?.id ??
+      orders[0]?.id ??
+      null,
+  );
 
   const toggleOrder = (id: string) => {
     setExpandedOrder(expandedOrder === id ? null : id);
@@ -66,6 +89,8 @@ export default function OrdersDashboard({ orders, onReorder, onNavigateToShop }:
       case 'Processing': return <Clock className="w-5 h-5 text-orange-500" />;
       case 'Shipped': return <Truck className="w-5 h-5 text-blue-500" />;
       case 'Delivered': return <CheckCircle2 className="w-5 h-5 text-emerald-500" />;
+      case 'Cancelled': return <XCircle className="w-5 h-5 text-red-500" />;
+      case 'Returned': return <RotateCcw className="w-5 h-5 text-violet-500" />;
       default: return <Package className="w-5 h-5" />;
     }
   };
@@ -75,6 +100,8 @@ export default function OrdersDashboard({ orders, onReorder, onNavigateToShop }:
       case 'Processing': return 'bg-orange-500/10 text-orange-600 border-orange-500/20';
       case 'Shipped': return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
       case 'Delivered': return 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20';
+      case 'Cancelled': return 'bg-red-500/10 text-red-600 border-red-500/20';
+      case 'Returned': return 'bg-violet-500/10 text-violet-600 border-violet-500/20';
       default: return 'bg-gray-100 text-gray-500';
     }
   };
@@ -127,7 +154,7 @@ export default function OrdersDashboard({ orders, onReorder, onNavigateToShop }:
                     </div>
                     <div>
                       <p className="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Total</p>
-                      <p className="font-medium text-gray-900">${order.total}</p>
+                      <p className="font-medium text-gray-900">{formatINR(order.total)}</p>
                     </div>
                     <div>
                       <p className="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Order #</p>
@@ -169,15 +196,27 @@ export default function OrdersDashboard({ orders, onReorder, onNavigateToShop }:
                               <div className="flex-1 flex flex-col justify-center">
                                 <h4 className="font-medium text-gray-900 line-clamp-1">{item.product.name}</h4>
                                 <p className="text-sm text-gray-500 mt-1">
-                                  {item.color} {item.size ? `/ ${item.size}` : ''} &middot; Qty: {item.quantity}
+                                  {item.variantLabel ?? `${item.color ?? ''} ${item.size ? `/ ${item.size}` : ''}`} &middot; Qty: {item.quantity}
                                 </p>
-                                <p className="font-medium text-gray-900 mt-1">${item.product.price}</p>
+                                <p className="font-medium text-gray-900 mt-1">{formatINR(item.unitPrice ?? item.product.price)}</p>
                               </div>
                               <div className="flex flex-col gap-2 justify-center shrink-0">
-                                <button className="h-9 px-4 rounded-full border border-gray-200 text-sm text-gray-700 hover:bg-gray-50 hidden sm:block">
-                                  Write Review
-                                </button>
-                                <button className="h-9 px-4 rounded-full bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 text-sm font-medium">
+                                {item.canReturn && onReturnItem ? (
+                                  <button
+                                    onClick={() => onReturnItem(order, item)}
+                                    className="h-9 px-4 rounded-full border border-gray-200 text-sm text-gray-700 hover:bg-gray-50"
+                                  >
+                                    Return Item
+                                  </button>
+                                ) : (
+                                  <button className="h-9 px-4 rounded-full border border-gray-200 text-sm text-gray-700 hover:bg-gray-50 hidden sm:block">
+                                    Write Review
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => onReorder(order)}
+                                  className="h-9 px-4 rounded-full bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 text-sm font-medium"
+                                >
                                   Buy Again
                                 </button>
                               </div>
@@ -188,9 +227,13 @@ export default function OrdersDashboard({ orders, onReorder, onNavigateToShop }:
                         <div className="flex justify-between items-center mt-6 pt-6 border-t border-gray-200">
                           <button className="text-sm text-gray-500 hover:text-blue-600 transition-colors">View Invoice</button>
                           <div className="space-x-3">
-                            <button className="h-10 px-5 rounded-full border border-gray-200 text-sm text-gray-700 hover:bg-gray-50">Need Help?</button>
-                            {order.status === 'Delivered' && (
-                              <button className="h-10 px-5 rounded-full border border-red-200 text-sm text-red-500 hover:bg-red-50/50">Return Items</button>
+                            {order.canCancel && onCancelOrder && (
+                              <button
+                                onClick={() => onCancelOrder(order)}
+                                className="h-10 px-5 rounded-full border border-red-200 text-sm text-red-500 hover:bg-red-50/50"
+                              >
+                                Cancel Order
+                              </button>
                             )}
                             <button
                               onClick={() => onReorder(order)}

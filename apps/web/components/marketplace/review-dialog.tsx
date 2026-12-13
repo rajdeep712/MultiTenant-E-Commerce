@@ -30,6 +30,7 @@ interface ReviewDialogProps {
   slug: string;
   productTitle: string;
   onSaved: (review: ProductReviewItem) => void;
+  returnUrl?: string;
 }
 
 export function ReviewDialog({
@@ -38,6 +39,7 @@ export function ReviewDialog({
   slug,
   productTitle,
   onSaved,
+  returnUrl,
 }: ReviewDialogProps) {
   const [status, setStatus] = useState<ReviewStatus | null>(null);
   const [checking, setChecking] = useState(false);
@@ -145,7 +147,7 @@ export function ReviewDialog({
             <Button asChild className="cursor-pointer rounded-full">
               <Link
                 href={`/login?redirect_url=${encodeURIComponent(
-                  `/products/${slug}?review=1`,
+                  returnUrl ?? `/products/${slug}?review=1`,
                 )}`}
               >
                 Sign in

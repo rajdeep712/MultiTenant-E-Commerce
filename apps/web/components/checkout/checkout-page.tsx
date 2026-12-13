@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,12 +22,9 @@ import {
   formatAddress,
   type Address,
 } from "@/lib/addresses";
-import type { CartLine } from "@/lib/cart-types";
+import { cartSubtotal, type CartLine } from "@/lib/cart-types";
 import { useAuthStore } from "@/stores/auth-store";
-import {
-  selectCartSubtotal,
-  useCartStore,
-} from "@/stores/cart-store";
+import { useCartStore } from "@/stores/cart-store";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
 import { AddressFormDialog } from "@/components/address/address-form-dialog";
 import { CheckoutAddressSection } from "@/components/checkout/checkout-address-section";
@@ -82,7 +80,7 @@ function EmptyCart() {
   );
 }
 
-function SignInGate() {
+function SignInGate({ checkoutPath }: { checkoutPath: string }) {
   return (
     <main className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
       <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-border bg-card p-10 text-center">
@@ -96,7 +94,11 @@ function SignInGate() {
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button asChild className="cursor-pointer">
-            <Link href="/login?redirect_url=%2Fcheckout&reason=checkout">
+            <Link
+              href={`/login?redirect_url=${encodeURIComponent(
+                checkoutPath,
+              )}&reason=checkout`}
+            >
               Sign in
             </Link>
           </Button>
@@ -462,11 +464,24 @@ function OrderSummaryCard({
 }
 
 export function CheckoutPage() {
+  const searchParams = useSearchParams();
+  const storeSlug = searchParams.get("storeSlug")?.trim() || null;
+  const checkoutPath = storeSlug
+    ? `/checkout?storeSlug=${encodeURIComponent(storeSlug)}`
+    : "/checkout";
+
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
-  const items = useCartStore((s) => s.items);
+  const cartItems = useCartStore((s) => s.items);
   const cartStatus = useCartStore((s) => s.status);
-  const subtotal = useCartStore(selectCartSubtotal);
+  const items = useMemo(
+    () =>
+      storeSlug
+        ? cartItems.filter((line) => line.group.storeSlug === storeSlug)
+        : cartItems,
+    [cartItems, storeSlug],
+  );
+  const subtotal = useMemo(() => cartSubtotal(items), [items]);
   const openCart = useCartStore((s) => s.openCart);
 
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -488,11 +503,11 @@ export function CheckoutPage() {
 
   const checkoutFingerprint = useMemo(
     () =>
-      `${selectedAddressId ?? ""}|${items
+      `${storeSlug ?? ""}|${selectedAddressId ?? ""}|${items
         .map((item) => `${item.variantId}:${item.quantity}`)
         .sort()
         .join("|")}`,
-    [items, selectedAddressId],
+    [items, selectedAddressId, storeSlug],
   );
 
   useEffect(() => {
@@ -647,7 +662,9 @@ export function CheckoutPage() {
 
         const response = await api.post(
           "/checkout",
-          { addressId: selectedAddress.id },
+          storeSlug
+            ? { addressId: selectedAddress.id, storeSlug }
+            : { addressId: selectedAddress.id },
           { headers: { "Idempotency-Key": idempotencyKey } },
         );
 
@@ -788,7 +805,7 @@ export function CheckoutPage() {
       {items.length === 0 ? (
         <EmptyCart />
       ) : !isAuthenticated ? (
-        <SignInGate />
+        <SignInGate checkoutPath={checkoutPath} />
       ) : (
         <main className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

@@ -1,10 +1,11 @@
 import { pulseResolver, pulseSectionList, PulseHeroComponent, PulseAnnouncementBarComponent, PulseNavbarComponent, PulseCategoriesComponent, PulsePromoBannerComponent, PulseFeaturedProductsComponent, PulseBentoFeaturesComponent, PulseStatisticsComponent, PulseTestimonialsComponent, PulseFAQComponent, PulseNewsletterComponent, PulseFooterComponent } from './pulse-sections';
 import { getPresetData } from './helpers';
+import { DEFAULT_PULSE_ANNOUNCEMENT } from '@/templates/pulse/sections/AnnouncementBar';
 
 export function buildPulseFrameContent(preset: string, storeLogo?: string | null) {
   const data = getPresetData('pulse', preset);
   return [
-    <PulseAnnouncementBarComponent key="announce" visible text="Free shipping on orders over $75. Shop now →" />,
+    <PulseAnnouncementBarComponent key="announce" visible text={DEFAULT_PULSE_ANNOUNCEMENT} />,
     <PulseNavbarComponent key="navbar" visible logo={storeLogo} />,
     <PulseHeroComponent key="hero" visible tagline={data?.heroTagline} heading={data?.heroHeading} description={data?.heroDescription} heroImage={data?.heroImage} />,
     <PulseCategoriesComponent key="categories" visible />,

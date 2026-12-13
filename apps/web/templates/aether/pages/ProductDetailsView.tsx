@@ -1,17 +1,85 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Minus, Plus, Heart, Star, ShieldCheck, Truck, ShoppingBag, ArrowLeft } from 'lucide-react';
+import {
+  Minus,
+  Plus,
+  Heart,
+  Star,
+  ShieldCheck,
+  Truck,
+  ShoppingBag,
+  ArrowLeft,
+  BadgeCheck,
+  Loader2,
+  ThumbsUp,
+} from 'lucide-react';
+import { formatINR } from '@/lib/format';
+import type { StorefrontProductVariant, StorefrontVariantExtra } from '@/lib/storefront-types';
+import type { ReviewFeed } from '@/lib/review-types';
 import { Product } from '../types';
 
 interface ProductDetailsViewProps {
   product: Product;
   relatedProducts: Product[];
   onBack: () => void;
-  onAddToCart: (product: Product, quantity: number, selectedVariants: Record<string, string>) => void;
+  onAddToCart: (product: Product, quantity: number, selectedVariants: Record<string, string>, variantId?: string) => void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   wishlistIds: string[];
   onProductClick: (product: Product) => void;
+  reviews?: ReviewFeed;
+  variantDetails?: Record<string, StorefrontVariantExtra>;
+  warranty?: Record<string, unknown> | null;
+  manufacturer?: Record<string, unknown> | null;
 }
+
+const renderValue = (value: unknown): string => {
+  if (value === null || value === undefined || value === '') return '-';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return value.map(renderValue).join(', ');
+  return JSON.stringify(value);
+};
+
+const formatReviewDate = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+const reviewStars = (value: number, size = 14) => (
+  <span className="inline-flex items-center gap-0.5">
+    {[1, 2, 3, 4, 5].map((i) => (
+      <Star
+        key={i}
+        style={{ width: size, height: size }}
+        className={i <= Math.round(value) ? 'fill-amber-400 stroke-amber-400' : 'text-[#ECE8E3]'}
+      />
+    ))}
+  </span>
+);
+
+const manufacturerEntries = (
+  source: Record<string, unknown> | null,
+): { label: string; value: string }[] => {
+  if (!source) return [];
+  const entries: { label: string; value: string }[] = [];
+
+  for (const [key, value] of Object.entries(source)) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [innerKey, innerValue] of Object.entries(value as Record<string, unknown>)) {
+        entries.push({ label: innerKey, value: renderValue(innerValue) });
+      }
+    } else {
+      entries.push({ label: key, value: renderValue(value) });
+    }
+  }
+
+  return entries;
+};
 
 export default function ProductDetailsView({
   product,
@@ -21,12 +89,37 @@ export default function ProductDetailsView({
   onToggleWishlist,
   wishlistIds,
   onProductClick,
+  reviews: reviewsProp,
+  variantDetails = {},
+  warranty = null,
+  manufacturer = null,
 }: ProductDetailsViewProps) {
+  const reviews: ReviewFeed = reviewsProp ?? {
+    reviews: [],
+    summary: {
+      rating: product.rating,
+      totalReviews: product.reviewCount,
+      breakdown: {},
+    },
+    loading: false,
+    error: null,
+    hasMore: false,
+    loadingMore: false,
+    onLoadMore: () => {},
+    onReload: () => {},
+    onHelpful: () => {},
+    isLoggedIn: false,
+    onWrite: () => {},
+  };
   const [activeImage, setActiveImage] = useState(product.image);
   const [quantity, setQuantity] = useState(1);
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState<'description' | 'details' | 'shipping'>('description');
+  const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>();
+  const [activeTab, setActiveTab] = useState<'description' | 'details' | 'warranty' | 'shipping'>('description');
   const [isAdded, setIsAdded] = useState(false);
+
+  const isAvailable = (variant: StorefrontProductVariant) =>
+    variant.variantStatus !== 'OUT_OF_STOCK' && variant.quantity > 0;
 
   // Auto-select first variant options on mount or change
   useEffect(() => {
@@ -35,6 +128,8 @@ export default function ProductDetailsView({
       if (v.options.length > 0) defaults[v.name] = v.options[0];
     });
     setSelectedVariants(defaults);
+    const variants = product.storefrontVariants ?? [];
+    setSelectedVariantId((variants.find(isAvailable) ?? variants[0])?.variantId);
     setActiveImage(product.image);
     setQuantity(1);
   }, [product]);
@@ -44,10 +139,63 @@ export default function ProductDetailsView({
       ...selectedVariants,
       [variantName]: option,
     });
+
+    const variants = product.storefrontVariants ?? [];
+    const matches = variants.filter((variant) => {
+      const type = (variant.variantType?.trim() || 'Option').toLowerCase();
+      const value = (variant.variantValue?.trim() || variant.name).toLowerCase();
+      return (
+        type === variantName.trim().toLowerCase() &&
+        value === option.trim().toLowerCase()
+      );
+    });
+    const next = matches.find(isAvailable) ?? matches[0];
+    if (next) setSelectedVariantId(next.variantId);
   };
 
+  const activeVariant = (product.storefrontVariants ?? []).find(
+    (variant) => variant.variantId === selectedVariantId,
+  );
+  const price = activeVariant?.sellingPrice ?? product.price;
+  const originalPrice = activeVariant?.actualPrice ?? product.originalPrice;
+  const inStock = activeVariant ? isAvailable(activeVariant) : product.inStock !== false;
+  const maxQuantity = activeVariant?.quantity ?? 99;
+
+  const userSelectedImages = selectedVariantId
+    ? variantDetails[selectedVariantId]?.images ?? []
+    : [];
+  const galleryImages =
+    userSelectedImages.length > 0 ? userSelectedImages : product.images ?? [];
+  const activeSpecifications = selectedVariantId
+    ? variantDetails[selectedVariantId]?.specifications ?? null
+    : null;
+  const maxBreakdown = Math.max(
+    1,
+    ...Object.values(reviews.summary.breakdown),
+  );
+  const warrantyEntries = Object.entries(warranty ?? {});
+  const manufacturerList = manufacturerEntries(manufacturer);
+
+  useEffect(() => {
+    const variant = (product.storefrontVariants ?? []).find(
+      (item) => item.variantId === selectedVariantId,
+    );
+    const images = selectedVariantId
+      ? variantDetails[selectedVariantId]?.images ?? []
+      : [];
+
+    if (images.length > 0) {
+      setActiveImage(images[0]);
+    } else if (variant?.image) {
+      setActiveImage(variant.image);
+    } else {
+      setActiveImage(product.image);
+    }
+  }, [selectedVariantId, product.id, variantDetails]);
+
   const handleAddToCart = () => {
-    onAddToCart(product, quantity, selectedVariants);
+    if (!inStock) return;
+    onAddToCart(product, quantity, selectedVariants, selectedVariantId);
     setIsAdded(true);
     setTimeout(() => setIsAdded(false), 3000);
   };
@@ -96,9 +244,9 @@ export default function ProductDetailsView({
             </div>
 
             {/* Carousel Thumbnails */}
-            {product.images && product.images.length > 1 && (
+            {galleryImages.length > 1 && (
               <div id="details-thumbnails-carousel" className="flex items-center space-x-3 overflow-x-auto pb-2">
-                {product.images.map((img, idx) => {
+                {galleryImages.map((img, idx) => {
                   const isCurrent = activeImage === img;
                   return (
                     <button
@@ -137,8 +285,14 @@ export default function ProductDetailsView({
                 {/* Rating Badge */}
                 <div className="flex items-center space-x-1 bg-white border border-[#ECE8E3] px-2.5 py-1 rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.01)]">
                   <Star className="w-3.5 h-3.5 fill-amber-400 stroke-amber-400" />
-                  <span className="font-semibold text-[#0B0805]">{product.rating}</span>
-                  <span className="text-[#60564C]/50 text-[10px]">({product.reviewCount})</span>
+                  <span className="font-semibold text-[#0B0805]">
+                    {reviews.summary.totalReviews > 0
+                      ? reviews.summary.rating.toFixed(1)
+                      : 'New'}
+                  </span>
+                  <span className="text-[#60564C]/50 text-[10px]">
+                    ({reviews.summary.totalReviews})
+                  </span>
                 </div>
               </div>
 
@@ -151,11 +305,29 @@ export default function ProductDetailsView({
 
               <div id="details-pricing" className="flex items-baseline space-x-3 pt-1">
                 <span className="text-xl sm:text-2xl font-bold text-[#0B0805] font-mono">
-                  ${product.price}.00
+                  {formatINR(price)}
                 </span>
-                {product.originalPrice && (
+                {originalPrice && originalPrice > price && (
                   <span className="text-sm text-[#60564C]/60 line-through font-mono">
-                    ${product.originalPrice}.00
+                    {formatINR(originalPrice)}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center space-x-2 text-[10px] tracking-wider uppercase text-[#60564C]">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${inStock ? 'bg-teal-700' : 'bg-red-500'}`}
+                />
+                <span className={inStock ? 'text-teal-700' : 'text-red-600'}>
+                  {inStock
+                    ? activeVariant && activeVariant.quantity <= 10
+                      ? `Only ${activeVariant.quantity} left`
+                      : 'In Stock'
+                    : 'Out of Stock'}
+                </span>
+                {activeVariant?.sku && (
+                  <span className="ml-auto font-mono text-[#60564C]/60">
+                    SKU: {activeVariant.sku}
                   </span>
                 )}
               </div>
@@ -215,7 +387,7 @@ export default function ProductDetailsView({
                   </span>
                   <button
                     id="quantity-increment-btn"
-                    onClick={() => setQuantity(quantity + 1)}
+                    onClick={() => setQuantity(Math.min(quantity + 1, Math.max(1, maxQuantity)))}
                     className="p-2.5 rounded-lg text-[#60564C] hover:bg-[#FAFAF8] hover:text-[#0B0805] transition-colors"
                     aria-label="Increase quantity"
                   >
@@ -244,10 +416,11 @@ export default function ProductDetailsView({
               <button
                 id="details-add-to-cart-btn"
                 onClick={handleAddToCart}
-                className="w-full py-4.5 px-6 rounded-[14px] text-xs font-semibold uppercase tracking-widest text-white flex items-center justify-center space-x-3 shadow-md hover:shadow-lg transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 hover:bg-teal-800"
+                disabled={!inStock}
+                className="w-full py-4.5 px-6 rounded-[14px] text-xs font-semibold uppercase tracking-widest text-white flex items-center justify-center space-x-3 shadow-md hover:shadow-lg transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ShoppingBag className="w-4 h-4" />
-                <span>{isAdded ? 'Added to Cart ✓' : 'Add to Cart'}</span>
+                <span>{!inStock ? 'Out of Stock' : isAdded ? 'Added to Cart ✓' : 'Add to Cart'}</span>
               </button>
             </div>
 
@@ -289,6 +462,14 @@ export default function ProductDetailsView({
                   Specifications
                 </button>
                 <button
+                  onClick={() => setActiveTab('warranty')}
+                  className={`pb-2 border-b-2 cursor-pointer transition-all ${
+                    activeTab === 'warranty' ? 'border-[#0B0805] text-[#0B0805]' : 'border-transparent text-[#60564C]/50 hover:text-[#0B0805]'
+                  }`}
+                >
+                  Warranty
+                </button>
+                <button
                   onClick={() => setActiveTab('shipping')}
                   className={`pb-2 border-b-2 cursor-pointer transition-all ${
                     activeTab === 'shipping' ? 'border-[#0B0805] text-[#0B0805]' : 'border-transparent text-[#60564C]/50 hover:text-[#0B0805]'
@@ -304,12 +485,65 @@ export default function ProductDetailsView({
                   <p>{product.description}</p>
                 )}
                 {activeTab === 'details' && (
-                  <ul className="space-y-2 list-disc pl-4">
-                    <li>Materials: Traceable, sustainable components.</li>
-                    <li>Sustainably built in collaboration with local craftsmen.</li>
-                    <li>Chemical free processing, safe skin-touch certified.</li>
-                    <li>Designed exclusively for Aether Storefront catalog.</li>
-                  </ul>
+                  !activeSpecifications || Object.keys(activeSpecifications).length === 0 ? (
+                    <p>No specifications published for this work.</p>
+                  ) : (
+                    <div className="space-y-5">
+                      {Object.entries(activeSpecifications).map(([section, values]) => (
+                        <div key={section} className="space-y-2">
+                          <span className="text-[10px] tracking-widest uppercase font-semibold text-[#0B0805] block">
+                            {section}
+                          </span>
+                          <dl className="space-y-2">
+                            {Object.entries(values as Record<string, unknown>).map(([key, value]) => (
+                              <div key={key} className="flex gap-3">
+                                <dt className="w-28 shrink-0 text-[#60564C]/60">{key}</dt>
+                                <dd className="text-[#0B0805]/80">{renderValue(value)}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                )}
+                {activeTab === 'warranty' && (
+                  <div className="space-y-5">
+                    <div className="space-y-2">
+                      <span className="text-[10px] tracking-widest uppercase font-semibold text-[#0B0805] block">
+                        Warranty
+                      </span>
+                      {warrantyEntries.length === 0 ? (
+                        <p>No warranty information.</p>
+                      ) : (
+                        <dl className="space-y-2">
+                          {warrantyEntries.map(([key, value]) => (
+                            <div key={key} className="flex gap-3">
+                              <dt className="w-28 shrink-0 text-[#60564C]/60">{key}</dt>
+                              <dd className="text-[#0B0805]/80">{renderValue(value)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <span className="text-[10px] tracking-widest uppercase font-semibold text-[#0B0805] block">
+                        Manufacturer
+                      </span>
+                      {manufacturerList.length === 0 ? (
+                        <p>No manufacturer information.</p>
+                      ) : (
+                        <dl className="space-y-2">
+                          {manufacturerList.map((entry, index) => (
+                            <div key={`${entry.label}-${index}`} className="flex gap-3">
+                              <dt className="w-28 shrink-0 text-[#60564C]/60">{entry.label}</dt>
+                              <dd className="text-[#0B0805]/80">{entry.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                    </div>
+                  </div>
                 )}
                 {activeTab === 'shipping' && (
                   <p>All packaging consists of recycled rigid cardboards. Ground transit is entirely carbon-neutralized, arriving at your doorstep in 3 to 5 business days with full courier tracking details.</p>
@@ -323,42 +557,175 @@ export default function ProductDetailsView({
 
         {/* REVIEWS SECTION */}
         <section id="details-reviews-section" className="border-t border-[#ECE8E3] pt-20 mt-20">
-          <div id="reviews-header" className="flex items-center justify-between mb-12">
+          <div id="reviews-header" className="flex flex-wrap items-center justify-between gap-4 mb-12">
             <h3
               className="text-xl md:text-2xl font-bold tracking-tight text-[#0B0805] font-['Space_Grotesk']"
             >
               Verified Customer Essays
             </h3>
-            <span className="text-xs text-[#60564C]">{product.reviews.length} written reviews</span>
+            <div className="flex items-center gap-4">
+              <span className="text-xs text-[#60564C]">
+                {reviews.summary.totalReviews} written review
+                {reviews.summary.totalReviews === 1 ? '' : 's'}
+              </span>
+              <button
+                type="button"
+                onClick={reviews.onWrite}
+                className="px-5 py-2.5 rounded-[12px] text-[10px] uppercase tracking-wider font-semibold border border-[#ECE8E3] bg-white text-[#0B0805] hover:border-[#0B0805] transition-colors cursor-pointer"
+              >
+                Write a review
+              </button>
+            </div>
           </div>
 
-          {product.reviews.length === 0 ? (
-            <div id="reviews-empty" className="p-8 rounded-[18px] bg-white border border-[#ECE8E3]/60 text-center max-w-md mx-auto">
-              <span className="text-xs text-[#60564C]">No reviews published yet for this work.</span>
-            </div>
-          ) : (
-            <div id="reviews-list" className="grid grid-cols-1 md:grid-cols-2 gap-8 text-left">
-              {product.reviews.map((rev) => (
-                <div key={rev.id} id={`review-card-${rev.id}`} className="bg-white border border-[#ECE8E3]/50 p-6 rounded-[18px] space-y-4 shadow-[0_2px_15px_rgba(0,0,0,0.01)]">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <div className="w-8 h-8 rounded-full bg-[#FAFAF8] border border-[#ECE8E3] flex items-center justify-center font-bold text-[10px] text-[#0B0805]">
-                        {rev.author[0]}
-                      </div>
-                      <span className="text-xs font-semibold text-[#0B0805] uppercase tracking-wider">{rev.author}</span>
-                    </div>
-                    <span className="text-[10px] text-[#60564C]/50">{rev.date}</span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 text-left">
+            <div className="lg:col-span-4">
+              <div className="bg-white border border-[#ECE8E3]/60 rounded-[18px] p-6 space-y-5 shadow-[0_2px_15px_rgba(0,0,0,0.01)]">
+                <div className="flex items-end space-x-3">
+                  <span className="text-5xl font-bold text-[#0B0805] font-mono leading-none">
+                    {reviews.summary.totalReviews > 0
+                      ? reviews.summary.rating.toFixed(1)
+                      : 'New'}
+                  </span>
+                  <div className="pb-1">
+                    {reviewStars(reviews.summary.rating, 14)}
+                    <p className="text-[10px] text-[#60564C]/60 mt-1">
+                      Based on {reviews.summary.totalReviews} review
+                      {reviews.summary.totalReviews === 1 ? '' : 's'}
+                    </p>
                   </div>
-                  <div className="flex items-center space-x-1">
-                    {[...Array(rev.rating)].map((_, idx) => (
-                      <Star key={idx} className="w-3 h-3 fill-amber-400 stroke-amber-400" />
-                    ))}
-                  </div>
-                  <p className="text-xs text-[#60564C] leading-relaxed font-sans italic">"{rev.content}"</p>
                 </div>
-              ))}
+
+                <div className="space-y-2">
+                  {[5, 4, 3, 2, 1].map((stars) => {
+                    const count = reviews.summary.breakdown[String(stars)] ?? 0;
+                    return (
+                      <div key={stars} className="flex items-center gap-3 text-[10px]">
+                        <span className="w-3 text-[#60564C]">{stars}</span>
+                        <Star className="w-2.5 h-2.5 fill-amber-400 stroke-amber-400" />
+                        <div className="flex-1 h-1.5 rounded-full bg-[#ECE8E3]/60 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-400 rounded-full"
+                            style={{ width: `${(count / maxBreakdown) * 100}%` }}
+                          />
+                        </div>
+                        <span className="w-5 text-right text-[#60564C]/60">{count}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
-          )}
+
+            <div className="lg:col-span-8 space-y-6">
+              {reviews.loading ? (
+                <div className="space-y-4">
+                  {[1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="h-28 rounded-[18px] bg-white border border-[#ECE8E3]/60 animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : reviews.error && reviews.reviews.length === 0 ? (
+                <div className="flex items-center gap-3 text-xs text-[#60564C]">
+                  <span>{reviews.error}</span>
+                  <button
+                    type="button"
+                    onClick={reviews.onReload}
+                    className="underline underline-offset-4 hover:text-[#0B0805]"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : reviews.reviews.length === 0 ? (
+                <div
+                  id="reviews-empty"
+                  className="p-8 rounded-[18px] bg-white border border-[#ECE8E3]/60 text-center max-w-md"
+                >
+                  <span className="text-xs text-[#60564C]">
+                    No reviews published yet for this work.
+                  </span>
+                </div>
+              ) : (
+                reviews.reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    id={`review-card-${rev.id}`}
+                    className="bg-white border border-[#ECE8E3]/50 p-6 rounded-[18px] space-y-4 shadow-[0_2px_15px_rgba(0,0,0,0.01)]"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center space-x-2 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#FAFAF8] border border-[#ECE8E3] flex items-center justify-center font-bold text-[10px] text-[#0B0805] shrink-0">
+                          {rev.userName.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-[#0B0805] uppercase tracking-wider truncate block">
+                            {rev.userName}
+                          </span>
+                          {rev.isVerifiedPurchase && (
+                            <span className="flex items-center text-[10px] text-teal-700">
+                              <BadgeCheck className="w-3 h-3 mr-1" />
+                              Verified Purchase
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-[#60564C]/50 shrink-0">
+                        {formatReviewDate(rev.createdAt)}
+                      </span>
+                    </div>
+                    <div className="flex items-center space-x-1">
+                      {reviewStars(rev.rating, 12)}
+                    </div>
+                    {rev.title && (
+                      <p className="text-sm font-semibold text-[#0B0805]">{rev.title}</p>
+                    )}
+                    {rev.comment && (
+                      <p className="text-xs text-[#60564C] leading-relaxed font-sans italic">
+                        &ldquo;{rev.comment}&rdquo;
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      {reviews.isLoggedIn && (
+                        <button
+                          type="button"
+                          onClick={() => void reviews.onHelpful(rev)}
+                          disabled={rev.helpfulVoted}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] uppercase tracking-wider font-semibold transition-colors ${
+                            rev.helpfulVoted
+                              ? 'cursor-default border-teal-700/30 bg-teal-700/5 text-teal-700'
+                              : 'cursor-pointer border-[#ECE8E3] text-[#60564C] hover:border-[#0B0805]/40 hover:text-[#0B0805]'
+                          }`}
+                        >
+                          <ThumbsUp className="w-3 h-3" />
+                          {rev.helpfulVoted ? 'You found this helpful' : 'Found this helpful'}
+                        </button>
+                      )}
+                      {rev.helpfulCount > 0 && (
+                        <span className="text-[10px] text-[#60564C]/60">
+                          {rev.helpfulCount}{' '}
+                          {rev.helpfulCount === 1 ? 'person' : 'people'} found this helpful
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+
+              {reviews.hasMore && (
+                <button
+                  type="button"
+                  onClick={reviews.onLoadMore}
+                  disabled={reviews.loadingMore}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[12px] border border-[#ECE8E3] bg-white text-[10px] uppercase tracking-wider font-semibold text-[#0B0805] hover:border-[#0B0805] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {reviews.loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {reviews.loadingMore ? 'Loading...' : 'Load more reviews'}
+                </button>
+              )}
+            </div>
+          </div>
         </section>
 
         {/* RELATED PRODUCTS */}
@@ -395,7 +762,7 @@ export default function ProductDetailsView({
                     </div>
                     <div className="flex flex-col space-y-1 text-xs">
                       <h4 className="font-semibold text-[#0B0805] tracking-tight line-clamp-1">{rel.name}</h4>
-                      <span className="font-bold text-[#0B0805] font-mono">${rel.price}.00</span>
+                      <span className="font-bold text-[#0B0805] font-mono">{formatINR(rel.price)}</span>
                     </div>
                   </div>
                 );

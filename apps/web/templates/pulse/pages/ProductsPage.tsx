@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Filter, SlidersHorizontal, ChevronDown, Check } from 'lucide-react';
+import { formatINR } from '@/lib/format';
+import { useDebouncedValue } from '@/hooks/use-instant-search';
 import { Product } from '../types';
 import ProductCard from '../sections/ProductCard';
 
@@ -10,7 +12,11 @@ interface ProductsPageProps {
   products: Product[];
   wishlistIds: string[];
   onProductClick: (product: Product) => void;
-  onAddToCart: (product: Product, event: React.MouseEvent) => void;
+  onAddToCart: (
+    product: Product,
+    event: React.MouseEvent,
+    variantId?: string,
+  ) => void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
 }
 
@@ -22,19 +28,30 @@ export default function ProductsPage({
   onToggleWishlist,
 }: ProductsPageProps) {
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [priceRange, setPriceRange] = useState(500);
+  const [priceRange, setPriceRange] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState('featured');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
 
   const categories = ['all', ...Array.from(new Set(products.map((p) => p.category)))];
 
+  const maxPrice = useMemo(() => {
+    const highest = products.reduce(
+      (max, product) => Math.max(max, product.price),
+      0,
+    );
+    return Math.max(100, Math.ceil(highest / 100) * 100);
+  }, [products]);
+
+  const activePriceRange = priceRange ?? maxPrice;
+  const debouncedPriceRange = useDebouncedValue(activePriceRange, 250);
+
   const filteredProducts = useMemo(() => {
     let result = [...products];
     if (selectedCategory !== 'all') {
       result = result.filter((p) => p.category === selectedCategory);
     }
-    result = result.filter((p) => p.price <= priceRange);
+    result = result.filter((p) => p.price <= debouncedPriceRange);
     switch (sortBy) {
       case 'price-low':
         result.sort((a, b) => a.price - b.price);
@@ -47,7 +64,7 @@ export default function ProductsPage({
         break;
     }
     return result;
-  }, [products, selectedCategory, priceRange, sortBy]);
+  }, [products, selectedCategory, debouncedPriceRange, sortBy]);
 
   const sortOptions = [
     { value: 'featured', label: 'Featured' },
@@ -95,20 +112,22 @@ export default function ProductsPage({
       <div>
         <h3 className="font-semibold mb-4 text-gray-900 flex justify-between">
           Price Range
-          <span className="text-sm font-normal text-gray-500">Up to ${priceRange}</span>
+          <span className="text-sm font-normal text-gray-500">
+            Up to {formatINR(activePriceRange)}
+          </span>
         </h3>
         <input
           type="range"
           min="0"
-          max={Math.max(...products.map((p) => p.price)) + 100}
-          step="10"
-          value={priceRange}
+          max={maxPrice}
+          step="100"
+          value={activePriceRange}
           onChange={(e) => setPriceRange(Number(e.target.value))}
           className="w-full accent-blue-600"
         />
         <div className="flex justify-between text-xs text-gray-500 mt-2">
-          <span>$0</span>
-          <span>${Math.max(...products.map((p) => p.price)) + 100}+</span>
+          <span>{formatINR(0)}</span>
+          <span>{formatINR(maxPrice)}+</span>
         </div>
       </div>
     </div>
@@ -205,7 +224,7 @@ export default function ProductsPage({
               <button
                 onClick={() => {
                   setSelectedCategory('all');
-                  setPriceRange(5000);
+                  setPriceRange(null);
                 }}
                 className="h-11 px-6 rounded-full border border-gray-200 text-gray-700 font-medium hover:bg-gray-50"
               >

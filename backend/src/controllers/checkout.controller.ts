@@ -24,6 +24,7 @@ export const createCheckoutController = async (
 ) => {
   const userId = requireUser(req);
   const addressId = firstString(req.body?.addressId);
+  const storeSlug = firstString(req.body?.storeSlug);
   const idempotencyKey = firstString(req.header("idempotency-key"));
 
   if (!addressId) {
@@ -45,7 +46,12 @@ export const createCheckoutController = async (
     );
   }
 
-  const data = await createCheckout({ userId, addressId, idempotencyKey });
+  const data = await createCheckout({
+    userId,
+    addressId,
+    idempotencyKey,
+    storeSlug,
+  });
   return res
     .status(201)
     .json(successResponse("Checkout created.", data));

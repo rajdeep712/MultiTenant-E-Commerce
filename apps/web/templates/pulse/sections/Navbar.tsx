@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, Heart, ShoppingBag, User, Menu, X } from 'lucide-react';
+import { Search, ShoppingBag, Menu, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface NavbarProps {
@@ -21,9 +21,7 @@ export default function Navbar({
   activePage,
   setActivePage,
   cartCount,
-  wishlistCount,
   onOpenCart,
-  onOpenWishlist,
   onOpenSearch,
   announcementVisible = true,
   logo,
@@ -89,13 +87,6 @@ export default function Navbar({
                 <Search className="w-5 h-5" />
               </button>
 
-              <button onClick={onOpenWishlist} className="p-2 hover:bg-gray-100 rounded-full transition-colors relative hidden sm:block text-gray-700">
-                <Heart className="w-5 h-5" />
-                {wishlistCount > 0 && (
-                  <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
-                )}
-              </button>
-
               <button
                 onClick={onOpenCart}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors relative text-gray-700"
@@ -106,10 +97,6 @@ export default function Navbar({
                     {cartCount}
                   </span>
                 )}
-              </button>
-
-              <button onClick={() => handleNavigate('orders')} className="p-2 hover:bg-gray-100 rounded-full transition-colors hidden sm:block text-gray-700">
-                <User className="w-5 h-5" />
               </button>
 
               <button
@@ -168,11 +155,8 @@ export default function Navbar({
                 ))}
               </div>
 
-              <div className="mt-auto grid grid-cols-2 gap-4">
-                <button onClick={() => handleNavigate('orders')} className="flex items-center justify-center gap-2 py-3 bg-gray-100 rounded-xl font-medium text-gray-700">
-                  <User className="w-4 h-4" /> Account
-                </button>
-                <button onClick={onOpenSearch} className="flex items-center justify-center gap-2 py-3 bg-gray-100 rounded-xl font-medium text-gray-700">
+              <div className="mt-auto">
+                <button onClick={onOpenSearch} className="w-full flex items-center justify-center gap-2 py-3 bg-gray-100 rounded-xl font-medium text-gray-700">
                   <Search className="w-4 h-4" /> Search
                 </button>
               </div>

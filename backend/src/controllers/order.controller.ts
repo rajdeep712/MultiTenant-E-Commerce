@@ -18,8 +18,12 @@ export const getBuyerOrdersController = async (req: Request, res: Response) => {
 
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 30);
+  const storeSlug =
+    typeof req.query.storeSlug === "string" && req.query.storeSlug.trim()
+      ? req.query.storeSlug.trim()
+      : undefined;
 
-  const data = await getBuyerOrders(userId, { page, limit });
+  const data = await getBuyerOrders(userId, { page, limit, storeSlug });
   return res.status(200).json(successResponse("Orders fetched.", data));
 };
 
@@ -33,7 +37,11 @@ export const getBuyerOrderDetailController = async (
   }
 
   const orderNumber = String(req.params.orderNumber);
-  const data = await getBuyerOrderDetail(userId, orderNumber);
+  const storeSlug =
+    typeof req.query.storeSlug === "string" && req.query.storeSlug.trim()
+      ? req.query.storeSlug.trim()
+      : undefined;
+  const data = await getBuyerOrderDetail(userId, orderNumber, storeSlug);
   return res.status(200).json(successResponse("Order fetched.", data));
 };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import AnnouncementBar from "@/templates/aether/sections/AnnouncementBar";
@@ -28,10 +28,12 @@ import {
   nodeProps,
 } from "../layout";
 import { getDefaultAetherNodes } from "../default-layout";
-import { toAetherProduct, type RenderAetherProduct } from "../product-mapper";
+import {
+  firstAvailableVariant,
+  toAetherProduct,
+  type RenderAetherProduct,
+} from "../product-mapper";
 import { useStorefrontContext } from "../storefront-context";
-
-const noop = () => {};
 
 const defaultVariants = (
   product: RenderAetherProduct,
@@ -48,6 +50,7 @@ export default function AetherStorefront({
   mode = "page",
   chromePart = "top",
 }: TemplateRendererProps) {
+  const [announcementOpen, setAnnouncementOpen] = useState(true);
   const {
     page,
     navigate,
@@ -69,7 +72,13 @@ export default function AetherStorefront({
   const renderSection = (name: string, p: Record<string, any>): ReactNode => {
     switch (name) {
       case "AetherAnnouncementBar":
-        return <AnnouncementBar visible onClose={noop} />;
+        return (
+          <AnnouncementBar
+            visible={announcementOpen}
+            onClose={() => setAnnouncementOpen(false)}
+            text={p.text}
+          />
+        );
 
       case "AetherNavbar":
         return (
@@ -152,6 +161,7 @@ export default function AetherStorefront({
               const mapped = product as RenderAetherProduct;
               addToCart(mapped, 1, {
                 selectedVariants: defaultVariants(mapped),
+                variantId: firstAvailableVariant(mapped)?.variantId,
               });
             }}
             onToggleWishlist={(product, event) =>
@@ -260,7 +270,17 @@ export default function AetherStorefront({
 
       case "AetherFooter":
         return (
-          <Footer setActivePage={navigate} logo={p.logo ?? logo} />
+          <Footer
+            setActivePage={navigate}
+            logo={p.logo ?? logo}
+            description={p.description}
+            email={p.email}
+            copyright={p.copyright}
+            explorerLinks={p.explorerLinks}
+            categoryLinks={p.categoryLinks}
+            legalLinks={p.legalLinks}
+            socialLinks={p.socialLinks}
+          />
         );
 
       default:

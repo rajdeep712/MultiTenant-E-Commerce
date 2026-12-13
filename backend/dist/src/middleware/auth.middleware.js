@@ -14,6 +14,18 @@ export const authenticate = (req, res, next) => {
         return res.status(401).json(errorResponse("Invalid or expired access token.", "ACCESS_TOKEN_INVALID", 401));
     }
 };
+export const optionalAuthenticate = (req, _res, next) => {
+    const token = req.cookies.accessToken;
+    if (token) {
+        try {
+            req.user = verifyAccessToken(token);
+        }
+        catch {
+            // Ignore a bad token on public routes.
+        }
+    }
+    next();
+};
 export const requireAdmin = (req, res, next) => {
     if (req.user?.role !== "ADMIN") {
         return res

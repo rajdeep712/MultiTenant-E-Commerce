@@ -3,6 +3,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Minus, Plus, Trash2, ShoppingBag, X } from 'lucide-react';
+import { formatINR } from '@/lib/format';
 import { CartItem } from '../types';
 
 interface CartDrawerProps {
@@ -16,8 +17,10 @@ interface CartDrawerProps {
   onAddSuggested?: (product: any) => void;
 }
 
+const linePrice = (item: CartItem) => item.unitPrice ?? item.product.price;
+
 const cartTotal = (items: CartItem[]) =>
-  items.reduce((total, item) => total + item.product.price * item.quantity, 0);
+  items.reduce((total, item) => total + linePrice(item) * item.quantity, 0);
 
 export default function CartDrawer({
   isOpen,
@@ -79,15 +82,20 @@ export default function CartDrawer({
                 cartItems.map((item) => (
                   <div key={item.id} className="flex gap-4 p-3 bg-gray-50 rounded-2xl border border-gray-200/50">
                     <div className="w-24 h-24 bg-white rounded-xl overflow-hidden flex-shrink-0">
-                      <img src={item.product.image} alt={item.product.name} className="w-full h-full object-cover" />
+                      <img src={item.variantImage ?? item.product.image} alt={item.product.name} className="w-full h-full object-cover" />
                     </div>
                     <div className="flex-1 flex flex-col">
                       <div className="flex justify-between items-start">
                         <div>
                           <h4 className="font-medium text-sm line-clamp-2 pr-2 text-gray-900">{item.product.name}</h4>
                           <p className="text-xs text-gray-500 mt-1">
-                            {item.color && <span className="mr-2">Color: {item.color}</span>}
-                            {item.size && <span>Size: {item.size}</span>}
+                            {item.variantLabel
+                              ? <span>{item.variantLabel}</span>
+                              : <>
+                                  {item.color && <span className="mr-2">Color: {item.color}</span>}
+                                  {item.size && <span>Size: {item.size}</span>}
+                                </>
+                            }
                           </p>
                         </div>
                         <button
@@ -98,7 +106,7 @@ export default function CartDrawer({
                         </button>
                       </div>
                       <div className="mt-auto flex items-center justify-between">
-                        <span className="font-bold text-gray-900">${item.product.price}</span>
+                        <span className="font-bold text-gray-900">{formatINR(linePrice(item))}</span>
                         <div className="flex items-center gap-3 bg-white border rounded-full px-2 py-1">
                           <button
                             onClick={() => onUpdateQuantity(item.id, item.quantity - 1)}
@@ -108,7 +116,7 @@ export default function CartDrawer({
                           </button>
                           <span className="text-sm font-medium w-4 text-center text-gray-900">{item.quantity}</span>
                           <button
-                            onClick={() => onUpdateQuantity(item.id, item.quantity + 1)}
+                            onClick={() => onUpdateQuantity(item.id, Math.min(item.quantity + 1, item.maxQuantity ?? item.quantity + 1))}
                             className="p-1 hover:bg-gray-100 rounded-full text-gray-700"
                           >
                             <Plus className="w-3 h-3" />
@@ -126,7 +134,7 @@ export default function CartDrawer({
                 <div className="space-y-2">
                   <div className="flex justify-between text-gray-500">
                     <span>Subtotal</span>
-                    <span className="text-gray-900 font-medium">${total.toFixed(2)}</span>
+                    <span className="text-gray-900 font-medium">{formatINR(total)}</span>
                   </div>
                   <div className="flex justify-between text-gray-500">
                     <span>Shipping</span>
@@ -134,7 +142,7 @@ export default function CartDrawer({
                   </div>
                   <div className="flex justify-between font-bold text-lg pt-2 border-t border-gray-200 mt-2">
                     <span className="text-gray-900">Total</span>
-                    <span className="text-gray-900">${total.toFixed(2)}</span>
+                    <span className="text-gray-900">{formatINR(total)}</span>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
