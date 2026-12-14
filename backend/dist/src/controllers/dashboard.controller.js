@@ -311,19 +311,20 @@ export const getCustomerMetricsController = async (req, res) => {
 /* -------------------------------------------------------------------------- */
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-/**
- * Returns 00:00 UTC of the current day. Future dates are measured from here.
- */
-const utcTodayStart = () => {
-    const now = new Date();
-    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+/** Analytics ranges use India Standard Time (UTC+05:30, no DST). */
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+/** Returns 00:00 IST of the current IST day, as a UTC instant. */
+const istTodayStart = () => {
+    const wall = new Date(Date.now() + IST_OFFSET_MS);
+    return new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate()) -
+        IST_OFFSET_MS);
 };
 /**
  * Parses optional `?start=YYYY-MM-DD&end=YYYY-MM-DD` query params. When both
  * are absent the full history is used. Sends a 400 response and returns null
  * for malformed / incomplete ranges.
  *
- * Future dates hold no data, so `end` is clamped to today (UTC) and a range
+ * Future dates hold no data, so `end` is clamped to today (IST) and a range
  * that starts after today is rejected.
  */
 const parseAnalyticsRange = (req, res) => {
@@ -343,8 +344,9 @@ const parseAnalyticsRange = (req, res) => {
             .json(errorResponse("Invalid date format. Use YYYY-MM-DD.", "INVALID_DATE_RANGE", 400));
         return null;
     }
-    const start = new Date(`${rawStart}T00:00:00.000Z`);
-    const parsedEnd = new Date(`${rawEnd}T00:00:00.000Z`);
+    // The seller picks IST calendar dates, so each edge is IST midnight.
+    const start = new Date(`${rawStart}T00:00:00.000+05:30`);
+    const parsedEnd = new Date(`${rawEnd}T00:00:00.000+05:30`);
     if (Number.isNaN(start.getTime()) || Number.isNaN(parsedEnd.getTime())) {
         res
             .status(400)
@@ -357,7 +359,7 @@ const parseAnalyticsRange = (req, res) => {
             .json(errorResponse("Start date must be on or before the end date.", "INVALID_DATE_RANGE", 400));
         return null;
     }
-    const today = utcTodayStart();
+    const today = istTodayStart();
     if (start > today) {
         res
             .status(400)

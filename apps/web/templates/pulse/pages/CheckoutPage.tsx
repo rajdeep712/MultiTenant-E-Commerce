@@ -47,7 +47,7 @@ export default function CheckoutPage({ cartItems, onOrderPlaced, onBack }: Check
       setStep('confirmation');
       onOrderPlaced({
         id: 'ORD-' + Math.floor(Math.random() * 900000 + 100000),
-        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Kolkata' }),
         status: 'Processing',
         items: cartItems,
         total: finalTotal,

@@ -441,13 +441,15 @@ interface ParsedRange {
   endExclusive: Date | null;
 }
 
-/**
- * Returns 00:00 UTC of the current day. Future dates are measured from here.
- */
-const utcTodayStart = (): Date => {
-  const now = new Date();
+/** Analytics ranges use India Standard Time (UTC+05:30, no DST). */
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** Returns 00:00 IST of the current IST day, as a UTC instant. */
+const istTodayStart = (): Date => {
+  const wall = new Date(Date.now() + IST_OFFSET_MS);
   return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate()) -
+      IST_OFFSET_MS,
   );
 };
 
@@ -456,7 +458,7 @@ const utcTodayStart = (): Date => {
  * are absent the full history is used. Sends a 400 response and returns null
  * for malformed / incomplete ranges.
  *
- * Future dates hold no data, so `end` is clamped to today (UTC) and a range
+ * Future dates hold no data, so `end` is clamped to today (IST) and a range
  * that starts after today is rejected.
  */
 const parseAnalyticsRange = (
@@ -494,8 +496,9 @@ const parseAnalyticsRange = (
     return null;
   }
 
-  const start = new Date(`${rawStart}T00:00:00.000Z`);
-  const parsedEnd = new Date(`${rawEnd}T00:00:00.000Z`);
+  // The seller picks IST calendar dates, so each edge is IST midnight.
+  const start = new Date(`${rawStart}T00:00:00.000+05:30`);
+  const parsedEnd = new Date(`${rawEnd}T00:00:00.000+05:30`);
 
   if (Number.isNaN(start.getTime()) || Number.isNaN(parsedEnd.getTime())) {
     res
@@ -523,7 +526,7 @@ const parseAnalyticsRange = (
     return null;
   }
 
-  const today = utcTodayStart();
+  const today = istTodayStart();
 
   if (start > today) {
     res

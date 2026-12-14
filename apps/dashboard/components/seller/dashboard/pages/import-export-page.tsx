@@ -54,6 +54,7 @@ const formatDate = (value: string) =>
   new Date(value).toLocaleString("en-IN", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Kolkata",
   });
 
 const STATUS_META: Record<

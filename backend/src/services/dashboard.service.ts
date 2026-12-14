@@ -1628,11 +1628,42 @@ const MONTHS_SHORT = [
 
 const ANALYTICS_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-const utcDayStart = (d: Date): Date =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+/**
+ * Analytics days, weeks, months and hours follow India Standard Time
+ * (UTC+05:30). The database still stores UTC; these helpers only move the
+ * day, month and hour edges. A mobile-friendly constant offset is used on
+ * purpose: India has no daylight saving time.
+ */
+export const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+export const IST_TIME_ZONE = "Asia/Kolkata";
 
-const dayAfter = (d: Date): Date =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1));
+/** Same instant, moved 5.5 hours ahead so UTC parts read as the IST clock. */
+const toIstWallClock = (d: Date): Date =>
+  new Date(d.getTime() + IST_OFFSET_MS);
+
+/** Turns an IST wall-clock date back into the real UTC instant. */
+const fromIstWallClock = (d: Date): Date =>
+  new Date(d.getTime() - IST_OFFSET_MS);
+
+/** Start of the IST day that contains `d`, as a UTC instant. */
+const istDayStart = (d: Date): Date => {
+  const wall = toIstWallClock(d);
+  return fromIstWallClock(
+    new Date(
+      Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate()),
+    ),
+  );
+};
+
+/** Start of the next IST day, as a UTC instant. */
+const istDayAfter = (d: Date): Date =>
+  new Date(istDayStart(d).getTime() + DAY_MS);
+
+/** `YYYY-MM-DD` key of an IST wall-clock date. */
+const istDateKey = (wall: Date): string =>
+  `${wall.getUTCFullYear()}-${pad(wall.getUTCMonth() + 1)}-${pad(
+    wall.getUTCDate(),
+  )}`;
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
@@ -1675,8 +1706,8 @@ export const resolveAnalyticsRange = async (
   ]);
 
   const earliest = orderAgg._min.createdAt ?? statAgg._min.date ?? new Date();
-  const rangeStart = utcDayStart(earliest);
-  const rangeEnd = dayAfter(new Date());
+  const rangeStart = istDayStart(earliest);
+  const rangeEnd = istDayAfter(new Date());
   const days = Math.max(
     1,
     Math.round((rangeEnd.getTime() - rangeStart.getTime()) / DAY_MS),
@@ -1716,15 +1747,21 @@ const buildBuckets = (
 ): Bucket[] => {
   const buckets: Bucket[] = [];
 
+  // Build the edges on the IST clock, then convert back to UTC instants.
+  const wallStart = toIstWallClock(start);
+  const wallEnd = toIstWallClock(endExclusive);
+
   if (granularity === "month") {
-    let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-    while (cursor < endExclusive) {
+    let cursor = new Date(
+      Date.UTC(wallStart.getUTCFullYear(), wallStart.getUTCMonth(), 1),
+    );
+    while (cursor < wallEnd) {
       const next = new Date(
         Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1),
       );
       buckets.push({
-        start: cursor < start ? start : cursor,
-        endExclusive: next,
+        start: fromIstWallClock(cursor < wallStart ? wallStart : cursor),
+        endExclusive: fromIstWallClock(next),
         label: formatMonthLabel(cursor),
         date: `${cursor.getUTCFullYear()}-${pad(cursor.getUTCMonth() + 1)}-01`,
       });
@@ -1734,15 +1771,15 @@ const buildBuckets = (
   }
 
   const step = granularity === "week" ? 7 * DAY_MS : DAY_MS;
-  let cursor = new Date(start);
-  while (cursor < endExclusive) {
+  let cursor = new Date(wallStart);
+  while (cursor < wallEnd) {
     let next = new Date(cursor.getTime() + step);
-    if (next > endExclusive) next = endExclusive;
+    if (next > wallEnd) next = wallEnd;
     buckets.push({
-      start: cursor,
-      endExclusive: next,
-      label: granularity === "week" ? `${formatDayLabel(cursor)}` : formatDayLabel(cursor),
-      date: cursor.toISOString().slice(0, 10),
+      start: fromIstWallClock(cursor),
+      endExclusive: fromIstWallClock(next),
+      label: formatDayLabel(cursor),
+      date: istDateKey(cursor),
     });
     cursor = next;
   }
@@ -2064,7 +2101,7 @@ export const getAnalyticsWeekday = async (
   }));
 
   for (const order of orders) {
-    const index = (order.createdAt.getUTCDay() + 6) % 7;
+    const index = (toIstWallClock(order.createdAt).getUTCDay() + 6) % 7;
     days[index].orders += 1;
     if (
       order.status !== "CANCELLED" &&
@@ -2480,7 +2517,7 @@ export const getAnalyticsSalesHours = async (
   }));
 
   for (const order of orders) {
-    const point = points[order.createdAt.getUTCHours()];
+    const point = points[toIstWallClock(order.createdAt).getUTCHours()];
     point.orders += 1;
     if (
       order.status !== "CANCELLED" &&

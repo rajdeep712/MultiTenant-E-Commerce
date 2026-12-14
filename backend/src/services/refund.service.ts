@@ -307,7 +307,12 @@ export const initiateOrderRefund = async (
       throw new AppError(
         `The return window closed on ${returnDeadline.toLocaleDateString(
           "en-IN",
-          { day: "numeric", month: "short", year: "numeric" },
+          {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "Asia/Kolkata",
+          },
         )}.`,
         "RETURN_WINDOW_EXPIRED",
         409,
@@ -617,7 +622,12 @@ export const initiateItemRefund = async (
     throw new AppError(
       `The return window for this item closed on ${returnDeadline.toLocaleDateString(
         "en-IN",
-        { day: "numeric", month: "short", year: "numeric" },
+        {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "Asia/Kolkata",
+        },
       )}.`,
       "RETURN_WINDOW_EXPIRED",
       409,

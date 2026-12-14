@@ -49,6 +49,7 @@ const formatReviewDate = (value: string): string => {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+    timeZone: 'Asia/Kolkata',
   });
 };
 

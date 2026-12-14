@@ -1,3 +1,6 @@
+/** Dates always show India Standard Time, whatever the viewer's device zone. */
+export const DISPLAY_TIME_ZONE = "Asia/Kolkata";
+
 const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
 export const formatCurrency = (value: number): string =>
@@ -29,6 +32,7 @@ export const formatDate = (iso: string): string => {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: DISPLAY_TIME_ZONE,
   });
 };
 
@@ -41,6 +45,7 @@ export const formatDateTime = (iso: string): string => {
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: DISPLAY_TIME_ZONE,
   });
 };
 

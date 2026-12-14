@@ -168,11 +168,14 @@ const PAYMENT_METHOD_COPY: Record<string, string> = {
   banktransfer: "Bank transfer",
 };
 
+const TIME_ZONE = "Asia/Kolkata";
+
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: TIME_ZONE,
   });
 
 const formatDateTime = (value: string) =>
@@ -182,6 +185,7 @@ const formatDateTime = (value: string) =>
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: TIME_ZONE,
   });
 
 const copyValue = async (value: string) => {

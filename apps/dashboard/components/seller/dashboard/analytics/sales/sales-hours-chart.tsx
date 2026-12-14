@@ -29,7 +29,7 @@ export function SalesHoursChart({ query }: { query: string }) {
 
   return (
     <ChartCard
-      title="Sales by Hour (UTC)"
+      title="Sales by Hour (IST)"
       badge={
         hasData ? (
           <span className="text-[10px] font-medium text-muted-foreground">
@@ -78,7 +78,7 @@ export function SalesHoursChart({ query }: { query: string }) {
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
               cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-              labelFormatter={(label) => `${label}:00–${label}:59 UTC`}
+              labelFormatter={(label) => `${label}:00–${label}:59 IST`}
               formatter={(value, _name, item) => [
                 `${formatCurrency(Number(value))} · ${formatNumber(
                   item?.payload?.orders ?? 0,

@@ -189,7 +189,10 @@ export function ReviewApprovedStep({
             {info.processedAt && (
               <>
                 {" "}
-                · Processed: {new Date(info.processedAt).toLocaleDateString()}
+                · Processed:{" "}
+                {new Date(info.processedAt).toLocaleDateString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                })}
               </>
             )}
           </div>
@@ -510,7 +513,7 @@ export function PreviousSubmissions({
                 {viewingSubmission.submittedAt && (
                   <div className="flex items-center gap-2">
                     <span className="text-muted-foreground">Submitted on:</span>
-                    <span>{new Date(viewingSubmission.submittedAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</span>
+                    <span>{new Date(viewingSubmission.submittedAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Kolkata" })}</span>
                   </div>
                 )}
 
@@ -518,7 +521,7 @@ export function PreviousSubmissions({
                 {viewingSubmission.processedAt && (
                   <div className="flex items-center gap-2">
                     <span className="text-muted-foreground">Verified at:</span>
-                    <span>{new Date(viewingSubmission.processedAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</span>
+                    <span>{new Date(viewingSubmission.processedAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Kolkata" })}</span>
                   </div>
                 )}
 

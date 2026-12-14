@@ -62,7 +62,7 @@ export default function CheckoutPage({
     setTimeout(() => {
       const newOrder: Order = {
         id: orderId,
-        date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+        date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Kolkata' }),
         total: total,
         items: [...cartItems],
         status: 'Processing',

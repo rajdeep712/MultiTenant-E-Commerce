@@ -101,11 +101,14 @@ const REFUND_COPY: Record<string, string> = {
   CANCELLED: "Refund cancelled",
 };
 
+const TIME_ZONE = "Asia/Kolkata";
+
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: TIME_ZONE,
   });
 
 const formatDateTime = (value: string) =>
@@ -115,6 +118,7 @@ const formatDateTime = (value: string) =>
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: TIME_ZONE,
   });
 
 const paymentCopy = (order: BuyerOrder) => {
