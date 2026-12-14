@@ -115,6 +115,8 @@ export interface TopCustomer {
   email: string;
   orders: number;
   revenue: number;
+  averageOrderValue: number;
+  lastOrderAt: string | null;
 }
 
 export interface AnalyticsTopCustomers {
@@ -122,10 +124,199 @@ export interface AnalyticsTopCustomers {
   customers: TopCustomer[];
 }
 
+export interface ProductAnalyticsRow {
+  productGroupId: string;
+  title: string;
+  brand: string;
+  category: string;
+  image: string | null;
+  unitsSold: number;
+  revenue: number;
+  productViews: number;
+  productClicks: number;
+  clickedVisitors: number;
+}
+
+export interface ProductCategoryRow {
+  category: string;
+  revenue: number;
+  unitsSold: number;
+  productViews: number;
+  productClicks: number;
+}
+
+export interface AnalyticsProductSummary {
+  range: RangeMeta;
+  productRevenue: AnalyticsMetric;
+  unitsSold: AnalyticsMetric;
+  productsSold: AnalyticsMetric;
+  averageUnitsPerOrder: AnalyticsMetric;
+  productViews: AnalyticsMetric;
+  productClicks: AnalyticsMetric;
+  clickedVisitors: AnalyticsMetric;
+  viewToClickRate: AnalyticsMetric;
+  products: ProductAnalyticsRow[];
+  categories: ProductCategoryRow[];
+}
+
+export interface CustomerValueBand {
+  label: string;
+  customers: number;
+}
+
+export interface AnalyticsCustomerSummary {
+  range: RangeMeta;
+  customers: AnalyticsMetric;
+  newCustomers: AnalyticsMetric;
+  returningCustomers: AnalyticsMetric;
+  repeatRate: AnalyticsMetric;
+  revenue: AnalyticsMetric;
+  revenuePerCustomer: AnalyticsMetric;
+  ordersPerCustomer: AnalyticsMetric;
+  averageOrderValue: AnalyticsMetric;
+  valueBands: CustomerValueBand[];
+}
+
 export interface SalesOriginRow {
   origin: string;
   orders: number;
   revenue: number;
+}
+
+export type AnalyticsChannelName = "MARKETPLACE" | "STOREFRONT";
+
+export interface ChannelEngagementRow {
+  channel: AnalyticsChannelName;
+  visitors: number;
+  sessions: number;
+  pageViews: number;
+  productViews: number;
+  productClicks: number;
+}
+
+export interface ProductEngagementRow {
+  productGroupId: string;
+  title: string;
+  brand: string;
+  image: string | null;
+  productViews: number;
+  productClicks: number;
+  clickedVisitors: number;
+}
+
+export interface SourceEngagementRow {
+  source: string;
+  visitors: number;
+  sessions: number;
+  pageViews: number;
+  productViews: number;
+  productClicks: number;
+  bounceRate: number;
+}
+
+export interface CampaignEngagementRow {
+  campaign: string;
+  visitors: number;
+  sessions: number;
+  productClicks: number;
+}
+
+export interface AnalyticsVisitors {
+  range: RangeMeta;
+  visitors: AnalyticsMetric;
+  sessions: AnalyticsMetric;
+  pageViews: AnalyticsMetric;
+  productViews: AnalyticsMetric;
+  productClicks: AnalyticsMetric;
+  storefrontOpens: AnalyticsMetric;
+  bounceRate: AnalyticsMetric;
+  averageSessionSeconds: AnalyticsMetric;
+  byChannel: ChannelEngagementRow[];
+  topProducts: ProductEngagementRow[];
+}
+
+export interface TrafficSourcesSummary {
+  visitors: AnalyticsMetric;
+  sessions: AnalyticsMetric;
+  pageViews: AnalyticsMetric;
+  productViews: AnalyticsMetric;
+  productClicks: AnalyticsMetric;
+  bounceRate: AnalyticsMetric;
+}
+
+export interface AnalyticsTrafficSources {
+  range: RangeMeta;
+  summary: TrafficSourcesSummary;
+  sources: SourceEngagementRow[];
+  campaigns: CampaignEngagementRow[];
+  byChannel: ChannelEngagementRow[];
+}
+
+export interface StorefrontPageRow {
+  path: string;
+  visitors: number;
+  pageViews: number;
+}
+
+export interface StorefrontSourceRow {
+  source: string;
+  visitors: number;
+  sessions: number;
+}
+
+export interface StorefrontTrafficPoint {
+  date: string;
+  label: string;
+  visitors: number;
+  pageViews: number;
+  productViews: number;
+  productClicks: number;
+}
+
+export interface AnalyticsStorefront {
+  range: RangeMeta;
+  granularity: AnalyticsGranularity;
+  storefrontOpens: AnalyticsMetric;
+  visitors: AnalyticsMetric;
+  sessions: AnalyticsMetric;
+  pageViews: AnalyticsMetric;
+  productViews: AnalyticsMetric;
+  productClicks: AnalyticsMetric;
+  bounceRate: AnalyticsMetric;
+  averageSessionSeconds: AnalyticsMetric;
+  clickedVisitorRate: AnalyticsMetric;
+  byChannel: ChannelEngagementRow[];
+  topPages: StorefrontPageRow[];
+  topProducts: ProductEngagementRow[];
+  sources: StorefrontSourceRow[];
+  points: StorefrontTrafficPoint[];
+}
+
+export interface DailyTrafficPoint {
+  date: string;
+  label: string;
+  visitors: number;
+  pageViews: number;
+  storefrontVisitors: number;
+  storefrontPageViews: number;
+  orders: number;
+  revenue: number;
+}
+
+export interface AnalyticsDailyStats {
+  range: RangeMeta;
+  granularity: AnalyticsGranularity;
+  points: DailyTrafficPoint[];
+}
+
+export interface SalesOriginPerformance extends SalesOriginRow {
+  netRevenue: number;
+  averageOrderValue: number;
+  unitsSold: number;
+  discountTotal: number;
+  refundedAmount: number;
+  cancelledOrders: number;
+  cancellationRate: number;
 }
 
 export interface SalesPaymentMethodRow {
@@ -152,7 +343,7 @@ export interface AnalyticsSalesSummary {
   refundedAmount: AnalyticsMetric;
   cancellationRate: AnalyticsMetric;
   refundRate: AnalyticsMetric;
-  byOrigin: SalesOriginRow[];
+  byOrigin: SalesOriginPerformance[];
   paymentMethods: SalesPaymentMethodRow[];
   discounts: SalesDiscountSummary;
 }

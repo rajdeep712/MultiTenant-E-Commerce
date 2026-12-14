@@ -16,16 +16,25 @@ import { formatNumber } from "@/lib/format";
 import type { AnalyticsTraffic } from "@/lib/analytics-types";
 import { AXIS_TICK, ChartCard, TOOLTIP_STYLE, compactNumber } from "./shared";
 
-const SERIES = [
+const ALL_SERIES = [
   { key: "visitors", label: "Visitors", color: "var(--chart-1)" },
   { key: "pageViews", label: "Page views", color: "var(--chart-2)" },
   { key: "orders", label: "Orders", color: "var(--chart-3)" },
 ] as const;
 
-export function TrafficChart({ query }: { query: string }) {
+export function TrafficChart({
+  query,
+  showOrders = true,
+}: {
+  query: string;
+  showOrders?: boolean;
+}) {
   const { data, loading, error, retry } = useWidget<AnalyticsTraffic>(
     `/dashboard/analytics/traffic${query}`,
   );
+  const SERIES = showOrders
+    ? ALL_SERIES
+    : ALL_SERIES.filter((series) => series.key !== "orders");
 
   const badge = (
     <Badge variant="secondary" className="text-[10px] capitalize">

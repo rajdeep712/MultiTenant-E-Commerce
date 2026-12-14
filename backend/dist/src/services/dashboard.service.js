@@ -1,5 +1,6 @@
 import prisma from "../db/prisma.js";
 import { initiateOrderRefund } from "./refund.service.js";
+import { loadStoreDailyStats, } from "./storeDailyStat.service.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXCLUDED_REVENUE_STATUSES = ["CANCELLED", "RETURNED"];
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -72,7 +73,7 @@ export const getDashboardStats = async (storeId) => {
     const now = new Date();
     const last30 = daysAgo(30, now);
     const prev60 = daysAgo(60, now);
-    const [revenueAll, revenue30, revenuePrev30, ordersAll, orders30, ordersPrev30, visitors30Agg, visitorsPrev30Agg,] = await Promise.all([
+    const [revenueAll, revenue30, revenuePrev30, ordersAll, orders30, ordersPrev30, visitors30Rows, visitorsPrev30Rows,] = await Promise.all([
         sumOrderRevenue(storeId),
         sumOrderRevenue(storeId, last30),
         sumOrderRevenue(storeId, prev60, last30),
@@ -81,17 +82,19 @@ export const getDashboardStats = async (storeId) => {
         prisma.order.count({
             where: { storeId, createdAt: { gte: prev60, lt: last30 } },
         }),
-        prisma.storeDailyStat.aggregate({
-            where: { storeId, date: { gte: last30 } },
-            _sum: { visitors: true },
+        prisma.storeAnalyticsEvent.findMany({
+            where: { storeId, createdAt: { gte: last30 } },
+            distinct: ["visitorId"],
+            select: { visitorId: true },
         }),
-        prisma.storeDailyStat.aggregate({
-            where: { storeId, date: { gte: prev60, lt: last30 } },
-            _sum: { visitors: true },
+        prisma.storeAnalyticsEvent.findMany({
+            where: { storeId, createdAt: { gte: prev60, lt: last30 } },
+            distinct: ["visitorId"],
+            select: { visitorId: true },
         }),
     ]);
-    const visitors30 = visitors30Agg._sum.visitors ?? 0;
-    const visitorsPrev30 = visitorsPrev30Agg._sum.visitors ?? 0;
+    const visitors30 = visitors30Rows.length;
+    const visitorsPrev30 = visitorsPrev30Rows.length;
     const conversion30 = visitors30 > 0 ? (orders30 / visitors30) * 100 : 0;
     const conversionPrev30 = visitorsPrev30 > 0 ? (ordersPrev30 / visitorsPrev30) * 100 : 0;
     return {
@@ -1023,14 +1026,14 @@ export const resolveAnalyticsRange = async (storeId, start, endExclusive) => {
             prevEnd: start,
         };
     }
-    const [orderAgg, statAgg] = await Promise.all([
+    const [orderAgg, eventAgg] = await Promise.all([
         prisma.order.aggregate({ where: { storeId }, _min: { createdAt: true } }),
-        prisma.storeDailyStat.aggregate({
+        prisma.storeAnalyticsEvent.aggregate({
             where: { storeId },
-            _min: { date: true },
+            _min: { createdAt: true },
         }),
     ]);
-    const earliest = orderAgg._min.createdAt ?? statAgg._min.date ?? new Date();
+    const earliest = orderAgg._min.createdAt ?? eventAgg._min.createdAt ?? new Date();
     const rangeStart = istDayStart(earliest);
     const rangeEnd = istDayAfter(new Date());
     const days = Math.max(1, Math.round((rangeEnd.getTime() - rangeStart.getTime()) / DAY_MS));
@@ -1093,6 +1096,278 @@ const bucketIndex = (buckets, date) => {
         }
     }
     return -1;
+};
+const analyticsMetric = (value, previous) => ({
+    value,
+    change: previous == null ? null : pctChange(value, previous),
+});
+const emptyChannel = () => ({
+    visitorIds: new Set(),
+    sessionIds: new Set(),
+    pageViews: 0,
+    productViews: 0,
+    productClicks: 0,
+});
+const emptySource = () => ({
+    visitorIds: new Set(),
+    sessionIds: new Set(),
+    sessionPageViews: new Map(),
+    pageViews: 0,
+    productViews: 0,
+    productClicks: 0,
+});
+const emptyEventAccumulator = () => ({
+    visitorIds: new Set(),
+    sessions: new Map(),
+    pageViews: 0,
+    productViews: 0,
+    productClicks: 0,
+    productClickVisitorIds: new Set(),
+    storefrontOpenSessions: new Set(),
+    channels: new Map(),
+    sources: new Map(),
+    pages: new Map(),
+    products: new Map(),
+    campaigns: new Map(),
+});
+const loadAnalyticsEvents = (storeId, gte, lt, channel) => prisma.storeAnalyticsEvent.findMany({
+    where: {
+        storeId,
+        createdAt: { gte, lt },
+        ...(channel ? { channel } : {}),
+    },
+    select: {
+        type: true,
+        channel: true,
+        visitorId: true,
+        sessionId: true,
+        path: true,
+        productGroupId: true,
+        source: true,
+        utmCampaign: true,
+        createdAt: true,
+    },
+});
+const accumulateEvents = (events) => {
+    const scope = emptyEventAccumulator();
+    for (const event of events) {
+        const time = event.createdAt.getTime();
+        scope.visitorIds.add(event.visitorId);
+        const session = scope.sessions.get(event.sessionId) ?? {
+            first: time,
+            last: time,
+            pageViews: 0,
+        };
+        session.first = Math.min(session.first, time);
+        session.last = Math.max(session.last, time);
+        if (event.type === "PAGE_VIEW")
+            session.pageViews += 1;
+        scope.sessions.set(event.sessionId, session);
+        const channel = scope.channels.get(event.channel) ?? emptyChannel();
+        channel.visitorIds.add(event.visitorId);
+        channel.sessionIds.add(event.sessionId);
+        const sourceKey = event.source || "direct";
+        const source = scope.sources.get(sourceKey) ?? emptySource();
+        source.visitorIds.add(event.visitorId);
+        source.sessionIds.add(event.sessionId);
+        if (event.type === "PAGE_VIEW") {
+            scope.pageViews += 1;
+            channel.pageViews += 1;
+            source.pageViews += 1;
+            const sessionViews = source.sessionPageViews.get(event.sessionId) ?? 0;
+            source.sessionPageViews.set(event.sessionId, sessionViews + 1);
+            const page = scope.pages.get(event.path) ?? {
+                visitorIds: new Set(),
+                pageViews: 0,
+            };
+            page.visitorIds.add(event.visitorId);
+            page.pageViews += 1;
+            scope.pages.set(event.path, page);
+            if (event.channel === "STOREFRONT") {
+                scope.storefrontOpenSessions.add(event.sessionId);
+            }
+        }
+        else if (event.type === "PRODUCT_VIEW") {
+            scope.productViews += 1;
+            channel.productViews += 1;
+            source.productViews += 1;
+        }
+        else {
+            scope.productClicks += 1;
+            scope.productClickVisitorIds.add(event.visitorId);
+            channel.productClicks += 1;
+            source.productClicks += 1;
+        }
+        scope.channels.set(event.channel, channel);
+        scope.sources.set(sourceKey, source);
+        if (event.productGroupId) {
+            const product = scope.products.get(event.productGroupId) ?? {
+                productViews: 0,
+                productClicks: 0,
+                clickedVisitorIds: new Set(),
+            };
+            if (event.type === "PRODUCT_VIEW") {
+                product.productViews += 1;
+            }
+            else if (event.type === "PRODUCT_CLICK") {
+                product.productClicks += 1;
+                product.clickedVisitorIds.add(event.visitorId);
+            }
+            scope.products.set(event.productGroupId, product);
+        }
+        if (event.utmCampaign) {
+            const campaign = scope.campaigns.get(event.utmCampaign) ?? {
+                visitorIds: new Set(),
+                sessionIds: new Set(),
+                productClicks: 0,
+            };
+            campaign.visitorIds.add(event.visitorId);
+            campaign.sessionIds.add(event.sessionId);
+            if (event.type === "PRODUCT_CLICK")
+                campaign.productClicks += 1;
+            scope.campaigns.set(event.utmCampaign, campaign);
+        }
+    }
+    return scope;
+};
+const bounceRateOf = (sessions) => {
+    const withPageViews = [...sessions.values()].filter((session) => session.pageViews > 0);
+    if (withPageViews.length === 0)
+        return 0;
+    const bounced = withPageViews.filter((session) => session.pageViews === 1).length;
+    return round2((bounced / withPageViews.length) * 100);
+};
+const averageSessionSecondsOf = (sessions) => {
+    if (sessions.size === 0)
+        return 0;
+    let totalMs = 0;
+    for (const session of sessions.values()) {
+        totalMs += Math.max(0, session.last - session.first);
+    }
+    return round2(totalMs / sessions.size / 1000);
+};
+const buildChannelRows = (scope) => [...scope.channels.entries()]
+    .map(([channel, row]) => ({
+    channel,
+    visitors: row.visitorIds.size,
+    sessions: row.sessionIds.size,
+    pageViews: row.pageViews,
+    productViews: row.productViews,
+    productClicks: row.productClicks,
+}))
+    .sort((a, b) => b.visitors - a.visitors);
+const buildSourceRows = (scope) => [...scope.sources.entries()]
+    .map(([source, row]) => ({
+    source,
+    visitors: row.visitorIds.size,
+    sessions: row.sessionIds.size,
+    pageViews: row.pageViews,
+    productViews: row.productViews,
+    productClicks: row.productClicks,
+    bounceRate: bounceRateOf(new Map([...row.sessionPageViews.entries()].map(([sessionId, pageViews]) => [
+        sessionId,
+        { first: 0, last: 0, pageViews },
+    ]))),
+}))
+    .sort((a, b) => b.visitors - a.visitors || b.sessions - a.sessions);
+const buildCampaignRows = (scope) => [...scope.campaigns.entries()]
+    .map(([campaign, row]) => ({
+    campaign,
+    visitors: row.visitorIds.size,
+    sessions: row.sessionIds.size,
+    productClicks: row.productClicks,
+}))
+    .sort((a, b) => b.visitors - a.visitors || b.productClicks - a.productClicks)
+    .slice(0, 6);
+const buildTopPages = (scope, limit = 6) => [...scope.pages.entries()]
+    .map(([path, row]) => ({
+    path,
+    visitors: row.visitorIds.size,
+    pageViews: row.pageViews,
+}))
+    .sort((a, b) => b.pageViews - a.pageViews || b.visitors - a.visitors)
+    .slice(0, limit);
+const buildStorefrontSources = (scope, limit = 5) => [...scope.sources.entries()]
+    .map(([source, row]) => ({
+    source,
+    visitors: row.visitorIds.size,
+    sessions: row.sessionIds.size,
+}))
+    .sort((a, b) => b.sessions - a.sessions || b.visitors - a.visitors)
+    .slice(0, limit);
+const buildProductRows = async (storeId, scope, limit = 5) => {
+    const ranked = [...scope.products.entries()]
+        .map(([productGroupId, row]) => ({
+        productGroupId,
+        productViews: row.productViews,
+        productClicks: row.productClicks,
+        clickedVisitors: row.clickedVisitorIds.size,
+    }))
+        .sort((a, b) => b.productViews - a.productViews || b.productClicks - a.productClicks)
+        .slice(0, limit);
+    if (ranked.length === 0)
+        return [];
+    const groups = await prisma.productGroup.findMany({
+        where: { storeId, id: { in: ranked.map((row) => row.productGroupId) } },
+        select: {
+            id: true,
+            title: true,
+            brand: true,
+            variants: {
+                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                take: 1,
+                select: {
+                    images: {
+                        orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
+                        take: 1,
+                        select: { url: true },
+                    },
+                },
+            },
+        },
+    });
+    const groupMap = new Map(groups.map((group) => [group.id, group]));
+    return ranked.map((row) => {
+        const group = groupMap.get(row.productGroupId);
+        return {
+            ...row,
+            title: group?.title ?? "Product",
+            brand: group?.brand ?? "",
+            image: group?.variants[0]?.images[0]?.url ?? null,
+        };
+    });
+};
+const buildStorefrontTrend = (events, range) => {
+    const granularity = chooseGranularity(range.days);
+    const buckets = buildBuckets(range.start, range.endExclusive, granularity);
+    const points = buckets.map((bucket) => ({
+        date: bucket.date,
+        label: bucket.label,
+        visitors: 0,
+        pageViews: 0,
+        productViews: 0,
+        productClicks: 0,
+    }));
+    const visitors = buckets.map(() => new Set());
+    for (const event of events) {
+        const index = bucketIndex(buckets, event.createdAt);
+        if (index < 0)
+            continue;
+        visitors[index].add(event.visitorId);
+        if (event.type === "PAGE_VIEW") {
+            points[index].pageViews += 1;
+        }
+        else if (event.type === "PRODUCT_VIEW") {
+            points[index].productViews += 1;
+        }
+        else {
+            points[index].productClicks += 1;
+        }
+    }
+    points.forEach((point, index) => {
+        point.visitors = visitors[index].size;
+    });
+    return { granularity, points };
 };
 const computeOverviewWindow = async (storeId, gte, lt) => {
     const [orders, unitsAgg] = await Promise.all([
@@ -1160,15 +1435,12 @@ export const getAnalyticsRevenueTrend = async (storeId, start, endExclusive) => 
     const range = await resolveAnalyticsRange(storeId, start, endExclusive);
     const granularity = chooseGranularity(range.days);
     const buckets = buildBuckets(range.start, range.endExclusive, granularity);
-    const [orders, stats] = await Promise.all([
+    const [orders, events] = await Promise.all([
         prisma.order.findMany({
             where: { storeId, createdAt: { gte: range.start, lt: range.endExclusive } },
             select: { createdAt: true, totalAmount: true, status: true },
         }),
-        prisma.storeDailyStat.findMany({
-            where: { storeId, date: { gte: range.start, lt: range.endExclusive } },
-            select: { date: true, visitors: true },
-        }),
+        loadAnalyticsEvents(storeId, range.start, range.endExclusive),
     ]);
     const points = buckets.map((bucket) => ({
         date: bucket.date,
@@ -1177,6 +1449,7 @@ export const getAnalyticsRevenueTrend = async (storeId, start, endExclusive) => 
         orders: 0,
         visitors: 0,
     }));
+    const visitorIds = buckets.map(() => new Set());
     for (const order of orders) {
         const index = bucketIndex(buckets, order.createdAt);
         if (index < 0)
@@ -1187,24 +1460,23 @@ export const getAnalyticsRevenueTrend = async (storeId, start, endExclusive) => 
             points[index].revenue += Number(order.totalAmount);
         }
     }
-    for (const stat of stats) {
-        const index = bucketIndex(buckets, stat.date);
+    for (const event of events) {
+        const index = bucketIndex(buckets, event.createdAt);
         if (index >= 0)
-            points[index].visitors += stat.visitors;
+            visitorIds[index].add(event.visitorId);
     }
-    for (const point of points)
+    points.forEach((point, index) => {
+        point.visitors = visitorIds[index].size;
         point.revenue = round2(point.revenue);
+    });
     return { range: serializeRange(range), granularity, points };
 };
 export const getAnalyticsTraffic = async (storeId, start, endExclusive) => {
     const range = await resolveAnalyticsRange(storeId, start, endExclusive);
     const granularity = chooseGranularity(range.days);
     const buckets = buildBuckets(range.start, range.endExclusive, granularity);
-    const [stats, orders] = await Promise.all([
-        prisma.storeDailyStat.findMany({
-            where: { storeId, date: { gte: range.start, lt: range.endExclusive } },
-            select: { date: true, visitors: true, pageViews: true },
-        }),
+    const [events, orders] = await Promise.all([
+        loadAnalyticsEvents(storeId, range.start, range.endExclusive),
         prisma.order.findMany({
             where: { storeId, createdAt: { gte: range.start, lt: range.endExclusive } },
             select: { createdAt: true },
@@ -1217,18 +1489,23 @@ export const getAnalyticsTraffic = async (storeId, start, endExclusive) => {
         pageViews: 0,
         orders: 0,
     }));
-    for (const stat of stats) {
-        const index = bucketIndex(buckets, stat.date);
+    const visitorIds = buckets.map(() => new Set());
+    for (const event of events) {
+        const index = bucketIndex(buckets, event.createdAt);
         if (index < 0)
             continue;
-        points[index].visitors += stat.visitors;
-        points[index].pageViews += stat.pageViews;
+        visitorIds[index].add(event.visitorId);
+        if (event.type === "PAGE_VIEW")
+            points[index].pageViews += 1;
     }
     for (const order of orders) {
         const index = bucketIndex(buckets, order.createdAt);
         if (index >= 0)
             points[index].orders += 1;
     }
+    points.forEach((point, index) => {
+        point.visitors = visitorIds[index].size;
+    });
     return { range: serializeRange(range), granularity, points };
 };
 export const getAnalyticsBreakdown = async (storeId, start, endExclusive) => {
@@ -1321,6 +1598,196 @@ export const getAnalyticsTopProducts = async (storeId, start, endExclusive, limi
         .sort((a, b) => b.revenue - a.revenue)
         .slice(0, limit);
     return { range: serializeRange(range), products };
+};
+const computeProductWindow = async (storeId, gte, lt) => {
+    const [validOrders, grouped, productEvents] = await Promise.all([
+        prisma.order.count({
+            where: {
+                storeId,
+                createdAt: { gte, lt },
+                status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
+            },
+        }),
+        prisma.orderItem.groupBy({
+            by: ["variantId"],
+            where: {
+                variantId: { not: null },
+                order: {
+                    storeId,
+                    createdAt: { gte, lt },
+                    status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
+                },
+            },
+            _sum: { quantity: true, total: true },
+        }),
+        prisma.storeAnalyticsEvent.findMany({
+            where: {
+                storeId,
+                createdAt: { gte, lt },
+                type: { in: ["PRODUCT_VIEW", "PRODUCT_CLICK"] },
+            },
+            select: {
+                type: true,
+                visitorId: true,
+                productGroupId: true,
+            },
+        }),
+    ]);
+    const variantIds = grouped
+        .map((row) => row.variantId)
+        .filter((id) => Boolean(id));
+    const variants = variantIds.length
+        ? await prisma.productVariant.findMany({
+            where: { id: { in: variantIds } },
+            select: { id: true, productGroupId: true },
+        })
+        : [];
+    const variantGroupMap = new Map(variants.map((variant) => [variant.id, variant.productGroupId]));
+    const sales = new Map();
+    for (const row of grouped) {
+        if (!row.variantId)
+            continue;
+        const productGroupId = variantGroupMap.get(row.variantId);
+        if (!productGroupId)
+            continue;
+        const entry = sales.get(productGroupId) ?? { unitsSold: 0, revenue: 0 };
+        entry.unitsSold += row._sum.quantity ?? 0;
+        entry.revenue += Number(row._sum.total ?? 0);
+        sales.set(productGroupId, entry);
+    }
+    const engagement = new Map();
+    const clickedVisitorIds = new Set();
+    let productViews = 0;
+    let productClicks = 0;
+    for (const event of productEvents) {
+        if (event.type === "PRODUCT_VIEW") {
+            productViews += 1;
+        }
+        else {
+            productClicks += 1;
+            clickedVisitorIds.add(event.visitorId);
+        }
+        if (!event.productGroupId)
+            continue;
+        const product = engagement.get(event.productGroupId) ?? {
+            productViews: 0,
+            productClicks: 0,
+            clickedVisitorIds: new Set(),
+        };
+        if (event.type === "PRODUCT_VIEW") {
+            product.productViews += 1;
+        }
+        else {
+            product.productClicks += 1;
+            product.clickedVisitorIds.add(event.visitorId);
+        }
+        engagement.set(event.productGroupId, product);
+    }
+    const unitsSold = [...sales.values()].reduce((sum, entry) => sum + entry.unitsSold, 0);
+    const revenue = [...sales.values()].reduce((sum, entry) => sum + entry.revenue, 0);
+    const productsSold = [...sales.values()].filter((entry) => entry.unitsSold > 0).length;
+    return {
+        metrics: {
+            revenue: round2(revenue),
+            unitsSold,
+            productsSold,
+            averageUnitsPerOrder: validOrders > 0 ? round2(unitsSold / validOrders) : 0,
+            productViews,
+            productClicks,
+            clickedVisitors: clickedVisitorIds.size,
+            viewToClickRate: productViews > 0 ? round2((productClicks / productViews) * 100) : 0,
+        },
+        sales,
+        engagement,
+    };
+};
+export const getAnalyticsProductSummary = async (storeId, start, endExclusive, limit = 10) => {
+    const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+    const [current, previous] = await Promise.all([
+        computeProductWindow(storeId, range.start, range.endExclusive),
+        range.prevStart && range.prevEnd
+            ? computeProductWindow(storeId, range.prevStart, range.prevEnd)
+            : Promise.resolve(null),
+    ]);
+    const productIds = new Set([
+        ...current.sales.keys(),
+        ...current.engagement.keys(),
+    ]);
+    const productGroups = productIds.size
+        ? await prisma.productGroup.findMany({
+            where: { id: { in: [...productIds] }, storeId },
+            select: {
+                id: true,
+                title: true,
+                brand: true,
+                category: { select: { name: true } },
+                variants: {
+                    select: { images: { select: { url: true, isCover: true } } },
+                },
+            },
+        })
+        : [];
+    const rows = productGroups.map((group) => {
+        const sale = current.sales.get(group.id);
+        const engagement = current.engagement.get(group.id);
+        const images = group.variants.flatMap((variant) => variant.images);
+        const cover = images.find((image) => image.isCover) ?? images[0];
+        return {
+            productGroupId: group.id,
+            title: group.title,
+            brand: group.brand,
+            category: group.category.name,
+            image: cover?.url ?? null,
+            unitsSold: sale?.unitsSold ?? 0,
+            revenue: round2(sale?.revenue ?? 0),
+            productViews: engagement?.productViews ?? 0,
+            productClicks: engagement?.productClicks ?? 0,
+            clickedVisitors: engagement?.clickedVisitorIds.size ?? 0,
+        };
+    });
+    const categoryMap = new Map();
+    for (const row of rows) {
+        const category = categoryMap.get(row.category) ?? {
+            category: row.category,
+            revenue: 0,
+            unitsSold: 0,
+            productViews: 0,
+            productClicks: 0,
+        };
+        category.revenue += row.revenue;
+        category.unitsSold += row.unitsSold;
+        category.productViews += row.productViews;
+        category.productClicks += row.productClicks;
+        categoryMap.set(row.category, category);
+    }
+    const metric = (key) => analyticsMetric(current.metrics[key], previous ? previous.metrics[key] : null);
+    const products = rows
+        .sort((a, b) => b.revenue - a.revenue ||
+        b.unitsSold - a.unitsSold ||
+        b.productViews - a.productViews)
+        .slice(0, limit);
+    const categories = [...categoryMap.values()]
+        .map((category) => ({
+        ...category,
+        revenue: round2(category.revenue),
+    }))
+        .sort((a, b) => b.revenue - a.revenue ||
+        b.unitsSold - a.unitsSold ||
+        b.productViews - a.productViews)
+        .slice(0, 8);
+    return {
+        range: serializeRange(range),
+        productRevenue: metric("revenue"),
+        unitsSold: metric("unitsSold"),
+        productsSold: metric("productsSold"),
+        averageUnitsPerOrder: metric("averageUnitsPerOrder"),
+        productViews: metric("productViews"),
+        productClicks: metric("productClicks"),
+        clickedVisitors: metric("clickedVisitors"),
+        viewToClickRate: metric("viewToClickRate"),
+        products,
+        categories,
+    };
 };
 export const getAnalyticsWeekday = async (storeId, start, endExclusive) => {
     const range = await resolveAnalyticsRange(storeId, start, endExclusive);
@@ -1421,14 +1888,27 @@ export const getAnalyticsTopCustomers = async (storeId, start, endExclusive, lim
     const range = await resolveAnalyticsRange(storeId, start, endExclusive);
     const orders = await prisma.order.findMany({
         where: { storeId, createdAt: { gte: range.start, lt: range.endExclusive } },
-        select: { buyerId: true, totalAmount: true, status: true },
+        select: {
+            buyerId: true,
+            totalAmount: true,
+            status: true,
+            createdAt: true,
+        },
     });
     const totals = new Map();
     for (const order of orders) {
-        const entry = totals.get(order.buyerId) ?? { orders: 0, revenue: 0 };
+        const entry = totals.get(order.buyerId) ?? {
+            orders: 0,
+            validOrders: 0,
+            revenue: 0,
+            lastOrderAt: order.createdAt,
+        };
         entry.orders += 1;
+        entry.lastOrderAt =
+            order.createdAt > entry.lastOrderAt ? order.createdAt : entry.lastOrderAt;
         if (order.status !== "CANCELLED" &&
             order.status !== "RETURNED") {
+            entry.validOrders += 1;
             entry.revenue += Number(order.totalAmount);
         }
         totals.set(order.buyerId, entry);
@@ -1449,16 +1929,106 @@ export const getAnalyticsTopCustomers = async (storeId, start, endExclusive, lim
         email: userMap.get(id)?.email ?? "",
         orders: value.orders,
         revenue: round2(value.revenue),
+        averageOrderValue: value.validOrders > 0 ? round2(value.revenue / value.validOrders) : 0,
+        lastOrderAt: value.lastOrderAt.toISOString(),
     }));
     return { range: serializeRange(range), customers };
+};
+const computeCustomerWindow = async (storeId, gte, lt) => {
+    const [orders, firstOrders] = await Promise.all([
+        prisma.order.findMany({
+            where: { storeId, createdAt: { gte, lt } },
+            select: { buyerId: true, totalAmount: true, status: true },
+        }),
+        prisma.order.groupBy({
+            by: ["buyerId"],
+            where: { storeId },
+            _min: { createdAt: true },
+        }),
+    ]);
+    const firstOrderMap = new Map(firstOrders
+        .filter((row) => row._min.createdAt)
+        .map((row) => [row.buyerId, row._min.createdAt]));
+    const customerIds = new Set();
+    const newCustomerIds = new Set();
+    const returningCustomerIds = new Set();
+    const orderCounts = new Map();
+    const revenueByCustomer = new Map();
+    let revenue = 0;
+    let validOrders = 0;
+    for (const order of orders) {
+        customerIds.add(order.buyerId);
+        orderCounts.set(order.buyerId, (orderCounts.get(order.buyerId) ?? 0) + 1);
+        const firstOrder = firstOrderMap.get(order.buyerId);
+        if (firstOrder && firstOrder >= gte && firstOrder < lt) {
+            newCustomerIds.add(order.buyerId);
+        }
+        else {
+            returningCustomerIds.add(order.buyerId);
+        }
+        if (order.status !== "CANCELLED" &&
+            order.status !== "RETURNED") {
+            validOrders += 1;
+            revenue += Number(order.totalAmount);
+            revenueByCustomer.set(order.buyerId, (revenueByCustomer.get(order.buyerId) ?? 0) + Number(order.totalAmount));
+        }
+    }
+    const customers = customerIds.size;
+    const repeatCustomers = [...orderCounts.values()].filter((count) => count > 1).length;
+    const valueBands = ORDER_VALUE_BUCKETS.map((bucket) => ({
+        label: bucket.label,
+        customers: 0,
+    }));
+    for (const buyerId of customerIds) {
+        const spend = revenueByCustomer.get(buyerId) ?? 0;
+        const index = ORDER_VALUE_BUCKETS.findIndex((bucket) => spend >= bucket.min && spend < bucket.max);
+        if (index >= 0)
+            valueBands[index].customers += 1;
+    }
+    return {
+        metrics: {
+            customers,
+            newCustomers: newCustomerIds.size,
+            returningCustomers: returningCustomerIds.size,
+            repeatRate: customers > 0 ? round2((repeatCustomers / customers) * 100) : 0,
+            revenue: round2(revenue),
+            revenuePerCustomer: customers > 0 ? round2(revenue / customers) : 0,
+            ordersPerCustomer: customers > 0 ? round2(orders.length / customers) : 0,
+            averageOrderValue: validOrders > 0 ? round2(revenue / validOrders) : 0,
+        },
+        valueBands,
+    };
+};
+export const getAnalyticsCustomerSummary = async (storeId, start, endExclusive) => {
+    const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+    const [current, previous] = await Promise.all([
+        computeCustomerWindow(storeId, range.start, range.endExclusive),
+        range.prevStart && range.prevEnd
+            ? computeCustomerWindow(storeId, range.prevStart, range.prevEnd)
+            : Promise.resolve(null),
+    ]);
+    const metric = (key) => analyticsMetric(current.metrics[key], previous ? previous.metrics[key] : null);
+    return {
+        range: serializeRange(range),
+        customers: metric("customers"),
+        newCustomers: metric("newCustomers"),
+        returningCustomers: metric("returningCustomers"),
+        repeatRate: metric("repeatRate"),
+        revenue: metric("revenue"),
+        revenuePerCustomer: metric("revenuePerCustomer"),
+        ordersPerCustomer: metric("ordersPerCustomer"),
+        averageOrderValue: metric("averageOrderValue"),
+        valueBands: current.valueBands,
+    };
 };
 /** Refund rows that still count as money leaving the store. */
 const REFUND_COUNTED_STATUSES = ["PENDING", "PROCESSING", "SUCCESS"];
 const computeSalesWindow = async (storeId, gte, lt) => {
-    const [orders, unitsAgg, refundAgg] = await Promise.all([
+    const [orders, unitGroups, refunds] = await Promise.all([
         prisma.order.findMany({
             where: { storeId, createdAt: { gte, lt } },
             select: {
+                id: true,
                 totalAmount: true,
                 discountAmount: true,
                 status: true,
@@ -1466,7 +2036,8 @@ const computeSalesWindow = async (storeId, gte, lt) => {
                 paymentMethod: true,
             },
         }),
-        prisma.orderItem.aggregate({
+        prisma.orderItem.groupBy({
+            by: ["orderId"],
             where: {
                 order: {
                     storeId,
@@ -1476,13 +2047,16 @@ const computeSalesWindow = async (storeId, gte, lt) => {
             },
             _sum: { quantity: true },
         }),
-        prisma.refund.aggregate({
+        prisma.refund.findMany({
             where: {
                 order: { is: { storeId } },
                 createdAt: { gte, lt },
                 status: { in: [...REFUND_COUNTED_STATUSES] },
             },
-            _sum: { amount: true },
+            select: {
+                amount: true,
+                order: { select: { origin: true } },
+            },
         }),
     ]);
     let grossRevenue = 0;
@@ -1491,8 +2065,10 @@ const computeSalesWindow = async (storeId, gte, lt) => {
     let discountTotal = 0;
     let ordersWithDiscount = 0;
     let revenueFromDiscounted = 0;
+    let refundedAmount = 0;
     const originMap = new Map();
     const methodMap = new Map();
+    const orderOriginById = new Map();
     for (const order of orders) {
         const amount = Number(order.totalAmount);
         const discount = Number(order.discountAmount);
@@ -1501,8 +2077,16 @@ const computeSalesWindow = async (storeId, gte, lt) => {
             origin: order.origin,
             orders: 0,
             revenue: 0,
+            netRevenue: 0,
+            averageOrderValue: 0,
+            unitsSold: 0,
+            discountTotal: 0,
+            refundedAmount: 0,
+            cancelledOrders: 0,
+            cancellationRate: 0,
         };
         origin.orders += 1;
+        orderOriginById.set(order.id, order.origin);
         const method = order.paymentMethod?.trim() || "Unknown";
         const payment = methodMap.get(method) ?? {
             method,
@@ -1515,6 +2099,7 @@ const computeSalesWindow = async (storeId, gte, lt) => {
             validOrders += 1;
             discountTotal += discount;
             origin.revenue += amount;
+            origin.discountTotal += discount;
             payment.revenue += amount;
             if (discount > 0) {
                 ordersWithDiscount += 1;
@@ -1523,22 +2108,53 @@ const computeSalesWindow = async (storeId, gte, lt) => {
         }
         else {
             cancelled += 1;
+            origin.cancelledOrders += 1;
         }
         originMap.set(order.origin, origin);
         methodMap.set(method, payment);
     }
-    const refundedAmount = round2(Number(refundAgg._sum.amount ?? 0));
+    for (const group of unitGroups) {
+        const originName = orderOriginById.get(group.orderId);
+        if (!originName)
+            continue;
+        const origin = originMap.get(originName);
+        if (origin)
+            origin.unitsSold += group._sum.quantity ?? 0;
+    }
+    for (const refund of refunds) {
+        const amount = Number(refund.amount);
+        refundedAmount += amount;
+        const originName = refund.order?.origin;
+        if (!originName)
+            continue;
+        const origin = originMap.get(originName);
+        if (origin)
+            origin.refundedAmount += amount;
+    }
     return {
         grossRevenue: round2(grossRevenue),
-        refundedAmount,
+        refundedAmount: round2(refundedAmount),
         orders: orders.length,
         averageOrderValue: validOrders > 0 ? round2(grossRevenue / validOrders) : 0,
-        unitsSold: unitsAgg._sum.quantity ?? 0,
+        unitsSold: unitGroups.reduce((sum, group) => sum + (group._sum.quantity ?? 0), 0),
         discountTotal: round2(discountTotal),
         cancellationRate: orders.length > 0 ? round2((cancelled / orders.length) * 100) : 0,
         refundRate: grossRevenue > 0 ? round2((refundedAmount / grossRevenue) * 100) : 0,
         byOrigin: [...originMap.values()]
-            .map((row) => ({ ...row, revenue: round2(row.revenue) }))
+            .map((row) => {
+            const paidOrders = row.orders - row.cancelledOrders;
+            return {
+                ...row,
+                revenue: round2(row.revenue),
+                netRevenue: round2(row.revenue - row.refundedAmount),
+                averageOrderValue: paidOrders > 0 ? round2(row.revenue / paidOrders) : 0,
+                discountTotal: round2(row.discountTotal),
+                refundedAmount: round2(row.refundedAmount),
+                cancellationRate: row.orders > 0
+                    ? round2((row.cancelledOrders / row.orders) * 100)
+                    : 0,
+            };
+        })
             .sort((a, b) => b.revenue - a.revenue),
         paymentMethods: [...methodMap.values()]
             .map((row) => ({ ...row, revenue: round2(row.revenue) }))
@@ -1577,6 +2193,109 @@ export const getAnalyticsSalesSummary = async (storeId, start, endExclusive) => 
         byOrigin: current.byOrigin,
         paymentMethods: current.paymentMethods,
         discounts: current.discounts,
+    };
+};
+const computeVisitorsWindow = async (storeId, gte, lt) => {
+    const events = await loadAnalyticsEvents(storeId, gte, lt);
+    const scope = accumulateEvents(events);
+    return {
+        visitors: scope.visitorIds.size,
+        sessions: scope.sessions.size,
+        pageViews: scope.pageViews,
+        productViews: scope.productViews,
+        productClicks: scope.productClicks,
+        storefrontOpens: scope.storefrontOpenSessions.size,
+        bounceRate: bounceRateOf(scope.sessions),
+        averageSessionSeconds: averageSessionSecondsOf(scope.sessions),
+        byChannel: buildChannelRows(scope),
+        topProducts: await buildProductRows(storeId, scope),
+    };
+};
+export const getAnalyticsVisitors = async (storeId, start, endExclusive) => {
+    const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+    const current = await computeVisitorsWindow(storeId, range.start, range.endExclusive);
+    const previous = range.prevStart && range.prevEnd
+        ? await computeVisitorsWindow(storeId, range.prevStart, range.prevEnd)
+        : null;
+    return {
+        range: serializeRange(range),
+        visitors: analyticsMetric(current.visitors, previous?.visitors),
+        sessions: analyticsMetric(current.sessions, previous?.sessions),
+        pageViews: analyticsMetric(current.pageViews, previous?.pageViews),
+        productViews: analyticsMetric(current.productViews, previous?.productViews),
+        productClicks: analyticsMetric(current.productClicks, previous?.productClicks),
+        storefrontOpens: analyticsMetric(current.storefrontOpens, previous?.storefrontOpens),
+        bounceRate: analyticsMetric(current.bounceRate, previous?.bounceRate),
+        averageSessionSeconds: analyticsMetric(current.averageSessionSeconds, previous?.averageSessionSeconds),
+        byChannel: current.byChannel,
+        topProducts: current.topProducts,
+    };
+};
+export const getAnalyticsTrafficSources = async (storeId, start, endExclusive) => {
+    const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+    const currentEvents = await loadAnalyticsEvents(storeId, range.start, range.endExclusive);
+    const current = accumulateEvents(currentEvents);
+    const previous = range.prevStart && range.prevEnd
+        ? accumulateEvents(await loadAnalyticsEvents(storeId, range.prevStart, range.prevEnd))
+        : null;
+    return {
+        range: serializeRange(range),
+        summary: {
+            visitors: analyticsMetric(current.visitorIds.size, previous?.visitorIds.size),
+            sessions: analyticsMetric(current.sessions.size, previous?.sessions.size),
+            pageViews: analyticsMetric(current.pageViews, previous?.pageViews),
+            productViews: analyticsMetric(current.productViews, previous?.productViews),
+            productClicks: analyticsMetric(current.productClicks, previous?.productClicks),
+            bounceRate: analyticsMetric(bounceRateOf(current.sessions), previous ? bounceRateOf(previous.sessions) : null),
+        },
+        sources: buildSourceRows(current),
+        campaigns: buildCampaignRows(current),
+        byChannel: buildChannelRows(current),
+    };
+};
+export const getAnalyticsStorefront = async (storeId, start, endExclusive) => {
+    const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+    const currentEvents = await loadAnalyticsEvents(storeId, range.start, range.endExclusive, "STOREFRONT");
+    const current = accumulateEvents(currentEvents);
+    let previous = null;
+    if (range.prevStart && range.prevEnd) {
+        previous = accumulateEvents(await loadAnalyticsEvents(storeId, range.prevStart, range.prevEnd, "STOREFRONT"));
+    }
+    const visitors = current.visitorIds.size;
+    const clickedVisitors = current.productClickVisitorIds.size;
+    const previousVisitors = previous?.visitorIds.size ?? 0;
+    const previousClickedVisitors = previous?.productClickVisitorIds.size ?? 0;
+    const clickedVisitorRate = visitors > 0 ? round2((clickedVisitors / visitors) * 100) : 0;
+    const previousClickedVisitorRate = previousVisitors > 0
+        ? round2((previousClickedVisitors / previousVisitors) * 100)
+        : 0;
+    const trend = buildStorefrontTrend(currentEvents, range);
+    return {
+        range: serializeRange(range),
+        granularity: trend.granularity,
+        storefrontOpens: analyticsMetric(current.storefrontOpenSessions.size, previous?.storefrontOpenSessions.size),
+        visitors: analyticsMetric(visitors, previous?.visitorIds.size),
+        sessions: analyticsMetric(current.sessions.size, previous?.sessions.size),
+        pageViews: analyticsMetric(current.pageViews, previous?.pageViews),
+        productViews: analyticsMetric(current.productViews, previous?.productViews),
+        productClicks: analyticsMetric(current.productClicks, previous?.productClicks),
+        bounceRate: analyticsMetric(bounceRateOf(current.sessions), previous ? bounceRateOf(previous.sessions) : null),
+        averageSessionSeconds: analyticsMetric(averageSessionSecondsOf(current.sessions), previous ? averageSessionSecondsOf(previous.sessions) : null),
+        clickedVisitorRate: analyticsMetric(clickedVisitorRate, previous ? previousClickedVisitorRate : null),
+        byChannel: buildChannelRows(current),
+        topPages: buildTopPages(current),
+        topProducts: await buildProductRows(storeId, current),
+        sources: buildStorefrontSources(current),
+        points: trend.points,
+    };
+};
+export const getAnalyticsDailyStats = async (storeId, start, endExclusive) => {
+    const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+    const points = await loadStoreDailyStats(storeId, range.start, range.endExclusive);
+    return {
+        range: serializeRange(range),
+        granularity: "day",
+        points,
     };
 };
 export const getAnalyticsSalesHours = async (storeId, start, endExclusive) => {

@@ -26,6 +26,7 @@ import { useMarketplaceProduct } from "@/hooks/use-marketplace";
 import { useProductReviews } from "@/hooks/use-product-reviews";
 import { useCartStore } from "@/stores/cart-store";
 import { useAuthStore } from "@/stores/auth-store";
+import { trackEvent } from "@/lib/analytics";
 import { ReviewDialog } from "./review-dialog";
 import { ReviewsSection } from "./reviews-section";
 import { cn } from "@/lib/utils";
@@ -139,6 +140,16 @@ function ProductView({ detail }: { detail: MarketplaceProductDetail }) {
     totalReviews: detail.totalReviews,
     breakdown: detail.ratingBreakdown,
   });
+
+  useEffect(() => {
+    trackEvent({
+      storeId: detail.store.id,
+      type: "PRODUCT_VIEW",
+      channel: "MARKETPLACE",
+      productGroupId: detail.groupId,
+      path: window.location.pathname,
+    });
+  }, [detail.groupId, detail.store.id]);
 
   // The "Rate this" buttons on an order open this page with ?review=1.
   useEffect(() => {
@@ -768,6 +779,15 @@ function RelatedSection({ detail }: { detail: MarketplaceProductDetail }) {
           <Link
             key={item.slug}
             href={`/products/${item.slug}`}
+            onClick={() =>
+              trackEvent({
+                storeId: detail.store.id,
+                type: "PRODUCT_CLICK",
+                channel: "MARKETPLACE",
+                productGroupId: item.groupId,
+                path: `/products/${item.slug}`,
+              })
+            }
             className="group flex flex-col border border-foreground/10 rounded-2xl overflow-hidden bg-card hover:border-foreground/25 hover:-translate-y-1 transition-all duration-500"
           >
             <div className="relative aspect-square overflow-hidden bg-foreground/[0.03]">

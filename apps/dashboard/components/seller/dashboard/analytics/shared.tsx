@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
+import { InfoTooltip } from "@/components/seller/dashboard/analytics/info-tooltip";
 
 export const CHART_COLORS = [
   "var(--chart-1)",
@@ -41,6 +42,7 @@ export const compactNumber = (value: number): string => {
 
 interface ChartCardProps {
   title: string;
+  helpText?: ReactNode;
   badge?: ReactNode;
   loading: boolean;
   error: boolean;
@@ -53,6 +55,7 @@ interface ChartCardProps {
 /** Card shell with a consistent header, skeleton and error state. */
 export function ChartCard({
   title,
+  helpText,
   badge,
   loading,
   error,
@@ -65,8 +68,13 @@ export function ChartCard({
     <Card className="border-border shadow-sm">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-sm font-semibold text-foreground">
+          <CardTitle className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             {title}
+            {helpText && (
+              <InfoTooltip label={`About ${title.toLowerCase()}`}>
+                {helpText}
+              </InfoTooltip>
+            )}
           </CardTitle>
           {badge}
         </div>

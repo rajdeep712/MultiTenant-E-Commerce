@@ -12,6 +12,7 @@ import type {
 } from "../integrations/cashfree/types.js";
 import { AppError } from "../utils/appError.js";
 import { createRefundNotification } from "./notification.service.js";
+import { refreshStoreDailyStatSafely } from "./storeDailyStat.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -252,6 +253,7 @@ export const initiateOrderRefund = async (
   const terminalStatus = kind === "RETURN" ? "RETURNED" : "CANCELLED";
   if (order.status === terminalStatus && latestOrderRefund) {
     // A double-click must not create a second Cashfree refund request.
+    await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
     return latestOrderRefund.status;
   }
 
@@ -472,11 +474,15 @@ export const initiateOrderRefund = async (
         orderBy: { createdAt: "desc" },
         select: { status: true },
       });
-      if (existing) return existing.status;
+      if (existing) {
+        await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
+        return existing.status;
+      }
     }
     throw error;
   }
 
+  await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
   return status;
 };
 
@@ -559,6 +565,7 @@ export const initiateItemRefund = async (
     existingRefund.status !== "FAILED" &&
     existingRefund.status !== "CANCELLED"
   ) {
+    await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
     return existingRefund.status;
   }
 
@@ -828,11 +835,15 @@ export const initiateItemRefund = async (
         },
         select: { status: true },
       });
-      if (existing) return existing.status;
+      if (existing) {
+        await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
+        return existing.status;
+      }
     }
     throw error;
   }
 
+  await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
   return status;
 };
 
@@ -1000,6 +1011,13 @@ export const applyRefundUpdate = async (
       }
     }
   });
+
+  if (refund.order) {
+    await refreshStoreDailyStatSafely(
+      refund.order.storeId,
+      refund.order.createdAt,
+    );
+  }
 
   return true;
 };

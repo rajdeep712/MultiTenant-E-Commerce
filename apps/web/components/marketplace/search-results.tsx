@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { Store, Package, Search, Star } from "lucide-react";
 import { useInstantSearch } from "@/hooks/use-instant-search";
+import { trackEvent } from "@/lib/analytics";
 import { formatINR, toHttps } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -90,7 +91,16 @@ export function SearchResults({ term, onNavigate }: SearchResultsProps) {
                 <li key={group.slug}>
                   <Link
                     href={`/products/${group.slug}`}
-                    onClick={navigate}
+                    onClick={() => {
+                      trackEvent({
+                        storeId: group.store.id,
+                        type: "PRODUCT_CLICK",
+                        channel: "MARKETPLACE",
+                        productGroupId: group.groupId,
+                        path: `/products/${group.slug}`,
+                      });
+                      navigate();
+                    }}
                     className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/60"
                   >
                     {group.image ? (
@@ -141,7 +151,7 @@ export function SearchResults({ term, onNavigate }: SearchResultsProps) {
               {stores.map((store) => (
                 <li key={store.slug}>
                   <Link
-                    href={`/store/${store.slug}`}
+                    href={`/store/${store.slug}?ref=marketly`}
                     onClick={onNavigate}
                     className="flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors"
                   >

@@ -6,22 +6,23 @@ import { EmptyState } from "@/components/seller/dashboard/empty-state";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { useWidget } from "@/hooks/use-widget";
 import { formatCurrency, formatNumber } from "@/lib/format";
-import type { AnalyticsSalesSummary } from "@/lib/analytics-types";
+import type { SalesOriginRow } from "@/lib/analytics-types";
+import {
+  CHANNEL_COLORS,
+  CHANNEL_FALLBACK_COLOR,
+  CHANNEL_LABELS,
+} from "@/components/seller/dashboard/analytics/channel-meta";
 
-const LABELS: Record<string, string> = {
-  MARKETPLACE: "Marketplace",
-  TENANT: "Store website",
-};
-
-const COLORS: Record<string, string> = {
-  MARKETPLACE: "var(--chart-1)",
-  TENANT: "var(--chart-3)",
-};
-
-export function OriginSplitCard({ query }: { query: string }) {
-  const { data, loading, error, retry } = useWidget<AnalyticsSalesSummary>(
-    `/dashboard/analytics/sales-summary${query}`,
-  );
+export function OriginSplitCard({
+  query,
+  endpoint = "/dashboard/analytics/sales-summary",
+}: {
+  query: string;
+  endpoint?: string;
+}) {
+  const { data, loading, error, retry } = useWidget<{
+    byOrigin: SalesOriginRow[];
+  }>(`${endpoint}${query}`);
 
   const rows = data?.byOrigin ?? [];
   const totalRevenue = rows.reduce((sum, row) => sum + row.revenue, 0);
@@ -57,9 +58,12 @@ export function OriginSplitCard({ query }: { query: string }) {
                   <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                     <span
                       className="h-2 w-2 rounded-full"
-                      style={{ background: COLORS[row.origin] ?? "var(--chart-5)" }}
+                      style={{
+                        background:
+                          CHANNEL_COLORS[row.origin] ?? CHANNEL_FALLBACK_COLOR,
+                      }}
                     />
-                    {LABELS[row.origin] ?? row.origin}
+                    {CHANNEL_LABELS[row.origin] ?? row.origin}
                   </span>
                   <span className="text-xs font-semibold text-foreground">
                     {formatCurrency(row.revenue)}
@@ -74,7 +78,8 @@ export function OriginSplitCard({ query }: { query: string }) {
                           ? (row.revenue / totalRevenue) * 100
                           : 0
                       }%`,
-                      background: COLORS[row.origin] ?? "var(--chart-5)",
+                      background:
+                        CHANNEL_COLORS[row.origin] ?? CHANNEL_FALLBACK_COLOR,
                     }}
                   />
                 </div>

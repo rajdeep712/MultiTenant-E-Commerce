@@ -22,11 +22,17 @@ import {
   getAnalyticsOverview,
   getAnalyticsRevenueTrend,
   getAnalyticsTraffic,
+  getAnalyticsVisitors,
+  getAnalyticsTrafficSources,
+  getAnalyticsStorefront,
+  getAnalyticsDailyStats,
   getAnalyticsBreakdown,
   getAnalyticsTopProducts,
+  getAnalyticsProductSummary,
   getAnalyticsWeekday,
   getAnalyticsOrderValue,
   getAnalyticsCustomerGrowth,
+  getAnalyticsCustomerSummary,
   getAnalyticsTopCustomers,
   getAnalyticsSalesSummary,
   getAnalyticsSalesHours,
@@ -614,6 +620,86 @@ export const getAnalyticsTrafficController = async (
     .json(successResponse("Analytics traffic fetched.", data));
 };
 
+export const getAnalyticsVisitorsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsVisitors(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics visitors fetched.", data));
+};
+
+export const getAnalyticsTrafficSourcesController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsTrafficSources(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics traffic sources fetched.", data));
+};
+
+export const getAnalyticsStorefrontController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsStorefront(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics storefront fetched.", data));
+};
+
+export const getAnalyticsDailyStatsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsDailyStats(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Analytics daily stats fetched.", data));
+};
+
 export const getAnalyticsBreakdownController = async (
   req: Request,
   res: Response,
@@ -654,6 +740,28 @@ export const getAnalyticsTopProductsController = async (
   return res
     .status(200)
     .json(successResponse("Top products fetched.", data));
+};
+
+export const getAnalyticsProductSummaryController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const limit = parseLimit(req, 10, 3, 20);
+  const data = await getAnalyticsProductSummary(
+    storeId,
+    range.start,
+    range.endExclusive,
+    limit,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Product analytics fetched.", data));
 };
 
 export const getAnalyticsWeekdayController = async (
@@ -714,6 +822,26 @@ export const getAnalyticsCustomerGrowthController = async (
   return res
     .status(200)
     .json(successResponse("Analytics customer growth fetched.", data));
+};
+
+export const getAnalyticsCustomerSummaryController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsCustomerSummary(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Customer analytics fetched.", data));
 };
 
 export const getAnalyticsTopCustomersController = async (

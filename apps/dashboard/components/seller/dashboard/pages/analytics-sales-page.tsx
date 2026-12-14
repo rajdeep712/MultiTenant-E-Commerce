@@ -9,7 +9,7 @@ import { OrderValueChart } from "@/components/seller/dashboard/analytics/order-v
 import { WeekdayChart } from "@/components/seller/dashboard/analytics/weekday-chart";
 import { SalesKpiCards } from "@/components/seller/dashboard/analytics/sales/sales-kpi-cards";
 import { DiscountSummaryStrip } from "@/components/seller/dashboard/analytics/sales/discount-summary-strip";
-import { OriginSplitCard } from "@/components/seller/dashboard/analytics/sales/origin-split-card";
+import { SalesChannelCards } from "@/components/seller/dashboard/analytics/sales/sales-channel-cards";
 import { PaymentMethodsCard } from "@/components/seller/dashboard/analytics/sales/payment-methods-card";
 import { SalesHoursChart } from "@/components/seller/dashboard/analytics/sales/sales-hours-chart";
 import { RefundsCard } from "@/components/seller/dashboard/analytics/sales/refunds-card";
@@ -32,11 +32,12 @@ export function SalesAnalyticsPage() {
 
       <SalesKpiCards query={query} />
 
+      <SalesChannelCards query={query} />
+
       <RevenueOrdersChart query={query} />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-2">
         <StatusBreakdownCharts query={query} />
-        <OriginSplitCard query={query} />
         <PaymentMethodsCard query={query} />
       </div>
 

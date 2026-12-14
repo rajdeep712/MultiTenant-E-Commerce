@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
-import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, shipOrderController, deliverOrderController, getSettlementsController, getSettlementDetailController, getReturnsController, getNotificationsController, markNotificationSeenController, markAllNotificationsSeenController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsTopCustomersController, getAnalyticsSalesSummaryController, getAnalyticsSalesHoursController, getAnalyticsRefundsController, } from "../controllers/dashboard.controller.js";
+import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, shipOrderController, deliverOrderController, getSettlementsController, getSettlementDetailController, getReturnsController, getNotificationsController, markNotificationSeenController, markAllNotificationsSeenController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsVisitorsController, getAnalyticsTrafficSourcesController, getAnalyticsStorefrontController, getAnalyticsDailyStatsController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsProductSummaryController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsCustomerSummaryController, getAnalyticsTopCustomersController, getAnalyticsSalesSummaryController, getAnalyticsSalesHoursController, getAnalyticsRefundsController, } from "../controllers/dashboard.controller.js";
 import { getDesignController, saveDesignController, } from "../controllers/design.controller.js";
 const dashboardRouter = Router();
 // The store switcher must work before an active store is resolved.
@@ -31,11 +31,17 @@ dashboardRouter.get("/customers/:customerId", getCustomerDetailController);
 dashboardRouter.get("/analytics/overview", getAnalyticsOverviewController);
 dashboardRouter.get("/analytics/revenue-trend", getAnalyticsRevenueTrendController);
 dashboardRouter.get("/analytics/traffic", getAnalyticsTrafficController);
+dashboardRouter.get("/analytics/visitors", getAnalyticsVisitorsController);
+dashboardRouter.get("/analytics/traffic-sources", getAnalyticsTrafficSourcesController);
+dashboardRouter.get("/analytics/storefront", getAnalyticsStorefrontController);
+dashboardRouter.get("/analytics/daily-stats", getAnalyticsDailyStatsController);
 dashboardRouter.get("/analytics/breakdown", getAnalyticsBreakdownController);
 dashboardRouter.get("/analytics/top-products", getAnalyticsTopProductsController);
+dashboardRouter.get("/analytics/product-summary", getAnalyticsProductSummaryController);
 dashboardRouter.get("/analytics/weekday", getAnalyticsWeekdayController);
 dashboardRouter.get("/analytics/order-value", getAnalyticsOrderValueController);
 dashboardRouter.get("/analytics/customer-growth", getAnalyticsCustomerGrowthController);
+dashboardRouter.get("/analytics/customer-summary", getAnalyticsCustomerSummaryController);
 dashboardRouter.get("/analytics/top-customers", getAnalyticsTopCustomersController);
 dashboardRouter.get("/analytics/sales-summary", getAnalyticsSalesSummaryController);
 dashboardRouter.get("/analytics/sales-hours", getAnalyticsSalesHoursController);

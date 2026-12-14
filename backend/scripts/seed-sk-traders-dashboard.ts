@@ -365,6 +365,8 @@ async function main() {
     date: Date;
     visitors: number;
     pageViews: number;
+    storefrontVisitors: number;
+    storefrontPageViews: number;
     orders: number;
     revenue: number;
   }[] = [];
@@ -374,11 +376,15 @@ async function main() {
     const key = date.toISOString().slice(0, 10);
     const dayData = revenueByDay.get(key) ?? { orders: 0, revenue: 0 };
     const visitors = intBetween(60, 140, rng) + dayData.orders * intBetween(3, 9, rng);
+    const pageViews = visitors * intBetween(2, 4, rng);
+    const storefrontVisitors = Math.round(visitors * intBetween(45, 70, rng) / 100);
     statRows.push({
       storeId: store.id,
       date,
       visitors,
-      pageViews: visitors * intBetween(2, 4, rng),
+      pageViews,
+      storefrontVisitors,
+      storefrontPageViews: Math.round(pageViews * storefrontVisitors / visitors),
       orders: dayData.orders,
       revenue: Math.round(dayData.revenue * 100) / 100,
     });

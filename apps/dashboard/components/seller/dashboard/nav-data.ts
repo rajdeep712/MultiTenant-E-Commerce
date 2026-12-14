@@ -61,6 +61,7 @@ export const collapsibleNavGroups: CollapsibleNavGroup[] = [
       { label: "Customers", path: "/analytics/customers" },
       { label: "Products", path: "/analytics/products" },
       { label: "Traffic Sources", path: "/analytics/traffic" },
+      { label: "Storefront", path: "/analytics/storefront" },
       { label: "Reports", path: "/reports" },
     ],
   },

@@ -15,6 +15,7 @@ import type {
 } from "../integrations/cashfree/types.js";
 import { AppError } from "../utils/appError.js";
 import { createOrderNotification } from "./notification.service.js";
+import { refreshStoreDailyStatsForOrdersSafely } from "./storeDailyStat.service.js";
 
 const CURRENCY = "INR";
 const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
@@ -759,6 +760,8 @@ export const finalizeCheckout = async (
       ? new Date(payment.payment_time)
       : new Date();
 
+  const createdOrdersForStats: { storeId: string; createdAt: Date }[] = [];
+
   await prisma.$transaction(async (tx) => {
     const current = await tx.checkout.findUnique({
       where: { id: checkoutId },
@@ -945,6 +948,11 @@ export const finalizeCheckout = async (
         },
       });
 
+      createdOrdersForStats.push({
+        storeId: store.storeId,
+        createdAt: order.createdAt,
+      });
+
       const eligibleAt = new Date(
         paidAt.getTime() + store.maxReturnDays * 24 * 60 * 60 * 1000,
       );
@@ -1058,6 +1066,8 @@ export const finalizeCheckout = async (
       data: { status: "PAID", paidAt },
     });
   });
+
+  await refreshStoreDailyStatsForOrdersSafely(createdOrdersForStats);
 
   return getCheckoutSummary(existing.buyerId, checkoutId);
 };

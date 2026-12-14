@@ -91,10 +91,12 @@ export interface MarketplaceCategory {
 }
 
 export interface MarketplaceSearchGroup {
+  groupId: string;
   slug: string;
   title: string;
   brand: string;
   category: { name: string; slug: string };
+  store: { id: string; slug: string };
   price: number;
   image: string | null;
   rating: number;
@@ -159,6 +161,7 @@ export interface MarketplaceReview {
 }
 
 export interface MarketplaceRelated {
+  groupId: string;
   slug: string;
   title: string;
   image: string | null;

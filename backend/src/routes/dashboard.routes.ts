@@ -30,11 +30,17 @@ import {
   getAnalyticsOverviewController,
   getAnalyticsRevenueTrendController,
   getAnalyticsTrafficController,
+  getAnalyticsVisitorsController,
+  getAnalyticsTrafficSourcesController,
+  getAnalyticsStorefrontController,
+  getAnalyticsDailyStatsController,
   getAnalyticsBreakdownController,
   getAnalyticsTopProductsController,
+  getAnalyticsProductSummaryController,
   getAnalyticsWeekdayController,
   getAnalyticsOrderValueController,
   getAnalyticsCustomerGrowthController,
+  getAnalyticsCustomerSummaryController,
   getAnalyticsTopCustomersController,
   getAnalyticsSalesSummaryController,
   getAnalyticsSalesHoursController,
@@ -90,16 +96,40 @@ dashboardRouter.get(
   getAnalyticsRevenueTrendController,
 );
 dashboardRouter.get("/analytics/traffic", getAnalyticsTrafficController);
+dashboardRouter.get(
+  "/analytics/visitors",
+  getAnalyticsVisitorsController,
+);
+dashboardRouter.get(
+  "/analytics/traffic-sources",
+  getAnalyticsTrafficSourcesController,
+);
+dashboardRouter.get(
+  "/analytics/storefront",
+  getAnalyticsStorefrontController,
+);
+dashboardRouter.get(
+  "/analytics/daily-stats",
+  getAnalyticsDailyStatsController,
+);
 dashboardRouter.get("/analytics/breakdown", getAnalyticsBreakdownController);
 dashboardRouter.get(
   "/analytics/top-products",
   getAnalyticsTopProductsController,
+);
+dashboardRouter.get(
+  "/analytics/product-summary",
+  getAnalyticsProductSummaryController,
 );
 dashboardRouter.get("/analytics/weekday", getAnalyticsWeekdayController);
 dashboardRouter.get("/analytics/order-value", getAnalyticsOrderValueController);
 dashboardRouter.get(
   "/analytics/customer-growth",
   getAnalyticsCustomerGrowthController,
+);
+dashboardRouter.get(
+  "/analytics/customer-summary",
+  getAnalyticsCustomerSummaryController,
 );
 dashboardRouter.get(
   "/analytics/top-customers",

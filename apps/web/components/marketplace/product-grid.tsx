@@ -8,6 +8,7 @@ import { StoreHoverCard } from "./store-hover-card";
 import { ProductGridSkeleton } from "./marketplace-skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { useCartStore } from "@/stores/cart-store";
+import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { formatINR } from "@/lib/format";
 import type {
@@ -163,6 +164,15 @@ function ProductCard({ group, index }: { group: MarketplaceGroup; index: number 
   return (
     <Link
       href={`/products/${group.slug}`}
+      onClick={() =>
+        trackEvent({
+          storeId: group.store.id,
+          type: "PRODUCT_CLICK",
+          channel: "MARKETPLACE",
+          productGroupId: group.groupId,
+          path: `/products/${group.slug}`,
+        })
+      }
       className="group flex flex-col border border-foreground/10 rounded-2xl overflow-hidden hover:border-foreground/25 hover:-translate-y-1 transition-all duration-500 bg-card"
       style={{ animationDelay: `${(index % 9) * 40}ms` }}
     >

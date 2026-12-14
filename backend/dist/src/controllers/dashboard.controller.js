@@ -1,4 +1,4 @@
-import { getDashboardStats, getRevenueTrend, getOrdersWeek, getRecentOrders, getStoreHealth, getActivity, getUserStores, getOrders, getOrderMetrics, getOrderCounts, getOrderDetail, confirmOrder, cancelOrder, undoOrder, shipOrder, deliverOrder, getCustomers, getCustomerDetail, getCustomerMetrics, getAnalyticsOverview, getAnalyticsRevenueTrend, getAnalyticsTraffic, getAnalyticsBreakdown, getAnalyticsTopProducts, getAnalyticsWeekday, getAnalyticsOrderValue, getAnalyticsCustomerGrowth, getAnalyticsTopCustomers, getAnalyticsSalesSummary, getAnalyticsSalesHours, getAnalyticsRefunds, OrderActionError, } from "../services/dashboard.service.js";
+import { getDashboardStats, getRevenueTrend, getOrdersWeek, getRecentOrders, getStoreHealth, getActivity, getUserStores, getOrders, getOrderMetrics, getOrderCounts, getOrderDetail, confirmOrder, cancelOrder, undoOrder, shipOrder, deliverOrder, getCustomers, getCustomerDetail, getCustomerMetrics, getAnalyticsOverview, getAnalyticsRevenueTrend, getAnalyticsTraffic, getAnalyticsVisitors, getAnalyticsTrafficSources, getAnalyticsStorefront, getAnalyticsDailyStats, getAnalyticsBreakdown, getAnalyticsTopProducts, getAnalyticsProductSummary, getAnalyticsWeekday, getAnalyticsOrderValue, getAnalyticsCustomerGrowth, getAnalyticsCustomerSummary, getAnalyticsTopCustomers, getAnalyticsSalesSummary, getAnalyticsSalesHours, getAnalyticsRefunds, OrderActionError, } from "../services/dashboard.service.js";
 import { getSettlementDetail, getSettlements, } from "../services/settlement.service.js";
 import { getNotifications, markAllNotificationsSeen, markNotificationSeen, } from "../services/notification.service.js";
 import { getReturns } from "../services/return.service.js";
@@ -406,6 +406,54 @@ export const getAnalyticsTrafficController = async (req, res) => {
         .status(200)
         .json(successResponse("Analytics traffic fetched.", data));
 };
+export const getAnalyticsVisitorsController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsVisitors(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Analytics visitors fetched.", data));
+};
+export const getAnalyticsTrafficSourcesController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsTrafficSources(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Analytics traffic sources fetched.", data));
+};
+export const getAnalyticsStorefrontController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsStorefront(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Analytics storefront fetched.", data));
+};
+export const getAnalyticsDailyStatsController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsDailyStats(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Analytics daily stats fetched.", data));
+};
 export const getAnalyticsBreakdownController = async (req, res) => {
     const storeId = storeIdOf(req);
     if (!storeId)
@@ -430,6 +478,19 @@ export const getAnalyticsTopProductsController = async (req, res) => {
     return res
         .status(200)
         .json(successResponse("Top products fetched.", data));
+};
+export const getAnalyticsProductSummaryController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const limit = parseLimit(req, 10, 3, 20);
+    const data = await getAnalyticsProductSummary(storeId, range.start, range.endExclusive, limit);
+    return res
+        .status(200)
+        .json(successResponse("Product analytics fetched.", data));
 };
 export const getAnalyticsWeekdayController = async (req, res) => {
     const storeId = storeIdOf(req);
@@ -466,6 +527,18 @@ export const getAnalyticsCustomerGrowthController = async (req, res) => {
     return res
         .status(200)
         .json(successResponse("Analytics customer growth fetched.", data));
+};
+export const getAnalyticsCustomerSummaryController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsCustomerSummary(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Customer analytics fetched.", data));
 };
 export const getAnalyticsTopCustomersController = async (req, res) => {
     const storeId = storeIdOf(req);

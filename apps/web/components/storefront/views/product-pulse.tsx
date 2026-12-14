@@ -8,6 +8,7 @@ import { useMarketplaceProduct } from "@/hooks/use-marketplace";
 import { useProductReviews } from "@/hooks/use-product-reviews";
 import { useStoreProduct } from "@/hooks/use-storefront";
 import { useAuthStore } from "@/stores/auth-store";
+import { trackEvent } from "@/lib/analytics";
 import { ReviewDialog } from "@/components/marketplace/review-dialog";
 import type { MarketplaceProductDetail } from "@/lib/marketplace-types";
 import type { ReviewFeed } from "@/lib/review-types";
@@ -32,6 +33,17 @@ export default function PulseProductView({
   );
   const marketplace = useMarketplaceProduct(productSlug);
   const isLoading = loading || marketplace.loading;
+
+  useEffect(() => {
+    if (!data?.product) return;
+    trackEvent({
+      storeId: ctx.store.id,
+      type: "PRODUCT_VIEW",
+      channel: "STOREFRONT",
+      productGroupId: data.product.id,
+      path: window.location.pathname,
+    });
+  }, [ctx.store.id, data?.product]);
 
   return (
     <div className="min-h-screen bg-white text-gray-900">

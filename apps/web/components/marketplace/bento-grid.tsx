@@ -300,7 +300,7 @@ function StoreSpotlight({ stores }: { stores: MarketplaceStore[] }) {
               size="sm"
               className="rounded-full border-foreground/15 text-xs mt-auto group"
             >
-              <Link href={`/store/${store.slug}`}>
+              <Link href={`/store/${store.slug}?ref=marketly`}>
                 Visit Store
                 <ArrowRight className="w-3 h-3 ml-1 transition-transform group-hover:translate-x-0.5" />
               </Link>

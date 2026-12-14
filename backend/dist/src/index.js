@@ -15,6 +15,7 @@ import webhookRouter from "./routes/webhook.routes.js";
 import addressRouter from "./routes/address.routes.js";
 import locationRouter from "./routes/location.routes.js";
 import adminRouter from "./routes/admin.routes.js";
+import analyticsRouter from "./routes/analytics.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import cors from "cors";
 import { serverAdapter } from "../bullBoard.js";
@@ -35,6 +36,7 @@ app.get("/", (req, res) => {
 });
 console.log("INdex");
 app.use("/api/auth", authRouter);
+app.use("/api/analytics", analyticsRouter);
 app.use("/api/seller", sellerRouter);
 app.use("/api/dashboard", productRouter);
 app.use("/api/dashboard", dashboardRouter);

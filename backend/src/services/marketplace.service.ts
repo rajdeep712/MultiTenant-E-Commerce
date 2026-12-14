@@ -378,10 +378,12 @@ interface StoreRating {
 }
 
 interface MarketplaceSearchGroup {
+  groupId: string;
   slug: string;
   title: string;
   brand: string;
   category: { name: string; slug: string };
+  store: { id: string; slug: string };
   price: number;
   image: string | null;
   rating: number;
@@ -428,6 +430,7 @@ export const getMarketplaceSearch = async (
       take: limit + 1,
       include: {
         category: { select: { name: true, slug: true } },
+        store: { select: { id: true, slug: true } },
         variants: {
           where: { status: "PUBLISHED" },
           orderBy: [{ sellingPrice: "asc" }, { createdAt: "asc" }],
@@ -465,10 +468,12 @@ export const getMarketplaceSearch = async (
     const variant = group.variants[0];
     const rating = ratings.get(group.id);
     return {
+      groupId: group.id,
       slug: group.slug,
       title: group.title,
       brand: group.brand,
       category: { name: group.category.name, slug: group.category.slug },
+      store: { id: group.store.id, slug: group.store.slug },
       price: round2(Number(variant?.sellingPrice ?? 0)),
       image: coverImage(variant?.images ?? []),
       rating: round2(rating?.avg ?? group.averageRating ?? 0),
@@ -782,6 +787,7 @@ export const getMarketplaceProductBySlug = async (slug: string) => {
       .filter((price) => price > 0);
     const firstImage = row.variants.flatMap((variant) => variant.images)[0];
     return {
+      groupId: row.id,
       slug: row.slug,
       title: row.title,
       image: toHttps(firstImage?.url) ?? null,

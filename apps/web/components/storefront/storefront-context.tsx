@@ -15,6 +15,7 @@ import { Loader2, Store } from "lucide-react";
 import { toast } from "sonner";
 
 import { useStorefront, useStoreProducts } from "@/hooks/use-storefront";
+import { trackEvent } from "@/lib/analytics";
 import type {
   CraftLayout,
   StorefrontProduct,
@@ -350,6 +351,16 @@ export function StorefrontProvider({
 
   useEffect(() => {
     if (!store) return;
+    trackEvent({
+      storeId: store.id,
+      type: "PAGE_VIEW",
+      channel: "STOREFRONT",
+      path: pathname,
+    });
+  }, [store, pathname]);
+
+  useEffect(() => {
+    if (!store) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("cart") !== "1") return;
 
@@ -413,9 +424,20 @@ export function StorefrontProvider({
     [router, slug],
   );
   const goProduct = useCallback(
-    (productSlug: string) =>
-      router.push(`/store/${slug}/products/${productSlug}`),
-    [router, slug],
+    (productSlug: string) => {
+      if (store) {
+        const product = products.find((item) => item.slug === productSlug);
+        trackEvent({
+          storeId: store.id,
+          type: "PRODUCT_CLICK",
+          channel: "STOREFRONT",
+          productGroupId: product?.id,
+          path: `/store/${slug}/products/${productSlug}`,
+        });
+      }
+      router.push(`/store/${slug}/products/${productSlug}`);
+    },
+    [router, slug, store, products],
   );
   const goOrders = useCallback(() => {
     if (!store) return;

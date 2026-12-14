@@ -21,7 +21,13 @@ const SERIES = [
   { key: "returningCustomers", label: "Returning", color: "var(--chart-3)" },
 ] as const;
 
-export function CustomerGrowthChart({ query }: { query: string }) {
+export function CustomerGrowthChart({
+  query,
+  helpText = "New customers placed their first order in that period; returning customers had already ordered before it.",
+}: {
+  query: string;
+  helpText?: string;
+}) {
   const { data, loading, error, retry } = useWidget<AnalyticsCustomerGrowth>(
     `/dashboard/analytics/customer-growth${query}`,
   );
@@ -40,10 +46,12 @@ export function CustomerGrowthChart({ query }: { query: string }) {
   return (
     <ChartCard
       title="New vs Returning Customers"
+      helpText={helpText}
       badge={badge}
       loading={loading}
       error={error}
       onRetry={retry}
+      skeletonHeight={248}
       contentClassName="pt-0"
     >
       <div className="mb-3 flex flex-wrap gap-3">

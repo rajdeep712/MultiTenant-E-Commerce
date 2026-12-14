@@ -109,7 +109,7 @@ export function StoreHoverCard({ store, children }: Props) {
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  router.push(`/store/${store.slug}`);
+                  router.push(`/store/${store.slug}?ref=marketly`);
                 }}
               >
                 Visit Store
