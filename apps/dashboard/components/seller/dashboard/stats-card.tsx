@@ -9,11 +9,12 @@ interface StatsCardProps {
   value: string;
   change?: string;
   changeType?: "up" | "down";
+  changeLabel?: string;
   icon: LucideIcon;
   iconBg?: string;
 }
 
-export function StatsCard({ label, value, change, changeType = "up", icon: Icon, iconBg = "bg-muted" }: StatsCardProps) {
+export function StatsCard({ label, value, change, changeType = "up", changeLabel = "vs last month", icon: Icon, iconBg = "bg-muted" }: StatsCardProps) {
   return (
     <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
       <Card className="border-border shadow-sm hover:shadow-md transition-shadow">
@@ -32,7 +33,7 @@ export function StatsCard({ label, value, change, changeType = "up", icon: Icon,
                   <span className={`text-[10px] font-semibold ${changeType === "up" ? "text-foreground" : "text-foreground"}`}>
                     {change}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">vs last month</span>
+                  <span className="text-[10px] text-muted-foreground">{changeLabel}</span>
                 </div>
               )}
             </div>

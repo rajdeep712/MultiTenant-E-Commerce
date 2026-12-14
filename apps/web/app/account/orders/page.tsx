@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { AccountOrdersPage } from "@/components/account/account-orders-page";
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <AccountOrdersPage />;
+  return (
+    <Suspense fallback={null}>
+      <AccountOrdersPage />
+    </Suspense>
+  );
 }

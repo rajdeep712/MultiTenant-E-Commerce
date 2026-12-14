@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import { Prisma } from "../../generated/prisma/index.js";
 import prisma from "../db/prisma.js";
 import { createCashfreeOrder, getCashfreeEnvironment, getCashfreeOrder, getCashfreeOrderPayments, } from "../integrations/cashfree/client.js";
 import { AppError } from "../utils/appError.js";
@@ -44,6 +45,31 @@ const getFrontendUrl = () => (process.env.FRONTEND_URL ||
 const getBackendUrl = () => (process.env.BACKEND_PUBLIC_URL ||
     process.env.API_PUBLIC_URL ||
     "http://localhost:5000").replace(/\/$/, "");
+const checkoutVariantInclude = Prisma.validator()({
+    inventory: { select: { quantity: true } },
+    images: {
+        orderBy: { isCover: "desc" },
+        select: { url: true, isCover: true },
+    },
+    productGroup: {
+        include: {
+            store: {
+                include: {
+                    owner: {
+                        include: {
+                            sellerApplication: {
+                                select: {
+                                    cashfreeVendorId: true,
+                                    cashfreeVendorStatus: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
 const currentCashfreeEnv = () => getCashfreeEnvironment().toUpperCase();
 /**
  * Manually configured vendor IDs may not have a local status yet. Treat a
@@ -61,6 +87,7 @@ const usableVendorId = (application) => {
 const serializeCheckout = (checkout) => ({
     checkoutId: checkout.id,
     status: checkout.status,
+    origin: checkout.origin,
     cashfreeOrderId: checkout.cashfreeOrderId,
     paymentSessionId: checkout.paymentSessionId,
     cashfreeEnv: checkout.cashfreeEnv,
@@ -112,11 +139,18 @@ export const getCheckoutSummary = async (userId, key) => {
  * Creates the local checkout snapshot, then creates one Cashfree order for the
  * whole cart. Internal orders are only created once payment is confirmed.
  */
-export const createCheckout = async ({ userId, addressId, idempotencyKey, storeSlug, }) => {
-    const assertCheckoutStore = (stores) => {
-        if (storeSlug &&
-            (stores.length !== 1 || stores[0].storeSlug !== storeSlug)) {
-            throw new AppError("This checkout was created for a different store.", "IDEMPOTENCY_STORE_MISMATCH", 409);
+export const createCheckout = async ({ userId, addressId, idempotencyKey, storeId, }) => {
+    const assertCheckoutIntent = (existing) => {
+        if (storeId) {
+            if (existing.origin !== "TENANT" ||
+                existing.stores.length !== 1 ||
+                existing.stores[0].storeId !== storeId) {
+                throw new AppError("This checkout was created for a different store.", "IDEMPOTENCY_STORE_MISMATCH", 409);
+            }
+            return;
+        }
+        if (existing.origin !== "MARKETPLACE") {
+            throw new AppError("This checkout was created for a different cart.", "IDEMPOTENCY_STORE_MISMATCH", 409);
         }
     };
     if (idempotencyKey) {
@@ -124,56 +158,21 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeS
             where: { buyerId: userId, idempotencyKey },
             select: {
                 id: true,
-                stores: { select: { storeSlug: true } },
+                origin: true,
+                stores: { select: { storeId: true } },
             },
         });
         if (existing) {
-            assertCheckoutStore(existing.stores);
+            assertCheckoutIntent(existing);
             return getCheckoutSummary(userId, existing.id);
         }
     }
-    const [user, address, cart] = await Promise.all([
+    const [user, address] = await Promise.all([
         prisma.user.findUnique({
             where: { id: userId },
             select: { id: true, name: true, email: true, phone: true },
         }),
         prisma.address.findFirst({ where: { id: addressId, userId } }),
-        prisma.cart.findUnique({
-            where: { userId },
-            include: {
-                items: {
-                    include: {
-                        variant: {
-                            include: {
-                                inventory: { select: { quantity: true } },
-                                images: {
-                                    orderBy: { isCover: "desc" },
-                                    select: { url: true, isCover: true },
-                                },
-                                productGroup: {
-                                    include: {
-                                        store: {
-                                            include: {
-                                                owner: {
-                                                    include: {
-                                                        sellerApplication: {
-                                                            select: {
-                                                                cashfreeVendorId: true,
-                                                                cashfreeVendorStatus: true,
-                                                            },
-                                                        },
-                                                    },
-                                                },
-                                            },
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-        }),
     ]);
     if (!user) {
         throw new AppError("User not found.", "USER_NOT_FOUND", 404);
@@ -181,14 +180,33 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeS
     if (!address) {
         throw new AppError("Select a valid delivery address.", "ADDRESS_NOT_FOUND", 400);
     }
-    if (!cart || cart.items.length === 0) {
-        throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
+    let scopedItems;
+    if (storeId) {
+        const store = await prisma.store.findFirst({
+            where: { id: storeId, isActive: true },
+            select: { id: true },
+        });
+        if (!store) {
+            throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
+        }
+        scopedItems = await prisma.storeCartItem.findMany({
+            where: { userId, storeId },
+            orderBy: { createdAt: "asc" },
+            include: { variant: { include: checkoutVariantInclude } },
+        });
+        if (scopedItems.length === 0) {
+            throw new AppError("Your cart for this store is empty.", "CART_EMPTY", 409);
+        }
     }
-    const scopedItems = storeSlug
-        ? cart.items.filter((item) => item.variant.productGroup.store.slug === storeSlug)
-        : cart.items;
-    if (scopedItems.length === 0) {
-        throw new AppError("Your cart has no items from this store.", "CART_EMPTY", 409);
+    else {
+        const cart = await prisma.cart.findUnique({
+            where: { userId },
+            include: { items: { include: { variant: { include: checkoutVariantInclude } } } },
+        });
+        if (!cart || cart.items.length === 0) {
+            throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
+        }
+        scopedItems = cart.items;
     }
     for (const item of scopedItems) {
         const variant = item.variant;
@@ -236,6 +254,7 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeS
                     id: checkoutId,
                     buyerId: userId,
                     idempotencyKey: idempotencyKey ?? null,
+                    origin: storeId ? "TENANT" : "MARKETPLACE",
                     status: "PENDING",
                     subtotal: round2(subtotal),
                     shippingAmount: shipping,
@@ -306,12 +325,13 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeS
                 where: { buyerId: userId, idempotencyKey },
                 select: {
                     id: true,
+                    origin: true,
                     paymentSessionId: true,
-                    stores: { select: { storeSlug: true } },
+                    stores: { select: { storeId: true } },
                 },
             });
             if (existing?.paymentSessionId) {
-                assertCheckoutStore(existing.stores);
+                assertCheckoutIntent(existing);
                 return getCheckoutSummary(userId, existing.id);
             }
             throw new AppError("This checkout is already being created. Please retry in a moment.", "CHECKOUT_IN_PROGRESS", 409);
@@ -543,6 +563,7 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
                     platformFeeAmount: 0,
                     totalAmount: store.totalAmount,
                     currency: current.currency,
+                    origin: current.origin,
                     status: "PENDING",
                     paymentStatus: "PAID",
                     paymentMethod: payment?.payment_group ?? payment?.payment_status ?? null,
@@ -635,17 +656,28 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
                 },
             });
         }
-        const cart = await tx.cart.findUnique({
-            where: { userId: current.buyerId },
-            select: { id: true },
-        });
-        if (cart) {
-            const variantIds = current.items
-                .map((item) => item.variantId)
-                .filter((variantId) => Boolean(variantId));
-            await tx.cartItem.deleteMany({
-                where: { cartId: cart.id, variantId: { in: variantIds } },
+        const variantIds = current.items
+            .map((item) => item.variantId)
+            .filter((variantId) => Boolean(variantId));
+        if (current.origin === "TENANT") {
+            await tx.storeCartItem.deleteMany({
+                where: {
+                    userId: current.buyerId,
+                    storeId: { in: current.stores.map((store) => store.storeId) },
+                    variantId: { in: variantIds },
+                },
             });
+        }
+        else {
+            const cart = await tx.cart.findUnique({
+                where: { userId: current.buyerId },
+                select: { id: true },
+            });
+            if (cart) {
+                await tx.cartItem.deleteMany({
+                    where: { cartId: cart.id, variantId: { in: variantIds } },
+                });
+            }
         }
         await tx.checkout.update({
             where: { id: current.id },

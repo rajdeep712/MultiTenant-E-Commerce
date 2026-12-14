@@ -158,7 +158,7 @@ export default function PulseStorefront({
             onAddToCart={(product, event, variantId) => {
               event.stopPropagation();
               const mapped = product as RenderPulseProduct;
-              addToCart(mapped, 1, {
+              return addToCart(mapped, 1, {
                 color: mapped.colors?.[0],
                 size: mapped.sizes?.[0],
                 variantId:

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
@@ -20,9 +21,9 @@ import type {
   StorefrontProductVariant,
   StorefrontStore,
 } from "@/lib/storefront-types";
-import type { AddCartItemInput, CartLine } from "@/lib/cart-types";
+import type { CartLine } from "@/lib/cart-types";
 import { useAuthStore } from "@/stores/auth-store";
-import { useCartStore } from "@/stores/cart-store";
+import { useStoreCartStore } from "@/stores/store-cart-store";
 import {
   toAetherProduct,
   toPulseProduct,
@@ -30,7 +31,7 @@ import {
 } from "./product-mapper";
 import { getTemplateOverlays } from "./overlay-registry";
 
-export type StorefrontPage = "home" | "shop" | "product" | "orders";
+export type StorefrontPage = "home" | "shop" | "product";
 
 export interface StoreCartItem {
   id: string;
@@ -59,6 +60,9 @@ interface StorefrontContextValue {
   store: StorefrontStore;
   layout: CraftLayout | null;
   products: StorefrontProduct[];
+  catalogLoading: boolean;
+  catalogError: string | null;
+  reloadCatalog: () => void;
   page: StorefrontPage;
   cart: StoreCartItem[];
   cartCount: number;
@@ -67,6 +71,11 @@ interface StorefrontContextValue {
   cartOpen: boolean;
   wishlistOpen: boolean;
   searchOpen: boolean;
+  isAuthenticated: boolean;
+  authLoading: boolean;
+  cartLoading: boolean;
+  cartBusy: Record<string, boolean>;
+  goLogin: () => void;
   navigate: (page: string) => void;
   goHome: () => void;
   goShop: () => void;
@@ -77,7 +86,7 @@ interface StorefrontContextValue {
     product: RenderProduct,
     quantity?: number,
     options?: AddToCartOptions,
-  ) => void;
+  ) => Promise<boolean>;
   updateCartQty: (id: string, quantity: number) => void;
   removeCartItem: (id: string) => void;
   toggleWishlist: (
@@ -103,50 +112,6 @@ export function useStorefrontContext(): StorefrontContextValue {
   }
   return ctx;
 }
-
-const PENDING_ADD_KEY = "marketly.storefront.pending-add.v1";
-const PENDING_ADD_TTL = 30 * 60 * 1000;
-
-interface PendingAdd {
-  slug: string;
-  variantId: string;
-  quantity: number;
-  at: number;
-}
-
-const readPendingAdd = (): PendingAdd | null => {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(PENDING_ADD_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PendingAdd>;
-    if (
-      typeof parsed.slug !== "string" ||
-      typeof parsed.variantId !== "string" ||
-      typeof parsed.quantity !== "number" ||
-      typeof parsed.at !== "number"
-    ) {
-      window.localStorage.removeItem(PENDING_ADD_KEY);
-      return null;
-    }
-    if (Date.now() - parsed.at > PENDING_ADD_TTL) {
-      window.localStorage.removeItem(PENDING_ADD_KEY);
-      return null;
-    }
-    return parsed as PendingAdd;
-  } catch {
-    return null;
-  }
-};
-
-const clearPendingAdd = (): void => {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(PENDING_ADD_KEY);
-  } catch {
-    // Ignore storage failures.
-  }
-};
 
 const isAvailable = (variant: StorefrontProductVariant): boolean =>
   variant.variantStatus !== "OUT_OF_STOCK" && variant.quantity > 0;
@@ -298,7 +263,16 @@ export function StorefrontProvider({
   const pathname = usePathname();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const authLoading = useAuthStore((state) => state.isLoading);
-  const cartLines = useCartStore((state) => state.items);
+  const cartLines = useStoreCartStore((state) => state.items);
+  const cartStatus = useStoreCartStore((state) => state.status);
+  const cartBusy = useStoreCartStore((state) => state.busy);
+  const loadStoreCart = useStoreCartStore((state) => state.load);
+  const addStoreItem = useStoreCartStore((state) => state.addItem);
+  const updateStoreItem = useStoreCartStore((state) => state.updateQuantity);
+  const removeStoreItem = useStoreCartStore((state) => state.removeItem);
+  const resetStoreCart = useStoreCartStore((state) => state.reset);
+  const pendingAddHandled = useRef(false);
+  const addInFlight = useRef<Set<string>>(new Set());
 
   const [wishlist, setWishlist] = useState<RenderProduct[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -312,6 +286,29 @@ export function StorefrontProvider({
     [catalog.data, storefront.data],
   );
 
+  const catalogLoading = catalog.loading;
+  const catalogError = catalog.error;
+  const reloadCatalog = catalog.reload;
+
+  useEffect(() => {
+    if (!store || authLoading) return;
+
+    if (!isAuthenticated) {
+      if (useStoreCartStore.getState().storeId) {
+        resetStoreCart();
+      }
+      return;
+    }
+
+    void loadStoreCart(store.id);
+  }, [
+    authLoading,
+    isAuthenticated,
+    loadStoreCart,
+    resetStoreCart,
+    store,
+  ]);
+
   const toRenderProduct = useCallback(
     (product: StorefrontProduct): RenderProduct =>
       (store?.template ?? "pulse") === "aether"
@@ -324,7 +321,7 @@ export function StorefrontProvider({
     if (!store) return [];
 
     return cartLines
-      .filter((line) => line.group.storeSlug === store.slug)
+      .filter((line) => line.group.storeId === store.id)
       .map((line) => {
         const source = products.find(
           (product) => product.slug === line.group.slug,
@@ -366,77 +363,45 @@ export function StorefrontProvider({
 
   useEffect(() => {
     if (authLoading || !isAuthenticated || !store) return;
+    if (pendingAddHandled.current) return;
 
-    const pending = readPendingAdd();
-    if (!pending || pending.slug !== store.slug) return;
-    clearPendingAdd();
+    const params = new URLSearchParams(window.location.search);
+    const variantId = params.get("addVariant");
+    if (!variantId) return;
 
-    const source = products.find((product) =>
-      product.variants.some(
-        (variant) => variant.variantId === pending.variantId,
-      ),
+    pendingAddHandled.current = true;
+
+    const rawQuantity = Number(
+      params.get("qty") ?? params.get("quantity") ?? 1,
     );
-    const variant = source?.variants.find(
-      (item) => item.variantId === pending.variantId,
-    );
+    const quantity = Number.isFinite(rawQuantity)
+      ? Math.max(1, Math.min(Math.floor(rawQuantity), 99))
+      : 1;
 
-    const input: AddCartItemInput = variant
-      ? {
-          variantId: variant.variantId,
-          maxQuantity: variant.quantity,
-          variantStatus: variant.variantStatus,
-          returnPeriodDays: variant.returnPeriodDays,
-          variant: {
-            name: variant.name,
-            variantValue: variant.variantValue,
-            sellingPrice: variant.sellingPrice,
-            actualPrice: variant.actualPrice,
-            image: variant.image,
-          },
-          group: {
-            slug: source?.slug ?? "",
-            title: source?.name ?? "",
-            brand: "",
-            storeId: store.id,
-            storeSlug: store.slug,
-            storeName: store.name,
-          },
-          quantity: pending.quantity,
-        }
-      : {
-          variantId: pending.variantId,
-          maxQuantity: pending.quantity,
-          variantStatus: "IN_STOCK",
-          returnPeriodDays: 0,
-          variant: {
-            name: "Saved item",
-            variantValue: null,
-            sellingPrice: 0,
-            actualPrice: 0,
-            image: null,
-          },
-          group: {
-            slug: "",
-            title: "",
-            brand: "",
-            storeId: store.id,
-            storeSlug: store.slug,
-            storeName: store.name,
-          },
-          quantity: pending.quantity,
-        };
+    params.delete("addVariant");
+    params.delete("qty");
+    params.delete("quantity");
+    params.delete("cart");
+    const query = params.toString();
+    router.replace(`/store/${slug}${query ? `?${query}` : ""}`, {
+      scroll: false,
+    });
 
-    void useCartStore
-      .getState()
-      .addItem(input)
-      .then(() => setCartOpen(true))
-      .catch(() => toast.error("Couldn't restore your cart item."));
+    void addStoreItem(store.id, variantId, quantity)
+      .then(() => {
+        setCartOpen(true);
+        toast.success("Added to your cart.");
+      })
+      .catch(() => {
+        toast.error("Couldn't add this item to your cart.");
+      });
   }, [
     authLoading,
     isAuthenticated,
     store,
-    products,
-    catalog.loading,
+    addStoreItem,
+    router,
+    slug,
   ]);
 
   const goHome = useCallback(
@@ -452,10 +417,10 @@ export function StorefrontProvider({
       router.push(`/store/${slug}/products/${productSlug}`),
     [router, slug],
   );
-  const goOrders = useCallback(
-    () => router.push(`/store/${slug}/orders`),
-    [router, slug],
-  );
+  const goOrders = useCallback(() => {
+    if (!store) return;
+    router.push(`/account/orders?storeId=${encodeURIComponent(store.id)}`);
+  }, [router, store]);
   const navigate = useCallback(
     (page: string) => {
       if (page === "shop") goShop();
@@ -467,7 +432,8 @@ export function StorefrontProvider({
 
   const goCheckout = useCallback(() => {
     setCartOpen(false);
-    const target = `/checkout?storeSlug=${encodeURIComponent(slug)}`;
+    if (!store) return;
+    const target = `/checkout?storeId=${encodeURIComponent(store.id)}`;
     if (!useAuthStore.getState().isAuthenticated) {
       router.push(
         `/login?redirect_url=${encodeURIComponent(target)}&reason=checkout`,
@@ -475,24 +441,33 @@ export function StorefrontProvider({
       return;
     }
     router.push(target);
+  }, [router, store]);
+
+  const goLogin = useCallback(() => {
+    setCartOpen(false);
+    router.push(
+      `/login?redirect_url=${encodeURIComponent(
+        `/store/${slug}?cart=1`,
+      )}&reason=cart`,
+    );
   }, [router, slug]);
 
   const addToCart = useCallback(
-    (
+    async (
       product: RenderProduct,
       quantity = 1,
       options: AddToCartOptions = {},
-    ) => {
-      if (!store) return;
+    ): Promise<boolean> => {
+      if (!store) return false;
 
       const variant = resolveVariant(product, options);
       if (!variant) {
         toast.error("This product is not available right now.");
-        return;
+        return false;
       }
       if (!isAvailable(variant)) {
         toast.error("This variant is out of stock.");
-        return;
+        return false;
       }
 
       const qty = Math.max(
@@ -500,78 +475,63 @@ export function StorefrontProvider({
         Math.min(Math.floor(quantity), Math.max(1, variant.quantity)),
       );
 
-      if (!useAuthStore.getState().isAuthenticated) {
-        try {
-          const pending: PendingAdd = {
-            slug,
-            variantId: variant.variantId,
-            quantity: qty,
-            at: Date.now(),
-          };
-          window.localStorage.setItem(PENDING_ADD_KEY, JSON.stringify(pending));
-        } catch {
-          // Ignore storage failures and continue to login.
-        }
-        toast.error("Please login first.");
+      if (authLoading) return false;
+
+      if (!isAuthenticated) {
         router.push(
           `/login?redirect_url=${encodeURIComponent(
-            `/store/${slug}?cart=1`,
+            `/store/${slug}?addVariant=${encodeURIComponent(
+              variant.variantId,
+            )}&qty=${qty}&cart=1`,
           )}&reason=cart`,
+        );
+        return false;
+      }
+
+      if (addInFlight.current.has(variant.variantId)) return false;
+      addInFlight.current.add(variant.variantId);
+
+      try {
+        await addStoreItem(store.id, variant.variantId, qty);
+      } catch {
+        toast.error("Couldn't add this item to your cart.");
+        return false;
+      } finally {
+        addInFlight.current.delete(variant.variantId);
+      }
+
+      setCartOpen(true);
+      toast.success("Added to your cart.");
+      return true;
+    },
+    [addStoreItem, authLoading, isAuthenticated, router, slug, store],
+  );
+
+  const updateCartQty = useCallback(
+    (id: string, quantity: number) => {
+      if (!store) return;
+      if (quantity <= 0) {
+        void removeStoreItem(store.id, id).catch(() =>
+          toast.error("Couldn't update your cart."),
         );
         return;
       }
-
-      const input: AddCartItemInput = {
-        variantId: variant.variantId,
-        maxQuantity: variant.quantity,
-        variantStatus: variant.variantStatus,
-        returnPeriodDays: variant.returnPeriodDays,
-        variant: {
-          name: variant.name,
-          variantValue: variant.variantValue,
-          sellingPrice: variant.sellingPrice,
-          actualPrice: variant.actualPrice,
-          image: variant.image,
-        },
-        group: {
-          slug: product.slug,
-          title: product.name,
-          brand: "",
-          storeId: store.id,
-          storeSlug: store.slug,
-          storeName: store.name,
-        },
-        quantity: qty,
-      };
-
-      void useCartStore
-        .getState()
-        .addItem(input)
-        .then(() => setCartOpen(true))
-        .catch(() => toast.error("Couldn't add this item to your cart."));
+      void updateStoreItem(store.id, id, Math.floor(quantity)).catch(() =>
+        toast.error("Couldn't update your cart."),
+      );
     },
-    [router, slug, store],
+    [removeStoreItem, store, updateStoreItem],
   );
 
-  const updateCartQty = useCallback((id: string, quantity: number) => {
-    const storeApi = useCartStore.getState();
-    if (quantity <= 0) {
-      void storeApi
-        .removeItem(id)
-        .catch(() => toast.error("Couldn't update your cart."));
-      return;
-    }
-    void storeApi
-      .updateQuantity(id, Math.floor(quantity))
-      .catch(() => toast.error("Couldn't update your cart."));
-  }, []);
-
-  const removeCartItem = useCallback((id: string) => {
-    void useCartStore
-      .getState()
-      .removeItem(id)
-      .catch(() => toast.error("Couldn't remove this item."));
-  }, []);
+  const removeCartItem = useCallback(
+    (id: string) => {
+      if (!store) return;
+      void removeStoreItem(store.id, id).catch(() =>
+        toast.error("Couldn't remove this item."),
+      );
+    },
+    [removeStoreItem, store],
+  );
 
   const toggleWishlist = useCallback(
     (product: RenderProduct, event?: { stopPropagation?: () => void }) => {
@@ -597,9 +557,14 @@ export function StorefrontProvider({
     const rest = pathname.startsWith(base) ? pathname.slice(base.length) : "";
     if (rest === "" || rest === "/") return "home";
     if (rest === "/products" || rest === "/products/") return "shop";
-    if (rest === "/orders" || rest.startsWith("/orders/")) return "orders";
     return "product";
   }, [pathname, slug]);
+
+  const cartLoading =
+    Boolean(store) &&
+    isAuthenticated &&
+    (cartStatus === "idle" ||
+      (cartStatus === "loading" && cartLines.length === 0));
 
   const value = useMemo<StorefrontContextValue | null>(() => {
     if (!store) return null;
@@ -608,6 +573,9 @@ export function StorefrontProvider({
       store,
       layout,
       products,
+      catalogLoading,
+      catalogError,
+      reloadCatalog,
       page,
       cart,
       cartCount,
@@ -616,6 +584,11 @@ export function StorefrontProvider({
       cartOpen,
       wishlistOpen,
       searchOpen,
+      isAuthenticated,
+      authLoading,
+      cartLoading,
+      cartBusy,
+      goLogin,
       navigate,
       goHome,
       goShop,
@@ -638,6 +611,9 @@ export function StorefrontProvider({
     store,
     layout,
     products,
+    catalogLoading,
+    catalogError,
+    reloadCatalog,
     page,
     cart,
     cartCount,
@@ -646,6 +622,11 @@ export function StorefrontProvider({
     cartOpen,
     wishlistOpen,
     searchOpen,
+    isAuthenticated,
+    authLoading,
+    cartLoading,
+    cartBusy,
+    goLogin,
     navigate,
     goHome,
     goShop,
@@ -691,8 +672,10 @@ export function StorefrontProvider({
 
   return (
     <StorefrontContext.Provider value={value}>
-      {children}
-      <Overlays />
+      <div className="storefront-root">
+        {children}
+        <Overlays />
+      </div>
     </StorefrontContext.Provider>
   );
 }
@@ -713,6 +696,9 @@ export function StorefrontStaticProvider({
       store,
       layout: null,
       products,
+      catalogLoading: false,
+      catalogError: null,
+      reloadCatalog: noop,
       page: "home",
       cart: [],
       cartCount: 0,
@@ -721,13 +707,18 @@ export function StorefrontStaticProvider({
       cartOpen: false,
       wishlistOpen: false,
       searchOpen: false,
+      isAuthenticated: true,
+      authLoading: false,
+      cartLoading: false,
+      cartBusy: {},
+      goLogin: noop,
       navigate: noop,
       goHome: noop,
       goShop: noop,
       goProduct: noop,
       goOrders: noop,
       goCheckout: noop,
-      addToCart: noop,
+      addToCart: async () => false,
       updateCartQty: noop,
       removeCartItem: noop,
       toggleWishlist: noop,
@@ -742,7 +733,7 @@ export function StorefrontStaticProvider({
 
   return (
     <StorefrontContext.Provider value={value}>
-      {children}
+      <div className="storefront-root">{children}</div>
     </StorefrontContext.Provider>
   );
 }

@@ -722,6 +722,13 @@ const mapStorefrontProduct = (group, rating) => {
         variants,
     };
 };
+export const getStorefrontStoreById = async (storeId) => {
+    const store = await prisma.store.findFirst({
+        where: { id: storeId, isActive: true },
+        select: STOREFRONT_STORE_SELECT,
+    });
+    return store ? mapStorefrontStore(store) : null;
+};
 export const getStorefrontBySlug = async (slug) => {
     const store = await findStorefrontStore(slug);
     if (!store)

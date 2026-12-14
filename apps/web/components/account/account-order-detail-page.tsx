@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -26,6 +26,7 @@ import { api } from "@/lib/api";
 import { formatINR, toHttps } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
+import { StoreScopedHeader } from "@/components/store-scoped-header";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -309,6 +310,9 @@ function Timeline({ steps }: { steps: TimelineStep[] }) {
 export function AccountOrderDetailPage() {
   const params = useParams<{ orderNumber: string }>();
   const orderNumber = params?.orderNumber;
+  const searchParams = useSearchParams();
+  const storeId = searchParams.get("storeId")?.trim() || null;
+  const isTenant = Boolean(storeId);
 
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
@@ -330,7 +334,9 @@ export function AccountOrderDetailPage() {
     setError(null);
 
     try {
-      const response = await api.get(`/orders/${orderNumber}`);
+      const response = await api.get(`/orders/${orderNumber}`, {
+        params: storeId ? { storeId } : {},
+      });
       if (response.data.success) {
         setOrder(response.data.data as OrderDetail);
       } else {
@@ -345,11 +351,15 @@ export function AccountOrderDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, orderNumber]);
+  }, [isAuthenticated, orderNumber, storeId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const ordersHref = storeId
+    ? `/account/orders?storeId=${encodeURIComponent(storeId)}`
+    : "/account/orders";
 
   const address = order?.shippingAddress ?? null;
   const addressText = address
@@ -462,11 +472,26 @@ export function AccountOrderDetailPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <MarketplaceNavigation />
+      {isTenant ? (
+        <StoreScopedHeader
+          store={order?.store ?? null}
+          title="Order details"
+          backHref={ordersHref}
+          backLabel="Back to orders"
+        />
+      ) : (
+        <MarketplaceNavigation />
+      )}
 
-      <main className="mx-auto max-w-4xl px-4 pb-20 pt-28 sm:px-6">
+      <main
+        className={
+          isTenant
+            ? "mx-auto max-w-4xl px-4 pb-20 pt-8 sm:px-6"
+            : "mx-auto max-w-4xl px-4 pb-20 pt-28 sm:px-6"
+        }
+      >
         <Link
-          href="/account/orders"
+          href={ordersHref}
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -484,7 +509,11 @@ export function AccountOrderDetailPage() {
             <Button asChild className="mt-5 cursor-pointer rounded-full">
               <Link
                 href={`/login?redirect_url=${encodeURIComponent(
-                  `/account/orders/${orderNumber ?? ""}`,
+                  `/account/orders/${orderNumber ?? ""}${
+                    storeId
+                      ? `?storeId=${encodeURIComponent(storeId)}`
+                      : ""
+                  }`,
                 )}`}
               >
                 Sign in
@@ -781,7 +810,13 @@ export function AccountOrderDetailPage() {
                             variant="outline"
                             className="cursor-pointer rounded-full"
                           >
-                            <Link href={`/products/${item.slug}?review=1`}>
+                            <Link
+                              href={
+                                isTenant
+                                  ? `/store/${order.store.slug}/products/${item.slug}?review=1`
+                                  : `/products/${item.slug}?review=1`
+                              }
+                            >
                               <Star className="mr-1.5 h-3.5 w-3.5" />
                               Rate this
                             </Link>
@@ -980,7 +1015,7 @@ export function AccountOrderDetailPage() {
                 size="sm"
                 className="cursor-pointer rounded-full"
               >
-                <Link href="/account/orders">
+                <Link href={ordersHref}>
                   All orders
                   <ChevronRight className="ml-1 h-3.5 w-3.5" />
                 </Link>

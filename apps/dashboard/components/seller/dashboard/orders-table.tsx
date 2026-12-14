@@ -9,7 +9,7 @@ import { PaymentStatusBadge } from "@/components/seller/dashboard/payment-status
 import { OrderActionButtons } from "@/components/seller/dashboard/order-action-buttons";
 import { OrderInvoiceDialog } from "@/components/seller/dashboard/order-invoice-dialog";
 import { ItemRefundTag } from "@/components/seller/dashboard/refund-state-tag";
-import { formatCurrency, formatDate, titleCase } from "@/lib/format";
+import { formatCurrency, formatDateTime, titleCase } from "@/lib/format";
 import type { OrderListItem } from "@/lib/dashboard-types";
 import type { OrderActionKind } from "@/hooks/use-order-actions";
 
@@ -125,7 +125,7 @@ export function OrdersTable({ rows, loading, limit, actions }: OrdersTableProps)
                       )}
                     </div>
                   </td>
-                  <td className="p-3 text-xs text-muted-foreground hidden sm:table-cell">{formatDate(o.createdAt)}</td>
+                  <td className="p-3 text-xs text-muted-foreground hidden sm:table-cell">{formatDateTime(o.createdAt)}</td>
                   <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">
                       {actions && (

@@ -2225,3 +2225,354 @@ export const getAnalyticsTopCustomers = async (
 
   return { range: serializeRange(range), customers };
 };
+
+/* -------------------------------------------------------------------------- */
+/*                          Analytics sales (date range)                      */
+/* -------------------------------------------------------------------------- */
+
+export interface SalesOriginRow {
+  origin: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface SalesPaymentMethodRow {
+  method: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface SalesDiscountSummary {
+  orders: number;
+  ordersWithDiscount: number;
+  discountTotal: number;
+  revenueFromDiscounted: number;
+}
+
+export interface AnalyticsSalesSummary {
+  range: RangeMeta;
+  grossRevenue: AnalyticsMetric;
+  netRevenue: AnalyticsMetric;
+  orders: AnalyticsMetric;
+  averageOrderValue: AnalyticsMetric;
+  unitsSold: AnalyticsMetric;
+  discountTotal: AnalyticsMetric;
+  refundedAmount: AnalyticsMetric;
+  cancellationRate: AnalyticsMetric;
+  refundRate: AnalyticsMetric;
+  byOrigin: SalesOriginRow[];
+  paymentMethods: SalesPaymentMethodRow[];
+  discounts: SalesDiscountSummary;
+}
+
+/** Refund rows that still count as money leaving the store. */
+const REFUND_COUNTED_STATUSES = ["PENDING", "PROCESSING", "SUCCESS"] as const;
+
+interface SalesWindow {
+  grossRevenue: number;
+  refundedAmount: number;
+  orders: number;
+  averageOrderValue: number;
+  unitsSold: number;
+  discountTotal: number;
+  cancellationRate: number;
+  refundRate: number;
+  byOrigin: SalesOriginRow[];
+  paymentMethods: SalesPaymentMethodRow[];
+  discounts: SalesDiscountSummary;
+}
+
+const computeSalesWindow = async (
+  storeId: string,
+  gte: Date,
+  lt: Date,
+): Promise<SalesWindow> => {
+  const [orders, unitsAgg, refundAgg] = await Promise.all([
+    prisma.order.findMany({
+      where: { storeId, createdAt: { gte, lt } },
+      select: {
+        totalAmount: true,
+        discountAmount: true,
+        status: true,
+        origin: true,
+        paymentMethod: true,
+      },
+    }),
+    prisma.orderItem.aggregate({
+      where: {
+        order: {
+          storeId,
+          createdAt: { gte, lt },
+          status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
+        },
+      },
+      _sum: { quantity: true },
+    }),
+    prisma.refund.aggregate({
+      where: {
+        order: { is: { storeId } },
+        createdAt: { gte, lt },
+        status: { in: [...REFUND_COUNTED_STATUSES] },
+      },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  let grossRevenue = 0;
+  let validOrders = 0;
+  let cancelled = 0;
+  let discountTotal = 0;
+  let ordersWithDiscount = 0;
+  let revenueFromDiscounted = 0;
+
+  const originMap = new Map<string, SalesOriginRow>();
+  const methodMap = new Map<string, SalesPaymentMethodRow>();
+
+  for (const order of orders) {
+    const amount = Number(order.totalAmount);
+    const discount = Number(order.discountAmount);
+    const isRevenueOrder =
+      order.status !== "CANCELLED" && order.status !== "RETURNED";
+
+    const origin = originMap.get(order.origin) ?? {
+      origin: order.origin,
+      orders: 0,
+      revenue: 0,
+    };
+    origin.orders += 1;
+
+    const method = order.paymentMethod?.trim() || "Unknown";
+    const payment = methodMap.get(method) ?? {
+      method,
+      orders: 0,
+      revenue: 0,
+    };
+    payment.orders += 1;
+
+    if (isRevenueOrder) {
+      grossRevenue += amount;
+      validOrders += 1;
+      discountTotal += discount;
+      origin.revenue += amount;
+      payment.revenue += amount;
+      if (discount > 0) {
+        ordersWithDiscount += 1;
+        revenueFromDiscounted += amount;
+      }
+    } else {
+      cancelled += 1;
+    }
+
+    originMap.set(order.origin, origin);
+    methodMap.set(method, payment);
+  }
+
+  const refundedAmount = round2(Number(refundAgg._sum.amount ?? 0));
+
+  return {
+    grossRevenue: round2(grossRevenue),
+    refundedAmount,
+    orders: orders.length,
+    averageOrderValue:
+      validOrders > 0 ? round2(grossRevenue / validOrders) : 0,
+    unitsSold: unitsAgg._sum.quantity ?? 0,
+    discountTotal: round2(discountTotal),
+    cancellationRate:
+      orders.length > 0 ? round2((cancelled / orders.length) * 100) : 0,
+    refundRate:
+      grossRevenue > 0 ? round2((refundedAmount / grossRevenue) * 100) : 0,
+    byOrigin: [...originMap.values()]
+      .map((row) => ({ ...row, revenue: round2(row.revenue) }))
+      .sort((a, b) => b.revenue - a.revenue),
+    paymentMethods: [...methodMap.values()]
+      .map((row) => ({ ...row, revenue: round2(row.revenue) }))
+      .sort((a, b) => b.orders - a.orders),
+    discounts: {
+      orders: validOrders,
+      ordersWithDiscount,
+      discountTotal: round2(discountTotal),
+      revenueFromDiscounted: round2(revenueFromDiscounted),
+    },
+  };
+};
+
+export const getAnalyticsSalesSummary = async (
+  storeId: string,
+  start?: Date | null,
+  endExclusive?: Date | null,
+): Promise<AnalyticsSalesSummary> => {
+  const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+  const current = await computeSalesWindow(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  const previous =
+    range.prevStart && range.prevEnd
+      ? await computeSalesWindow(storeId, range.prevStart, range.prevEnd)
+      : null;
+
+  const metric = (value: number, prev?: number): AnalyticsMetric => ({
+    value,
+    change: prev === undefined ? null : pctChange(value, prev),
+  });
+
+  return {
+    range: serializeRange(range),
+    grossRevenue: metric(current.grossRevenue, previous?.grossRevenue),
+    netRevenue: metric(
+      round2(current.grossRevenue - current.refundedAmount),
+      previous
+        ? round2(previous.grossRevenue - previous.refundedAmount)
+        : undefined,
+    ),
+    orders: metric(current.orders, previous?.orders),
+    averageOrderValue: metric(
+      current.averageOrderValue,
+      previous?.averageOrderValue,
+    ),
+    unitsSold: metric(current.unitsSold, previous?.unitsSold),
+    discountTotal: metric(current.discountTotal, previous?.discountTotal),
+    refundedAmount: metric(current.refundedAmount, previous?.refundedAmount),
+    cancellationRate: metric(
+      current.cancellationRate,
+      previous?.cancellationRate,
+    ),
+    refundRate: metric(current.refundRate, previous?.refundRate),
+    byOrigin: current.byOrigin,
+    paymentMethods: current.paymentMethods,
+    discounts: current.discounts,
+  };
+};
+
+export interface SalesHourPoint {
+  hour: number;
+  label: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface AnalyticsSalesHours {
+  range: RangeMeta;
+  points: SalesHourPoint[];
+}
+
+export const getAnalyticsSalesHours = async (
+  storeId: string,
+  start?: Date | null,
+  endExclusive?: Date | null,
+): Promise<AnalyticsSalesHours> => {
+  const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+
+  const orders = await prisma.order.findMany({
+    where: {
+      storeId,
+      createdAt: { gte: range.start, lt: range.endExclusive },
+    },
+    select: { createdAt: true, totalAmount: true, status: true },
+  });
+
+  const points: SalesHourPoint[] = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    label: String(hour).padStart(2, "0"),
+    orders: 0,
+    revenue: 0,
+  }));
+
+  for (const order of orders) {
+    const point = points[order.createdAt.getUTCHours()];
+    point.orders += 1;
+    if (
+      order.status !== "CANCELLED" &&
+      order.status !== "RETURNED"
+    ) {
+      point.revenue += Number(order.totalAmount);
+    }
+  }
+
+  for (const point of points) point.revenue = round2(point.revenue);
+
+  return { range: serializeRange(range), points };
+};
+
+export interface RefundTrendPoint {
+  date: string;
+  label: string;
+  amount: number;
+  count: number;
+}
+
+export interface RefundReasonRow {
+  reason: string;
+  count: number;
+  amount: number;
+}
+
+export interface AnalyticsRefunds {
+  range: RangeMeta;
+  granularity: AnalyticsGranularity;
+  totalAmount: number;
+  totalCount: number;
+  points: RefundTrendPoint[];
+  reasons: RefundReasonRow[];
+}
+
+export const getAnalyticsRefunds = async (
+  storeId: string,
+  start?: Date | null,
+  endExclusive?: Date | null,
+): Promise<AnalyticsRefunds> => {
+  const range = await resolveAnalyticsRange(storeId, start, endExclusive);
+  const granularity = chooseGranularity(range.days);
+  const buckets = buildBuckets(range.start, range.endExclusive, granularity);
+
+  const refunds = await prisma.refund.findMany({
+    where: {
+      order: { is: { storeId } },
+      createdAt: { gte: range.start, lt: range.endExclusive },
+      status: { in: [...REFUND_COUNTED_STATUSES] },
+    },
+    select: { createdAt: true, amount: true, reason: true },
+  });
+
+  const points: RefundTrendPoint[] = buckets.map((bucket) => ({
+    date: bucket.date,
+    label: bucket.label,
+    amount: 0,
+    count: 0,
+  }));
+
+  const reasonMap = new Map<string, RefundReasonRow>();
+  let totalAmount = 0;
+
+  for (const refund of refunds) {
+    const amount = Number(refund.amount);
+    totalAmount += amount;
+
+    const index = bucketIndex(buckets, refund.createdAt);
+    if (index >= 0) {
+      points[index].amount += amount;
+      points[index].count += 1;
+    }
+
+    const reason = refund.reason?.trim() || "No reason given";
+    const row = reasonMap.get(reason) ?? { reason, count: 0, amount: 0 };
+    row.count += 1;
+    row.amount += amount;
+    reasonMap.set(reason, row);
+  }
+
+  for (const point of points) point.amount = round2(point.amount);
+
+  return {
+    range: serializeRange(range),
+    granularity,
+    totalAmount: round2(totalAmount),
+    totalCount: refunds.length,
+    points,
+    reasons: [...reasonMap.values()]
+      .map((row) => ({ ...row, amount: round2(row.amount) }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5),
+  };
+};

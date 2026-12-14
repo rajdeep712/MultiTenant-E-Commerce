@@ -1,4 +1,4 @@
-import { getMarketplaceHome, getMarketplaceProductBySlug, getMarketplaceProducts, getMarketplaceSearch, getStorefrontBySlug, getStorefrontProduct, listStorefrontProducts, MARKETPLACE_SORTS, } from "../services/marketplace.service.js";
+import { getMarketplaceHome, getMarketplaceProductBySlug, getMarketplaceProducts, getMarketplaceSearch, getStorefrontBySlug, getStorefrontProduct, getStorefrontStoreById, listStorefrontProducts, MARKETPLACE_SORTS, } from "../services/marketplace.service.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 const first = (value) => typeof value === "string" ? value : undefined;
 const parseNumber = (value) => {
@@ -79,6 +79,23 @@ export const getMarketplaceStoreController = async (req, res) => {
             .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
     }
     return res.status(200).json(successResponse("Store fetched.", data));
+};
+export const getMarketplaceStoreByIdController = async (req, res) => {
+    const storeId = first(req.params.storeId);
+    if (!storeId) {
+        return res
+            .status(400)
+            .json(errorResponse("Store id is required.", "INVALID_STORE_ID", 400));
+    }
+    const store = await getStorefrontStoreById(storeId);
+    if (!store) {
+        return res
+            .status(404)
+            .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
+    }
+    return res
+        .status(200)
+        .json(successResponse("Store fetched.", { store }));
 };
 export const getStorefrontProductsController = async (req, res) => {
     const slug = first(req.params.slug);

@@ -10,6 +10,10 @@ import {
   toAetherProduct,
   type RenderAetherProduct,
 } from "../product-mapper";
+import {
+  StorefrontPageSkeleton,
+  StorefrontState,
+} from "../storefront-states";
 
 const defaultVariants = (
   product: RenderAetherProduct,
@@ -29,6 +33,23 @@ export default function AetherShopView() {
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#0B0805]">
       <StorefrontChrome part="top" />
+      {ctx.catalogLoading && products.length === 0 ? (
+        <StorefrontPageSkeleton />
+      ) : ctx.catalogError && products.length === 0 ? (
+        <StorefrontState
+          tone="error"
+          title="Could not load the products"
+          description={ctx.catalogError}
+          actionLabel="Try again"
+          onAction={ctx.reloadCatalog}
+        />
+      ) : products.length === 0 ? (
+        <StorefrontState
+          tone="empty"
+          title="No products yet"
+          description="This store has not published any products. Please check back soon."
+        />
+      ) : (
       <ProductsPage
         products={products}
         wishlistIds={ctx.wishlistIds}
@@ -38,7 +59,7 @@ export default function AetherShopView() {
         onAddToCart={(product, event, variantId) => {
           event.stopPropagation();
           const mapped = product as RenderAetherProduct;
-          ctx.addToCart(mapped, 1, {
+          return ctx.addToCart(mapped, 1, {
             selectedVariants: defaultVariants(mapped),
             variantId: variantId ?? firstAvailableVariant(mapped)?.variantId,
           });
@@ -49,6 +70,7 @@ export default function AetherShopView() {
         selectedCategoryFilter={null}
         onClearCategoryFilter={() => {}}
       />
+      )}
       <StorefrontChrome part="bottom" />
     </div>
   );

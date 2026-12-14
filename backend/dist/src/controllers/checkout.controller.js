@@ -11,7 +11,7 @@ const firstString = (value) => typeof value === "string" && value.trim() ? value
 export const createCheckoutController = async (req, res) => {
     const userId = requireUser(req);
     const addressId = firstString(req.body?.addressId);
-    const storeSlug = firstString(req.body?.storeSlug);
+    const storeId = firstString(req.body?.storeId);
     const idempotencyKey = firstString(req.header("idempotency-key"));
     if (!addressId) {
         throw new AppError("Select a delivery address.", "ADDRESS_REQUIRED", 400);
@@ -24,7 +24,7 @@ export const createCheckoutController = async (req, res) => {
         userId,
         addressId,
         idempotencyKey,
-        storeSlug,
+        storeId,
     });
     return res
         .status(201)

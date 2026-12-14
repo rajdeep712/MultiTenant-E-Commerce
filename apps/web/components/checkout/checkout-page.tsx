@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -25,7 +25,10 @@ import {
 import { cartSubtotal, type CartLine } from "@/lib/cart-types";
 import { useAuthStore } from "@/stores/auth-store";
 import { useCartStore } from "@/stores/cart-store";
+import { useStoreCartStore } from "@/stores/store-cart-store";
+import { useStoreById } from "@/hooks/use-storefront";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
+import { StoreScopedHeader } from "@/components/store-scoped-header";
 import { AddressFormDialog } from "@/components/address/address-form-dialog";
 import { CheckoutAddressSection } from "@/components/checkout/checkout-address-section";
 import { Button } from "@/components/ui/button";
@@ -44,9 +47,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 const FREE_SHIPPING_THRESHOLD = 499;
 
-function CheckoutSkeleton() {
+function CheckoutSkeleton({ tenant = false }: { tenant?: boolean }) {
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
+    <main
+      className={cn(
+        "mx-auto max-w-6xl px-4 pb-20 sm:px-6 lg:px-8",
+        tenant ? "pt-8" : "pt-28",
+      )}
+    >
       <Skeleton className="h-8 w-48" />
       <Skeleton className="mt-3 h-4 w-80" />
       <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -61,36 +69,75 @@ function CheckoutSkeleton() {
   );
 }
 
-function EmptyCart() {
+function EmptyCart({
+  tenant = false,
+  storeName,
+  storeHref = "/marketplace",
+}: {
+  tenant?: boolean;
+  storeName?: string;
+  storeHref?: string;
+}) {
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
+    <main
+      className={cn(
+        "mx-auto max-w-6xl px-4 pb-20 sm:px-6 lg:px-8",
+        tenant ? "pt-8" : "pt-28",
+      )}
+    >
       <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-border bg-card p-10 text-center">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-muted">
           <ShoppingBag className="h-6 w-6 text-muted-foreground" />
         </div>
-        <h1 className="mt-5 font-display text-2xl">Your cart is empty</h1>
+        <h1 className="mt-5 font-display text-2xl">
+          {tenant
+            ? `Your ${storeName ?? "store"} cart is empty`
+            : "Your cart is empty"}
+        </h1>
         <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-          Add a few products to your cart before heading to checkout.
+          {tenant
+            ? `Add a few products from ${storeName ?? "this store"} before heading to checkout.`
+            : "Add a few products to your cart before heading to checkout."}
         </p>
         <Button asChild className="mt-5 cursor-pointer">
-          <Link href="/marketplace">Browse marketplace</Link>
+          <Link href={tenant ? storeHref : "/marketplace"}>
+            {tenant ? "Continue shopping" : "Browse marketplace"}
+          </Link>
         </Button>
       </div>
     </main>
   );
 }
 
-function SignInGate({ checkoutPath }: { checkoutPath: string }) {
+function SignInGate({
+  checkoutPath,
+  tenant = false,
+  storeName,
+  storeHref = "/marketplace",
+}: {
+  checkoutPath: string;
+  tenant?: boolean;
+  storeName?: string;
+  storeHref?: string;
+}) {
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
+    <main
+      className={cn(
+        "mx-auto max-w-6xl px-4 pb-20 sm:px-6 lg:px-8",
+        tenant ? "pt-8" : "pt-28",
+      )}
+    >
       <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-border bg-card p-10 text-center">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-muted">
           <Lock className="h-6 w-6 text-muted-foreground" />
         </div>
-        <h1 className="mt-5 font-display text-2xl">Sign in to checkout</h1>
+        <h1 className="mt-5 font-display text-2xl">
+          {tenant ? `Sign in to checkout with ${storeName ?? "this store"}` : "Sign in to checkout"}
+        </h1>
         <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-          Your cart is saved. Sign in to choose a delivery address and review
-          your order before payment.
+          {tenant
+            ? "Your store cart is saved to your Marketly account. Sign in to choose a delivery address and review your order before payment."
+            : "Your cart is saved. Sign in to choose a delivery address and review your order before payment."}
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button asChild className="cursor-pointer">
@@ -107,9 +154,33 @@ function SignInGate({ checkoutPath }: { checkoutPath: string }) {
             variant="outline"
             className="cursor-pointer"
           >
-            <Link href="/marketplace">Continue shopping</Link>
+            <Link href={tenant ? storeHref : "/marketplace"}>
+              Continue shopping
+            </Link>
           </Button>
         </div>
+        <p className="mx-auto mt-5 max-w-xs text-[11px] text-muted-foreground">
+          This will take you to Marketly Secured Authentication.
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function StoreCheckoutUnavailable() {
+  return (
+    <main className="mx-auto max-w-6xl px-4 pb-20 pt-8 sm:px-6 lg:px-8">
+      <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-border bg-card p-10 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+          <ShoppingBag className="h-6 w-6 text-muted-foreground" />
+        </div>
+        <h1 className="mt-5 font-display text-2xl">Store not available</h1>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
+          This checkout link is invalid or the store is no longer available.
+        </p>
+        <Button asChild className="mt-5 cursor-pointer">
+          <Link href="/marketplace">Browse marketplace</Link>
+        </Button>
       </div>
     </main>
   );
@@ -464,25 +535,63 @@ function OrderSummaryCard({
 }
 
 export function CheckoutPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const storeSlug = searchParams.get("storeSlug")?.trim() || null;
-  const checkoutPath = storeSlug
-    ? `/checkout?storeSlug=${encodeURIComponent(storeSlug)}`
+  const storeId = searchParams.get("storeId")?.trim() || null;
+  const isTenant = Boolean(storeId);
+  const checkoutPath = storeId
+    ? `/checkout?storeId=${encodeURIComponent(storeId)}`
     : "/checkout";
 
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
   const cartItems = useCartStore((s) => s.items);
   const cartStatus = useCartStore((s) => s.status);
+  const openCart = useCartStore((s) => s.openCart);
+
+  const {
+    store: tenantStore,
+    loading: tenantStoreLoading,
+    notFound: tenantStoreNotFound,
+    error: tenantStoreError,
+  } = useStoreById(storeId);
+
+  const storeCartStoreId = useStoreCartStore((s) => s.storeId);
+  const storeCartItems = useStoreCartStore((s) => s.items);
+  const storeCartStatus = useStoreCartStore((s) => s.status);
+  const loadStoreCart = useStoreCartStore((s) => s.load);
+
   const items = useMemo(
     () =>
-      storeSlug
-        ? cartItems.filter((line) => line.group.storeSlug === storeSlug)
+      isTenant
+        ? storeCartStoreId === storeId
+          ? storeCartItems
+          : []
         : cartItems,
-    [cartItems, storeSlug],
+    [cartItems, isTenant, storeCartItems, storeCartStoreId, storeId],
   );
   const subtotal = useMemo(() => cartSubtotal(items), [items]);
-  const openCart = useCartStore((s) => s.openCart);
+
+  const storeName = tenantStore?.name ?? "this store";
+  const storeHref = tenantStore ? `/store/${tenantStore.slug}` : "/marketplace";
+
+  useEffect(() => {
+    if (!storeId || authLoading || !isAuthenticated) return;
+    void loadStoreCart(storeId);
+  }, [authLoading, isAuthenticated, loadStoreCart, storeId]);
+
+  const goBackToCart = () => {
+    if (isTenant) {
+      if (tenantStore) {
+        router.push(`/store/${tenantStore.slug}?cart=1`);
+      } else {
+        router.push("/marketplace");
+      }
+      return;
+    }
+
+    openCart();
+  };
 
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressesLoading, setAddressesLoading] = useState(false);
@@ -503,11 +612,11 @@ export function CheckoutPage() {
 
   const checkoutFingerprint = useMemo(
     () =>
-      `${storeSlug ?? ""}|${selectedAddressId ?? ""}|${items
+      `${storeId ?? ""}|${selectedAddressId ?? ""}|${items
         .map((item) => `${item.variantId}:${item.quantity}`)
         .sort()
         .join("|")}`,
-    [items, selectedAddressId, storeSlug],
+    [items, selectedAddressId, storeId],
   );
 
   useEffect(() => {
@@ -662,8 +771,8 @@ export function CheckoutPage() {
 
         const response = await api.post(
           "/checkout",
-          storeSlug
-            ? { addressId: selectedAddress.id, storeSlug }
+          storeId
+            ? { addressId: selectedAddress.id, storeId }
             : { addressId: selectedAddress.id },
           { headers: { "Idempotency-Key": idempotencyKey } },
         );
@@ -786,50 +895,110 @@ export function CheckoutPage() {
     }
   };
 
-  const cartLoading =
-    authLoading || cartStatus === "loading" || cartStatus === "idle";
+  const cartLoading = isTenant
+    ? authLoading ||
+      (isAuthenticated &&
+        (storeCartStatus === "idle" || storeCartStatus === "loading"))
+    : authLoading || cartStatus === "loading" || cartStatus === "idle";
+  const storeLoading = isTenant && tenantStoreLoading;
 
-  if (cartLoading) {
+  if (storeLoading || cartLoading) {
     return (
       <div className="min-h-screen bg-background">
-        <MarketplaceNavigation />
-        <CheckoutSkeleton />
+        {isTenant ? (
+          <StoreScopedHeader
+            store={tenantStore}
+            title="Checkout"
+            backHref={storeHref}
+            backLabel="Back to store"
+          />
+        ) : (
+          <MarketplaceNavigation />
+        )}
+        <CheckoutSkeleton tenant={isTenant} />
+      </div>
+    );
+  }
+
+  if (isTenant && (tenantStoreNotFound || tenantStoreError)) {
+    return (
+      <div className="min-h-screen bg-background">
+        <StoreScopedHeader
+          store={null}
+          title="Checkout"
+          backHref="/marketplace"
+          backLabel="Back to marketplace"
+        />
+        <StoreCheckoutUnavailable />
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-background">
-      <MarketplaceNavigation />
-
-      {items.length === 0 ? (
-        <EmptyCart />
-      ) : !isAuthenticated ? (
-        <SignInGate checkoutPath={checkoutPath} />
+      {isTenant ? (
+        <StoreScopedHeader
+          store={tenantStore}
+          title="Checkout"
+          backHref={storeHref}
+          backLabel="Back to store"
+        />
       ) : (
-        <main className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
+        <MarketplaceNavigation />
+      )}
+
+      {!isAuthenticated && (isTenant || items.length > 0) ? (
+        <SignInGate
+          checkoutPath={checkoutPath}
+          tenant={isTenant}
+          storeName={tenantStore?.name}
+          storeHref={storeHref}
+        />
+      ) : items.length === 0 ? (
+        <EmptyCart
+          tenant={isTenant}
+          storeName={tenantStore?.name}
+          storeHref={storeHref}
+        />
+      ) : (
+        <main
+          className={cn(
+            "mx-auto max-w-6xl px-4 pb-20 sm:px-6 lg:px-8",
+            isTenant ? "pt-8" : "pt-28",
+          )}
+        >
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <button
                 type="button"
-                onClick={openCart}
+                onClick={goBackToCart}
                 className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back to cart
+                {isTenant ? "Back to store cart" : "Back to cart"}
               </button>
               <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight">
                 Checkout
               </h1>
               <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">
-                Choose a delivery address and review your order before the
-                payment step.
+                {isTenant
+                  ? `Review your items from ${storeName} and choose a delivery address before payment.`
+                  : "Choose a delivery address and review your order before the payment step."}
               </p>
+              {isTenant && (
+                <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] text-muted-foreground">
+                  <ShoppingBag className="h-3.5 w-3.5" />
+                  Shopping from{" "}
+                  <span className="font-medium text-foreground">
+                    {storeName}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="hidden items-center gap-2 rounded-full border border-border bg-card px-3.5 py-2 text-[11px] text-muted-foreground sm:flex">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Secure checkout
+              {isTenant ? "Secured by Marketly" : "Secure checkout"}
             </div>
           </div>
 
@@ -853,10 +1022,15 @@ export function CheckoutPage() {
                 onRetry={() => void loadAddresses()}
               />
 
-              <ItemsSection items={items} onEditCart={openCart} />
+              <ItemsSection items={items} onEditCart={goBackToCart} />
             </div>
 
-            <aside className="space-y-4 lg:sticky lg:top-28 lg:self-start">
+            <aside
+              className={cn(
+                "space-y-4 lg:sticky lg:self-start",
+                isTenant ? "lg:top-24" : "lg:top-28",
+              )}
+            >
               <CouponSection
                 couponCode={couponCode}
                 onCouponCodeChange={setCouponCode}

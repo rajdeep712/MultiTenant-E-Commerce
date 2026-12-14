@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Heart, ShoppingCart, Star } from 'lucide-react';
+import { Check, Heart, Loader2, ShoppingCart, Star } from 'lucide-react';
 import { formatINR } from '@/lib/format';
 import { Product } from '../types';
 
@@ -14,7 +14,7 @@ interface ProductCardProps {
     product: Product,
     event: React.MouseEvent,
     variantId?: string,
-  ) => void;
+  ) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   onClick: (product: Product) => void;
 }
@@ -28,6 +28,8 @@ export default function ProductCard({
   onClick,
 }: ProductCardProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
   const isWishlisted = wishlistIds.includes(product.id);
 
   const variants = product.storefrontVariants ?? [];
@@ -45,7 +47,23 @@ export default function ProductCard({
 
   useEffect(() => {
     setSelectedIndex(0);
+    setAdding(false);
+    setAdded(false);
   }, [product.id]);
+
+  const handleQuickAdd = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (outOfStock || adding) return;
+    setAdding(true);
+    try {
+      const result = await onQuickAdd(product, e, activeVariant?.variantId);
+      if (result === false) return;
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 1800);
+    } finally {
+      setAdding(false);
+    }
+  };
 
   return (
     <motion.div
@@ -103,12 +121,18 @@ export default function ProductCard({
 
           <div className="absolute inset-x-0 bottom-0 p-4 translate-y-full opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300">
             <button
-              onClick={(e) => onQuickAdd(product, e, activeVariant?.variantId)}
-              disabled={outOfStock}
-              className="w-full bg-white/90 backdrop-blur-md text-black hover:bg-white rounded-full shadow-lg h-11 font-medium text-sm inline-flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed"
+              onClick={handleQuickAdd}
+              disabled={outOfStock || adding}
+              className="w-full bg-white/90 backdrop-blur-md text-black hover:bg-white rounded-full shadow-lg h-11 font-medium text-sm inline-flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
-              <ShoppingCart className="w-4 h-4 mr-2" />
-              {outOfStock ? 'Out of stock' : 'Quick Add'}
+              {adding ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : added ? (
+                <Check className="w-4 h-4 mr-2" />
+              ) : (
+                <ShoppingCart className="w-4 h-4 mr-2" />
+              )}
+              {outOfStock ? 'Out of stock' : adding ? 'Adding...' : added ? 'Added' : 'Quick Add'}
             </button>
           </div>
         </div>

@@ -24,7 +24,7 @@ export const createCheckoutController = async (
 ) => {
   const userId = requireUser(req);
   const addressId = firstString(req.body?.addressId);
-  const storeSlug = firstString(req.body?.storeSlug);
+  const storeId = firstString(req.body?.storeId);
   const idempotencyKey = firstString(req.header("idempotency-key"));
 
   if (!addressId) {
@@ -50,7 +50,7 @@ export const createCheckoutController = async (
     userId,
     addressId,
     idempotencyKey,
-    storeSlug,
+    storeId,
   });
   return res
     .status(201)

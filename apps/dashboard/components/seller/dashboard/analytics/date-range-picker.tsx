@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { endOfDay } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import {
@@ -44,6 +45,9 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
 
   const canApply = Boolean(draft?.from && draft?.to);
 
+  // Days after today have no data, so they cannot be picked.
+  const blockFutureDates = { after: endOfDay(new Date()) };
+
   return (
     <Popover open={open} onOpenChange={openWithDraft}>
       <PopoverTrigger render={<Button variant="outline" size="sm" />}>
@@ -71,6 +75,7 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
               mode="range"
               selected={draft}
               onSelect={setDraft}
+              disabled={blockFutureDates}
               defaultMonth={draft?.from ?? value?.from}
               numberOfMonths={1}
               autoFocus

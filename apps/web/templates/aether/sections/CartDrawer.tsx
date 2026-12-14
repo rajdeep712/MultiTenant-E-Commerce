@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { X, ShoppingBag, Trash2, ArrowRight, Minus, Plus, Sparkles } from 'lucide-react';
+import { X, ShoppingBag, Trash2, ArrowRight, Minus, Plus, Sparkles, Loader2, LogIn } from 'lucide-react';
 import { formatINR } from '@/lib/format';
 import { CartItem, Product } from '../types';
 
@@ -12,6 +12,11 @@ interface CartDrawerProps {
   onCheckout: () => void;
   suggestedProducts: Product[];
   onAddSuggested: (product: Product) => void;
+  isAuthenticated?: boolean;
+  authLoading?: boolean;
+  cartLoading?: boolean;
+  busy?: Record<string, boolean>;
+  onLogin?: () => void;
 }
 
 export default function CartDrawer({
@@ -23,9 +28,16 @@ export default function CartDrawer({
   onCheckout,
   suggestedProducts,
   onAddSuggested,
+  isAuthenticated = true,
+  authLoading = false,
+  cartLoading = false,
+  busy = {},
+  onLogin,
 }: CartDrawerProps) {
   const linePrice = (item: CartItem) => item.unitPrice ?? item.product.price;
   const subtotal = cartItems.reduce((acc, item) => acc + linePrice(item) * item.quantity, 0);
+  const signedOut = !authLoading && !isAuthenticated;
+  const anyBusy = Object.values(busy).some(Boolean);
   const freeShippingThreshold = 499;
   const flatShippingFee = 49;
   const progressToFreeShipping = Math.min((subtotal / freeShippingThreshold) * 100, 100);
@@ -100,7 +112,34 @@ export default function CartDrawer({
             {/* Main scrollable body */}
             <div id="cart-drawer-body" className="flex-1 overflow-y-auto p-6 space-y-6">
               
-              {cartItems.length === 0 ? (
+              {authLoading || cartLoading ? (
+                <div className="py-20 text-center flex flex-col items-center justify-center space-y-3">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#60564C]/50" />
+                  <p className="text-xs text-[#60564C]">
+                    {authLoading ? "Checking your session..." : "Loading your cart..."}
+                  </p>
+                </div>
+              ) : signedOut ? (
+                <div id="cart-login-view" className="py-20 text-center flex flex-col items-center justify-center space-y-4">
+                  <div className="w-16 h-16 rounded-full bg-[#FAFAF8] border border-[#ECE8E3] flex items-center justify-center">
+                    <LogIn className="w-7 h-7 stroke-[1.4] text-[#60564C]/60" />
+                  </div>
+                  <h4 className="text-base font-bold text-[#0B0805] tracking-tight">Log in to start shopping</h4>
+                  <p className="text-xs text-[#60564C] max-w-[250px] leading-relaxed font-sans">
+                    Your store cart is saved securely to your Marketly account.
+                  </p>
+                  <button
+                    id="cart-login-btn"
+                    onClick={onLogin}
+                    className="px-6 py-3 rounded-[12px] text-[10px] tracking-wider uppercase font-semibold text-white cursor-pointer bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Log in
+                  </button>
+                  <p className="text-[10px] text-[#60564C]/60 max-w-[230px]">
+                    This will take you to Marketly Secured Authentication.
+                  </p>
+                </div>
+              ) : cartItems.length === 0 ? (
                 /* Empty state */
                 <div id="cart-empty-view" className="py-20 text-center flex flex-col items-center justify-center space-y-4">
                   <ShoppingBag className="w-12 h-12 stroke-[1.2] text-[#60564C]/40 mb-2" />
@@ -121,6 +160,8 @@ export default function CartDrawer({
                 <div id="cart-items-list" className="space-y-6">
                   {cartItems.map((item) => {
                     const variantsKey = item.variantLabel || Object.values(item.selectedVariants).join(' / ');
+                    const itemBusy = Boolean(busy[item.id]);
+                    const atMax = item.quantity >= (item.maxQuantity ?? item.quantity + 1);
                     return (
                       <div
                         key={item.id}
@@ -160,7 +201,8 @@ export default function CartDrawer({
                               <button
                                 id={`cart-item-dec-${item.id}`}
                                 onClick={() => onUpdateQuantity(item.id, Math.max(1, item.quantity - 1))}
-                                className="p-1.5 rounded-md text-[#60564C] hover:bg-[#FAFAF8]"
+                                disabled={itemBusy || item.quantity <= 1}
+                                className="p-1.5 cursor-pointer rounded-md text-[#60564C] hover:bg-[#FAFAF8] disabled:cursor-not-allowed disabled:opacity-50"
                                 aria-label="Decrease quantity"
                               >
                                 <Minus className="w-2.5 h-2.5" />
@@ -171,10 +213,16 @@ export default function CartDrawer({
                               <button
                                 id={`cart-item-inc-${item.id}`}
                                 onClick={() => onUpdateQuantity(item.id, Math.min(item.quantity + 1, item.maxQuantity ?? item.quantity + 1))}
-                                className="p-1.5 rounded-md text-[#60564C] hover:bg-[#FAFAF8]"
+                                disabled={itemBusy || atMax}
+                                title={atMax ? "Maximum available quantity reached" : undefined}
+                                className="p-1.5 cursor-pointer rounded-md text-[#60564C] hover:bg-[#FAFAF8] disabled:cursor-not-allowed disabled:opacity-50"
                                 aria-label="Increase quantity"
                               >
-                                <Plus className="w-2.5 h-2.5" />
+                                {itemBusy ? (
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                ) : (
+                                  <Plus className="w-2.5 h-2.5" />
+                                )}
                               </button>
                             </div>
 
@@ -182,7 +230,8 @@ export default function CartDrawer({
                             <button
                               id={`cart-item-remove-${item.id}`}
                               onClick={() => onRemoveItem(item.id)}
-                              className="text-[#60564C]/50 hover:text-red-500 p-2 transition-colors cursor-pointer"
+                              disabled={itemBusy}
+                              className="text-[#60564C]/50 hover:text-red-500 p-2 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                               aria-label="Remove item"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -253,7 +302,8 @@ export default function CartDrawer({
                 <button
                   id="cart-checkout-btn"
                   onClick={onCheckout}
-                  className="w-full py-4 px-6 rounded-[14px] text-xs font-semibold uppercase tracking-widest text-white flex items-center justify-center space-x-3 hover:shadow-lg transition-all duration-300 cursor-pointer bg-teal-700"
+                  disabled={anyBusy || cartLoading}
+                  className="w-full py-4 px-6 rounded-[14px] text-xs font-semibold uppercase tracking-widest text-white flex items-center justify-center space-x-3 hover:shadow-lg transition-all duration-300 cursor-pointer bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span>Initiate Checkout</span>
                   <ArrowRight className="w-4 h-4" />

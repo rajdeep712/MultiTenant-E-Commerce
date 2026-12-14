@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ProductDetailPage } from "@/components/marketplace/product-detail-page";
 
@@ -12,5 +13,9 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  return <ProductDetailPage slug={slug} />;
+  return (
+    <Suspense fallback={null}>
+      <ProductDetailPage slug={slug} />
+    </Suspense>
+  );
 }

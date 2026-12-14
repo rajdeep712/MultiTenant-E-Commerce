@@ -4,6 +4,7 @@ import {
   getMarketplaceProductController,
   getMarketplaceProductsController,
   getMarketplaceSearchController,
+  getMarketplaceStoreByIdController,
   getMarketplaceStoreController,
   getStorefrontProductController,
   getStorefrontProductsController,
@@ -16,6 +17,10 @@ marketplaceRouter.get("/products", getMarketplaceProductsController);
 marketplaceRouter.get("/products/:slug", getMarketplaceProductController);
 marketplaceRouter.get("/search", getMarketplaceSearchController);
 marketplaceRouter.get("/home", getMarketplaceHomeController);
+marketplaceRouter.get(
+  "/stores/by-id/:storeId",
+  getMarketplaceStoreByIdController,
+);
 marketplaceRouter.get("/stores/:slug", getMarketplaceStoreController);
 marketplaceRouter.get("/stores/:slug/products", getStorefrontProductsController);
 marketplaceRouter.get(

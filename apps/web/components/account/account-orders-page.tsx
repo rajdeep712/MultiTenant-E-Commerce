@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -19,6 +20,7 @@ import { api } from "@/lib/api";
 import { formatINR, toHttps } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
+import { StoreScopedHeader } from "@/components/store-scoped-header";
 import { Button } from "@/components/ui/button";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +68,7 @@ interface BuyerOrder {
 
 interface BuyerOrdersPage {
   orders: BuyerOrder[];
+  store: { id: string; name: string; slug: string; logo: string | null } | null;
   total: number;
   page: number;
   limit: number;
@@ -126,6 +129,10 @@ const paymentCopy = (order: BuyerOrder) => {
 };
 
 export function AccountOrdersPage() {
+  const searchParams = useSearchParams();
+  const storeId = searchParams.get("storeId")?.trim() || null;
+  const isTenant = Boolean(storeId);
+
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
 
@@ -150,7 +157,11 @@ export function AccountOrdersPage() {
 
     try {
       const response = await api.get("/orders", {
-        params: { page, limit: 10 },
+        params: {
+          page,
+          limit: 10,
+          ...(storeId ? { storeId } : {}),
+        },
       });
       if (response.data.success) {
         setData(response.data.data as BuyerOrdersPage);
@@ -166,11 +177,19 @@ export function AccountOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, page]);
+  }, [isAuthenticated, page, storeId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const ordersBase = storeId
+    ? `/account/orders?storeId=${encodeURIComponent(storeId)}`
+    : "/account/orders";
+  const loginRedirect = ordersBase;
+  const storeHref = data?.store
+    ? `/store/${data.store.slug}`
+    : "/marketplace";
 
   const groups = useMemo(() => {
     const map = new Map<string, BuyerOrder[]>();
@@ -199,16 +218,35 @@ export function AccountOrdersPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <MarketplaceNavigation />
+      {isTenant ? (
+        <StoreScopedHeader
+          store={data?.store ?? null}
+          title="Orders"
+          backHref={storeHref}
+          backLabel="Back to store"
+        />
+      ) : (
+        <MarketplaceNavigation />
+      )}
 
-      <main className="mx-auto max-w-4xl px-4 pb-20 pt-28 sm:px-6">
+      <main
+        className={
+          isTenant
+            ? "mx-auto max-w-4xl px-4 pb-20 pt-8 sm:px-6"
+            : "mx-auto max-w-4xl px-4 pb-20 pt-28 sm:px-6"
+        }
+      >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">
-              My orders
+              {isTenant
+                ? `Orders from ${data?.store?.name ?? "this store"}`
+                : "My orders"}
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              Each store confirms, ships and settles its own items.
+              {isTenant
+                ? "These are only your orders from this store."
+                : "Each store confirms, ships and settles its own items."}
             </p>
           </div>
           <Button
@@ -237,7 +275,9 @@ export function AccountOrdersPage() {
             <ShoppingBag className="mx-auto h-7 w-7 text-muted-foreground" />
             <h2 className="mt-4 text-lg font-medium">Sign in to see your orders</h2>
             <Button asChild className="mt-5 cursor-pointer rounded-full">
-              <Link href="/login?redirect_url=%2Faccount%2Forders">
+              <Link
+                href={`/login?redirect_url=${encodeURIComponent(loginRedirect)}`}
+              >
                 Sign in
               </Link>
             </Button>
@@ -266,13 +306,19 @@ export function AccountOrdersPage() {
         ) : groups.length === 0 ? (
           <div className="mt-10 rounded-2xl border border-border bg-card p-10 text-center">
             <Package className="mx-auto h-7 w-7 text-muted-foreground" />
-            <h2 className="mt-4 text-lg font-medium">No orders yet</h2>
+            <h2 className="mt-4 text-lg font-medium">
+              {isTenant
+                ? `No orders from ${data?.store?.name ?? "this store"} yet`
+                : "No orders yet"}
+            </h2>
             <p className="mx-auto mt-1.5 max-w-sm text-sm text-muted-foreground">
-              Your order history will appear here after your first purchase.
+              {isTenant
+                ? "Orders you place with this store will appear here."
+                : "Your order history will appear here after your first purchase."}
             </p>
             <Button asChild className="mt-5 cursor-pointer rounded-full">
-              <Link href="/marketplace">
-                Browse marketplace
+              <Link href={isTenant ? storeHref : "/marketplace"}>
+                {isTenant ? "Back to store" : "Browse marketplace"}
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </Link>
             </Button>
@@ -306,6 +352,11 @@ export function AccountOrdersPage() {
                   <div className="divide-y divide-border">
                     {orders.map((order) => {
                       const refundLabel = paymentCopy(order);
+                      const orderHref = `/account/orders/${order.orderNumber}${
+                        storeId
+                          ? `?storeId=${encodeURIComponent(storeId)}`
+                          : ""
+                      }`;
                       const returnableItems = order.items.filter(
                         itemReturnable,
                       );
@@ -339,7 +390,7 @@ export function AccountOrdersPage() {
                                   {order.store.name}
                                 </Link>
                                 <Link
-                                  href={`/account/orders/${order.orderNumber}`}
+                                  href={orderHref}
                                   className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground transition hover:text-foreground hover:underline"
                                 >
                                   {order.orderNumber}
@@ -368,7 +419,7 @@ export function AccountOrdersPage() {
                                 </span>
                               </div>
                               <Link
-                                href={`/account/orders/${order.orderNumber}`}
+                                href={orderHref}
                                 className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
                               >
                                 View order details
@@ -376,7 +427,7 @@ export function AccountOrdersPage() {
                               </Link>
                               {order.status === "DELIVERED" && (
                                 <Link
-                                  href={`/account/orders/${order.orderNumber}`}
+                                  href={orderHref}
                                   className="mt-1 inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium transition hover:border-foreground/40 hover:text-foreground"
                                 >
                                   <Star className="h-3 w-3" />
@@ -514,9 +565,7 @@ export function AccountOrdersPage() {
                                 variant="outline"
                                 className="cursor-pointer rounded-full"
                               >
-                                <Link
-                                  href={`/account/orders/${order.orderNumber}`}
-                                >
+                                <Link href={orderHref}>
                                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                                   Return items
                                 </Link>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Heart, Star, SlidersHorizontal, ArrowUpDown, X, ShoppingBag } from 'lucide-react';
+import { Search, Heart, Star, SlidersHorizontal, ArrowUpDown, X, ShoppingBag, Check, Loader2 } from 'lucide-react';
 import { formatINR } from '@/lib/format';
 import { useDebouncedValue } from '@/hooks/use-instant-search';
 import { Product } from '../types';
@@ -12,7 +12,7 @@ interface ProductsPageProps {
     product: Product,
     event: React.MouseEvent,
     variantId?: string,
-  ) => void;
+  ) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   wishlistIds: string[];
   selectedCategoryFilter: string | null;
@@ -507,10 +507,12 @@ function CatalogCard({
     product: Product,
     event: React.MouseEvent,
     variantId?: string,
-  ) => void;
+  ) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
 }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
   const isWishlisted = wishlistIds.includes(product.id);
 
   const variants = product.storefrontVariants ?? [];
@@ -526,7 +528,23 @@ function CatalogCard({
 
   useEffect(() => {
     setSelectedIndex(0);
+    setAdding(false);
+    setAdded(false);
   }, [product.id]);
+
+  const handleQuickAdd = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (outOfStock || adding) return;
+    setAdding(true);
+    try {
+      const result = await onAddToCart(product, e, activeVariant?.variantId);
+      if (result === false) return;
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 1800);
+    } finally {
+      setAdding(false);
+    }
+  };
 
   return (
     <motion.div
@@ -581,12 +599,26 @@ function CatalogCard({
         <div className="absolute bottom-4 left-4 right-4 translate-y-3 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 flex space-x-2 z-10">
           <button
             id={`cat-quickadd-${product.id}`}
-            onClick={(e) => onAddToCart(product, e, activeVariant?.variantId)}
-            disabled={outOfStock}
+            onClick={handleQuickAdd}
+            disabled={outOfStock || adding}
             className="flex-1 py-3 px-4 rounded-[14px] text-[10px] tracking-wider uppercase font-semibold text-white flex items-center justify-center space-x-2 transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>{outOfStock ? 'Out of stock' : 'Quick Add'}</span>
+            {adding ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : added ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <ShoppingBag className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {outOfStock
+                ? 'Out of stock'
+                : adding
+                  ? 'Adding...'
+                  : added
+                    ? 'Added'
+                    : 'Quick Add'}
+            </span>
           </button>
         </div>
       </div>

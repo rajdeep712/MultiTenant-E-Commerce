@@ -82,7 +82,9 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         <StateMessage title="Something went wrong" message={error} onRetry={reload} />
       )}
 
-      {!loading && !notFound && !error && data && <ProductView detail={data} />}
+      {!loading && !notFound && !error && data && (
+        <ProductView detail={data} />
+      )}
 
       <Footer />
     </main>
@@ -185,7 +187,9 @@ function ProductView({ detail }: { detail: MarketplaceProductDetail }) {
         isLoggedIn={isAuthenticated}
       />
 
-      {detail.related.length > 0 && <RelatedSection detail={detail} />}
+      {detail.related.length > 0 && (
+        <RelatedSection detail={detail} />
+      )}
 
       <ReviewDialog
         open={reviewOpen}
@@ -201,7 +205,10 @@ function ProductView({ detail }: { detail: MarketplaceProductDetail }) {
 function Breadcrumb({ detail }: { detail: MarketplaceProductDetail }) {
   return (
     <nav className="flex items-center flex-wrap gap-1.5 text-xs text-muted-foreground py-8">
-      <Link href="/marketplace" className="hover:text-foreground transition-colors">
+      <Link
+        href="/marketplace"
+        className="hover:text-foreground transition-colors"
+      >
         Marketplace
       </Link>
       <ChevronRight className="w-3.5 h-3.5" />

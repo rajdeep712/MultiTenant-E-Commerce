@@ -28,6 +28,9 @@ import {
   getAnalyticsOrderValue,
   getAnalyticsCustomerGrowth,
   getAnalyticsTopCustomers,
+  getAnalyticsSalesSummary,
+  getAnalyticsSalesHours,
+  getAnalyticsRefunds,
   OrderActionError,
 } from "../services/dashboard.service.js";
 import {
@@ -439,9 +442,22 @@ interface ParsedRange {
 }
 
 /**
+ * Returns 00:00 UTC of the current day. Future dates are measured from here.
+ */
+const utcTodayStart = (): Date => {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+};
+
+/**
  * Parses optional `?start=YYYY-MM-DD&end=YYYY-MM-DD` query params. When both
  * are absent the full history is used. Sends a 400 response and returns null
  * for malformed / incomplete ranges.
+ *
+ * Future dates hold no data, so `end` is clamped to today (UTC) and a range
+ * that starts after today is rejected.
  */
 const parseAnalyticsRange = (
   req: Request,
@@ -479,9 +495,9 @@ const parseAnalyticsRange = (
   }
 
   const start = new Date(`${rawStart}T00:00:00.000Z`);
-  const end = new Date(`${rawEnd}T00:00:00.000Z`);
+  const parsedEnd = new Date(`${rawEnd}T00:00:00.000Z`);
 
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+  if (Number.isNaN(start.getTime()) || Number.isNaN(parsedEnd.getTime())) {
     res
       .status(400)
       .json(
@@ -494,7 +510,7 @@ const parseAnalyticsRange = (
     return null;
   }
 
-  if (start > end) {
+  if (start > parsedEnd) {
     res
       .status(400)
       .json(
@@ -506,6 +522,23 @@ const parseAnalyticsRange = (
       );
     return null;
   }
+
+  const today = utcTodayStart();
+
+  if (start > today) {
+    res
+      .status(400)
+      .json(
+        errorResponse(
+          "Future dates are not allowed.",
+          "INVALID_DATE_RANGE",
+          400,
+        ),
+      );
+    return null;
+  }
+
+  const end = parsedEnd > today ? today : parsedEnd;
 
   return { start, endExclusive: new Date(end.getTime() + DAY_MS) };
 };
@@ -700,4 +733,64 @@ export const getAnalyticsTopCustomersController = async (
   return res
     .status(200)
     .json(successResponse("Top customers fetched.", data));
+};
+
+export const getAnalyticsSalesSummaryController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsSalesSummary(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Sales summary fetched.", data));
+};
+
+export const getAnalyticsSalesHoursController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsSalesHours(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Sales hours fetched.", data));
+};
+
+export const getAnalyticsRefundsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getAnalyticsRefunds(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Refunds fetched.", data));
 };

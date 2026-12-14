@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 
+import { Prisma } from "../../generated/prisma/index.js";
 import prisma from "../db/prisma.js";
 import {
   createCashfreeOrder,
@@ -82,7 +83,44 @@ interface CheckoutCreationInput {
   userId: string;
   addressId: string;
   idempotencyKey?: string;
-  storeSlug?: string;
+  storeId?: string;
+}
+
+const checkoutVariantInclude =
+  Prisma.validator<Prisma.ProductVariantInclude>()({
+    inventory: { select: { quantity: true } },
+    images: {
+      orderBy: { isCover: "desc" },
+      select: { url: true, isCover: true },
+    },
+    productGroup: {
+      include: {
+        store: {
+          include: {
+            owner: {
+              include: {
+                sellerApplication: {
+                  select: {
+                    cashfreeVendorId: true,
+                    cashfreeVendorStatus: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+type CheckoutVariant = Prisma.ProductVariantGetPayload<{
+  include: typeof checkoutVariantInclude;
+}>;
+
+interface CheckoutSourceItem {
+  variantId: string;
+  quantity: number;
+  variant: CheckoutVariant;
 }
 
 const currentCashfreeEnv = (): string =>
@@ -116,6 +154,7 @@ export interface CheckoutStoreSummary {
 export interface CheckoutSummary {
   checkoutId: string;
   status: string;
+  origin: string;
   cashfreeOrderId: string | null;
   paymentSessionId: string | null;
   cashfreeEnv: string | null;
@@ -140,6 +179,7 @@ export interface CheckoutSummary {
 const serializeCheckout = (checkout: {
   id: string;
   status: string;
+  origin: string;
   cashfreeOrderId: string | null;
   paymentSessionId: string | null;
   cashfreeEnv: string | null;
@@ -170,6 +210,7 @@ const serializeCheckout = (checkout: {
 }): CheckoutSummary => ({
   checkoutId: checkout.id,
   status: checkout.status,
+  origin: checkout.origin,
   cashfreeOrderId: checkout.cashfreeOrderId,
   paymentSessionId: checkout.paymentSessionId,
   cashfreeEnv: checkout.cashfreeEnv,
@@ -232,17 +273,30 @@ export const createCheckout = async ({
   userId,
   addressId,
   idempotencyKey,
-  storeSlug,
+  storeId,
 }: CheckoutCreationInput): Promise<CheckoutSummary> => {
-  const assertCheckoutStore = (
-    stores: { storeSlug: string }[],
-  ) => {
-    if (
-      storeSlug &&
-      (stores.length !== 1 || stores[0].storeSlug !== storeSlug)
-    ) {
+  const assertCheckoutIntent = (existing: {
+    origin: string;
+    stores: { storeId: string }[];
+  }) => {
+    if (storeId) {
+      if (
+        existing.origin !== "TENANT" ||
+        existing.stores.length !== 1 ||
+        existing.stores[0].storeId !== storeId
+      ) {
+        throw new AppError(
+          "This checkout was created for a different store.",
+          "IDEMPOTENCY_STORE_MISMATCH",
+          409,
+        );
+      }
+      return;
+    }
+
+    if (existing.origin !== "MARKETPLACE") {
       throw new AppError(
-        "This checkout was created for a different store.",
+        "This checkout was created for a different cart.",
         "IDEMPOTENCY_STORE_MISMATCH",
         409,
       );
@@ -254,57 +308,22 @@ export const createCheckout = async ({
       where: { buyerId: userId, idempotencyKey },
       select: {
         id: true,
-        stores: { select: { storeSlug: true } },
+        origin: true,
+        stores: { select: { storeId: true } },
       },
     });
     if (existing) {
-      assertCheckoutStore(existing.stores);
+      assertCheckoutIntent(existing);
       return getCheckoutSummary(userId, existing.id);
     }
   }
 
-  const [user, address, cart] = await Promise.all([
+  const [user, address] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, name: true, email: true, phone: true },
     }),
     prisma.address.findFirst({ where: { id: addressId, userId } }),
-    prisma.cart.findUnique({
-      where: { userId },
-      include: {
-        items: {
-          include: {
-            variant: {
-              include: {
-                inventory: { select: { quantity: true } },
-                images: {
-                  orderBy: { isCover: "desc" },
-                  select: { url: true, isCover: true },
-                },
-                productGroup: {
-                  include: {
-                    store: {
-                      include: {
-                        owner: {
-                          include: {
-                            sellerApplication: {
-                              select: {
-                                cashfreeVendorId: true,
-                                cashfreeVendorStatus: true,
-                              },
-                            },
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    }),
   ]);
 
   if (!user) {
@@ -319,22 +338,42 @@ export const createCheckout = async ({
     );
   }
 
-  if (!cart || cart.items.length === 0) {
-    throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
-  }
+  let scopedItems: CheckoutSourceItem[];
 
-  const scopedItems = storeSlug
-    ? cart.items.filter(
-        (item) => item.variant.productGroup.store.slug === storeSlug,
-      )
-    : cart.items;
+  if (storeId) {
+    const store = await prisma.store.findFirst({
+      where: { id: storeId, isActive: true },
+      select: { id: true },
+    });
 
-  if (scopedItems.length === 0) {
-    throw new AppError(
-      "Your cart has no items from this store.",
-      "CART_EMPTY",
-      409,
-    );
+    if (!store) {
+      throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
+    }
+
+    scopedItems = await prisma.storeCartItem.findMany({
+      where: { userId, storeId },
+      orderBy: { createdAt: "asc" },
+      include: { variant: { include: checkoutVariantInclude } },
+    });
+
+    if (scopedItems.length === 0) {
+      throw new AppError(
+        "Your cart for this store is empty.",
+        "CART_EMPTY",
+        409,
+      );
+    }
+  } else {
+    const cart = await prisma.cart.findUnique({
+      where: { userId },
+      include: { items: { include: { variant: { include: checkoutVariantInclude } } } },
+    });
+
+    if (!cart || cart.items.length === 0) {
+      throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
+    }
+
+    scopedItems = cart.items;
   }
 
   for (const item of scopedItems) {
@@ -372,8 +411,8 @@ export const createCheckout = async ({
   const tax = 0;
 
   type StoreGroup = {
-    store: (typeof cart.items)[number]["variant"]["productGroup"]["store"];
-    items: (typeof cart.items)[number][];
+    store: CheckoutSourceItem["variant"]["productGroup"]["store"];
+    items: CheckoutSourceItem[];
     subtotal: number;
     maxReturnDays: number;
   };
@@ -420,6 +459,7 @@ export const createCheckout = async ({
           id: checkoutId,
           buyerId: userId,
           idempotencyKey: idempotencyKey ?? null,
+          origin: storeId ? "TENANT" : "MARKETPLACE",
           status: "PENDING",
           subtotal: round2(subtotal),
           shippingAmount: shipping,
@@ -497,12 +537,13 @@ export const createCheckout = async ({
         where: { buyerId: userId, idempotencyKey },
         select: {
           id: true,
+          origin: true,
           paymentSessionId: true,
-          stores: { select: { storeSlug: true } },
+          stores: { select: { storeId: true } },
         },
       });
       if (existing?.paymentSessionId) {
-        assertCheckoutStore(existing.stores);
+        assertCheckoutIntent(existing);
         return getCheckoutSummary(userId, existing.id);
       }
       throw new AppError(
@@ -881,6 +922,7 @@ export const finalizeCheckout = async (
           platformFeeAmount: 0,
           totalAmount: store.totalAmount,
           currency: current.currency,
+          origin: current.origin,
           status: "PENDING",
           paymentStatus: "PAID",
           paymentMethod: payment?.payment_group ?? payment?.payment_status ?? null,
@@ -987,17 +1029,28 @@ export const finalizeCheckout = async (
       });
     }
 
-    const cart = await tx.cart.findUnique({
-      where: { userId: current.buyerId },
-      select: { id: true },
-    });
-    if (cart) {
-      const variantIds = current.items
-        .map((item) => item.variantId)
-        .filter((variantId): variantId is string => Boolean(variantId));
-      await tx.cartItem.deleteMany({
-        where: { cartId: cart.id, variantId: { in: variantIds } },
+    const variantIds = current.items
+      .map((item) => item.variantId)
+      .filter((variantId): variantId is string => Boolean(variantId));
+
+    if (current.origin === "TENANT") {
+      await tx.storeCartItem.deleteMany({
+        where: {
+          userId: current.buyerId,
+          storeId: { in: current.stores.map((store) => store.storeId) },
+          variantId: { in: variantIds },
+        },
       });
+    } else {
+      const cart = await tx.cart.findUnique({
+        where: { userId: current.buyerId },
+        select: { id: true },
+      });
+      if (cart) {
+        await tx.cartItem.deleteMany({
+          where: { cartId: cart.id, variantId: { in: variantIds } },
+        });
+      }
     }
 
     await tx.checkout.update({

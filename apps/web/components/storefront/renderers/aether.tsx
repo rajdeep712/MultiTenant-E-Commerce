@@ -159,7 +159,7 @@ export default function AetherStorefront({
             onAddToCart={(product, event) => {
               event.stopPropagation();
               const mapped = product as RenderAetherProduct;
-              addToCart(mapped, 1, {
+              return addToCart(mapped, 1, {
                 selectedVariants: defaultVariants(mapped),
                 variantId: firstAvailableVariant(mapped)?.variantId,
               });

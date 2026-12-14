@@ -1,4 +1,4 @@
-import { getDashboardStats, getRevenueTrend, getOrdersWeek, getRecentOrders, getStoreHealth, getActivity, getUserStores, getOrders, getOrderMetrics, getOrderCounts, getOrderDetail, confirmOrder, cancelOrder, undoOrder, shipOrder, deliverOrder, getCustomers, getCustomerDetail, getCustomerMetrics, getAnalyticsOverview, getAnalyticsRevenueTrend, getAnalyticsTraffic, getAnalyticsBreakdown, getAnalyticsTopProducts, getAnalyticsWeekday, getAnalyticsOrderValue, getAnalyticsCustomerGrowth, getAnalyticsTopCustomers, OrderActionError, } from "../services/dashboard.service.js";
+import { getDashboardStats, getRevenueTrend, getOrdersWeek, getRecentOrders, getStoreHealth, getActivity, getUserStores, getOrders, getOrderMetrics, getOrderCounts, getOrderDetail, confirmOrder, cancelOrder, undoOrder, shipOrder, deliverOrder, getCustomers, getCustomerDetail, getCustomerMetrics, getAnalyticsOverview, getAnalyticsRevenueTrend, getAnalyticsTraffic, getAnalyticsBreakdown, getAnalyticsTopProducts, getAnalyticsWeekday, getAnalyticsOrderValue, getAnalyticsCustomerGrowth, getAnalyticsTopCustomers, getAnalyticsSalesSummary, getAnalyticsSalesHours, getAnalyticsRefunds, OrderActionError, } from "../services/dashboard.service.js";
 import { getSettlementDetail, getSettlements, } from "../services/settlement.service.js";
 import { getNotifications, markAllNotificationsSeen, markNotificationSeen, } from "../services/notification.service.js";
 import { getReturns } from "../services/return.service.js";
@@ -312,9 +312,19 @@ export const getCustomerMetricsController = async (req, res) => {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /**
+ * Returns 00:00 UTC of the current day. Future dates are measured from here.
+ */
+const utcTodayStart = () => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+};
+/**
  * Parses optional `?start=YYYY-MM-DD&end=YYYY-MM-DD` query params. When both
  * are absent the full history is used. Sends a 400 response and returns null
  * for malformed / incomplete ranges.
+ *
+ * Future dates hold no data, so `end` is clamped to today (UTC) and a range
+ * that starts after today is rejected.
  */
 const parseAnalyticsRange = (req, res) => {
     const rawStart = typeof req.query.start === "string" ? req.query.start : "";
@@ -334,19 +344,27 @@ const parseAnalyticsRange = (req, res) => {
         return null;
     }
     const start = new Date(`${rawStart}T00:00:00.000Z`);
-    const end = new Date(`${rawEnd}T00:00:00.000Z`);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    const parsedEnd = new Date(`${rawEnd}T00:00:00.000Z`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(parsedEnd.getTime())) {
         res
             .status(400)
             .json(errorResponse("Invalid date value.", "INVALID_DATE_RANGE", 400));
         return null;
     }
-    if (start > end) {
+    if (start > parsedEnd) {
         res
             .status(400)
             .json(errorResponse("Start date must be on or before the end date.", "INVALID_DATE_RANGE", 400));
         return null;
     }
+    const today = utcTodayStart();
+    if (start > today) {
+        res
+            .status(400)
+            .json(errorResponse("Future dates are not allowed.", "INVALID_DATE_RANGE", 400));
+        return null;
+    }
+    const end = parsedEnd > today ? today : parsedEnd;
     return { start, endExclusive: new Date(end.getTime() + DAY_MS) };
 };
 const parseLimit = (req, fallback, min, max) => Math.min(Math.max(Number(req.query.limit) || fallback, min), max);
@@ -459,4 +477,40 @@ export const getAnalyticsTopCustomersController = async (req, res) => {
     return res
         .status(200)
         .json(successResponse("Top customers fetched.", data));
+};
+export const getAnalyticsSalesSummaryController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsSalesSummary(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Sales summary fetched.", data));
+};
+export const getAnalyticsSalesHoursController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsSalesHours(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Sales hours fetched.", data));
+};
+export const getAnalyticsRefundsController = async (req, res) => {
+    const storeId = storeIdOf(req);
+    if (!storeId)
+        return noStoreResponse(res);
+    const range = parseAnalyticsRange(req, res);
+    if (!range)
+        return;
+    const data = await getAnalyticsRefunds(storeId, range.start, range.endExclusive);
+    return res
+        .status(200)
+        .json(successResponse("Refunds fetched.", data));
 };

@@ -109,6 +109,20 @@
   }
 }
 
+/* Storefront interactive elements always show a click cursor. */
+.storefront-root a,
+.storefront-root label,
+.storefront-root summary,
+.storefront-root button:not(:disabled),
+.storefront-root [role='button']:not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
+.storefront-root button:disabled,
+.storefront-root [aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
 /* Lenis smooth scroll */
 html.lenis,
 html.lenis body {

@@ -15,11 +15,15 @@ import {
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/format";
 import { useCartStore } from "@/stores/cart-store";
+import { useStoreCartStore } from "@/stores/store-cart-store";
 import { Button } from "@/components/ui/button";
+
+type CheckoutOrigin = "MARKETPLACE" | "TENANT";
 
 interface CheckoutSummary {
   checkoutId: string;
   status: string;
+  origin: CheckoutOrigin;
   totalAmount: number;
   currency: string;
   paidAt: string | null;
@@ -56,6 +60,7 @@ export function CheckoutVerifyPage() {
   const runIdRef = useRef(0);
 
   const loadCart = useCartStore((s) => s.loadCart);
+  const loadStoreCart = useStoreCartStore((s) => s.load);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -72,7 +77,15 @@ export function CheckoutVerifyPage() {
         setError(null);
         setPending(false);
         setVerifying(false);
-        void loadCart();
+
+        const paidStoreId =
+          data.origin === "TENANT" ? data.orders[0]?.storeId : undefined;
+        if (paidStoreId) {
+          void loadStoreCart(paidStoreId, { force: true });
+        } else {
+          void loadCart();
+        }
+
         return true;
       }
 
@@ -90,7 +103,7 @@ export function CheckoutVerifyPage() {
 
       return false;
     },
-    [loadCart],
+    [loadCart, loadStoreCart],
   );
 
   const pollCheckout = useCallback(
@@ -190,6 +203,14 @@ export function CheckoutVerifyPage() {
   }, [verify, clearTimer]);
 
   const paid = checkout?.status === "PAID";
+  const paidStoreId =
+    checkout?.origin === "TENANT" ? checkout.orders[0]?.storeId : undefined;
+  const ordersHref = paidStoreId
+    ? `/account/orders?storeId=${encodeURIComponent(paidStoreId)}`
+    : "/account/orders";
+  const checkoutHref = paidStoreId
+    ? `/checkout?storeId=${encodeURIComponent(paidStoreId)}`
+    : "/checkout";
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-12 sm:px-6">
@@ -285,7 +306,7 @@ export function CheckoutVerifyPage() {
 
               <div className="flex flex-col gap-2 pt-3 sm:flex-row sm:justify-center">
                 <Button asChild className="cursor-pointer rounded-full">
-                  <Link href="/account/orders">
+                  <Link href={ordersHref}>
                     View my orders
                     <ArrowRight className="ml-1.5 h-4 w-4" />
                   </Link>
@@ -317,14 +338,14 @@ export function CheckoutVerifyPage() {
                 variant={pending ? "outline" : "default"}
                 className="cursor-pointer rounded-full"
               >
-                <Link href="/checkout">Return to checkout</Link>
+                <Link href={checkoutHref}>Return to checkout</Link>
               </Button>
               <Button
                 asChild
                 variant="outline"
                 className="cursor-pointer rounded-full"
               >
-                <Link href="/account/orders">Check my orders</Link>
+                <Link href={ordersHref}>Check my orders</Link>
               </Button>
             </div>
           )}

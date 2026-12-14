@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Heart, Star, ShoppingBag, Eye } from 'lucide-react';
+import { Check, Heart, Star, ShoppingBag, Eye, Loader2 } from 'lucide-react';
 import { formatINR } from '@/lib/format';
 import { Product } from '../types';
 import { EditableText } from '@/components/editor/editable-text';
@@ -8,12 +8,55 @@ import { EditableText } from '@/components/editor/editable-text';
 interface FeaturedProductsProps {
   products: Product[];
   onProductClick: (product: Product) => void;
-  onAddToCart: (product: Product, event: React.MouseEvent) => void;
+  onAddToCart: (product: Product, event: React.MouseEvent) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   wishlistIds: string[];
   badgeText?: string;
   heading?: string;
   description?: string;
+}
+
+function QuickAddButton({
+  product,
+  onAddToCart,
+}: {
+  product: Product;
+  onAddToCart: (product: Product, event: React.MouseEvent) => Promise<boolean | void> | boolean | void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
+
+  const handleClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (adding) return;
+    setAdding(true);
+    try {
+      const result = await onAddToCart(product, e);
+      if (result === false) return;
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 1800);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return (
+    <button
+      id={`product-quick-add-${product.id}`}
+      onClick={handleClick}
+      disabled={adding}
+      className="flex-1 py-3 px-4 rounded-[14px] text-[10px] tracking-wider uppercase font-semibold text-white flex items-center justify-center space-x-2 hover:shadow-lg transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 hover:bg-teal-800 disabled:opacity-70 disabled:cursor-not-allowed"
+    >
+      {adding ? (
+        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+      ) : added ? (
+        <Check className="w-3.5 h-3.5" />
+      ) : (
+        <ShoppingBag className="w-3.5 h-3.5" />
+      )}
+      <span>{adding ? 'Adding...' : added ? 'Added' : 'Quick Add'}</span>
+    </button>
+  );
 }
 
 export default function FeaturedProducts({
@@ -119,14 +162,7 @@ export default function FeaturedProducts({
                   <div id={`product-hover-actions-${product.id}`} className="absolute bottom-4 left-4 right-4 translate-y-3 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 flex space-x-2 z-10">
                     
                     {/* Quick Add To Cart Button */}
-                    <button
-                      id={`product-quick-add-${product.id}`}
-                      onClick={(e) => onAddToCart(product, e)}
-                      className="flex-1 py-3 px-4 rounded-[14px] text-[10px] tracking-wider uppercase font-semibold text-white flex items-center justify-center space-x-2 hover:shadow-lg transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 hover:bg-teal-800"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>Quick Add</span>
-                    </button>
+                    <QuickAddButton product={product} onAddToCart={onAddToCart} />
 
                     {/* View Details Button */}
                     <div

@@ -41,19 +41,21 @@ const canReturnItem = (order, item, now) => {
     return false;
 };
 export const getBuyerOrders = async (buyerId, options) => {
-    const { page, limit, storeSlug } = options;
+    const { page, limit, storeId } = options;
     const where = {
         buyerId,
-        ...(storeSlug ? { store: { slug: storeSlug } } : {}),
+        // A store page shows only the orders placed through that store's own
+        // checkout, never the marketplace orders that happen to contain its items.
+        ...(storeId ? { storeId, origin: "TENANT" } : {}),
     };
-    const [orders, total] = await Promise.all([
+    const [orders, total, store] = await Promise.all([
         prisma.order.findMany({
             where,
             orderBy: { createdAt: "desc" },
             skip: (page - 1) * limit,
             take: limit,
             include: {
-                store: { select: { name: true, slug: true, logo: true } },
+                store: { select: { id: true, name: true, slug: true, logo: true } },
                 refunds: {
                     orderBy: { createdAt: "desc" },
                     where: { orderItemId: null },
@@ -96,7 +98,16 @@ export const getBuyerOrders = async (buyerId, options) => {
             },
         }),
         prisma.order.count({ where }),
+        storeId
+            ? prisma.store.findUnique({
+                where: { id: storeId },
+                select: { id: true, name: true, slug: true, logo: true },
+            })
+            : Promise.resolve(null),
     ]);
+    if (storeId && !store) {
+        throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
+    }
     const reviewedGroupIds = new Set((await prisma.productReview.findMany({
         where: {
             userId: buyerId,
@@ -126,6 +137,7 @@ export const getBuyerOrders = async (buyerId, options) => {
             return {
                 orderNumber: order.orderNumber,
                 checkoutId: order.checkoutId,
+                origin: order.origin,
                 status: order.status,
                 paymentStatus: order.paymentStatus,
                 totalAmount: round2(Number(order.totalAmount)),
@@ -179,6 +191,7 @@ export const getBuyerOrders = async (buyerId, options) => {
                 })),
             };
         }),
+        store,
         total,
         page,
         limit,
@@ -275,15 +288,15 @@ const buildTimeline = (input) => {
         return { ...step, state: "UPCOMING" };
     });
 };
-export const getBuyerOrderDetail = async (buyerId, orderNumber, storeSlug) => {
+export const getBuyerOrderDetail = async (buyerId, orderNumber, storeId) => {
     const order = await prisma.order.findFirst({
         where: {
             orderNumber,
             buyerId,
-            ...(storeSlug ? { store: { slug: storeSlug } } : {}),
+            ...(storeId ? { storeId, origin: "TENANT" } : {}),
         },
         include: {
-            store: { select: { name: true, slug: true, logo: true } },
+            store: { select: { id: true, name: true, slug: true, logo: true } },
             refunds: {
                 orderBy: { createdAt: "desc" },
                 where: { orderItemId: null },
@@ -366,6 +379,7 @@ export const getBuyerOrderDetail = async (buyerId, orderNumber, storeSlug) => {
     return {
         orderNumber: order.orderNumber,
         checkoutId: order.checkoutId,
+        origin: order.origin,
         status: order.status,
         paymentStatus: order.paymentStatus,
         totalAmount: round2(Number(order.totalAmount)),

@@ -69,6 +69,11 @@ export default function AetherStoreOverlays() {
         onUpdateQuantity={ctx.updateCartQty}
         onRemoveItem={ctx.removeCartItem}
         onCheckout={ctx.goCheckout}
+        isAuthenticated={ctx.isAuthenticated}
+        authLoading={ctx.authLoading}
+        cartLoading={ctx.cartLoading}
+        busy={ctx.cartBusy}
+        onLogin={ctx.goLogin}
         suggestedProducts={suggestedProducts}
         onAddSuggested={(product) => {
           const mapped = product as RenderAetherProduct;

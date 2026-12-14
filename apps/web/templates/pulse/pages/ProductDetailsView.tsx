@@ -5,8 +5,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Star,
   Heart,
-  Share2,
-  Shield,
   Truck,
   RotateCcw,
   ChevronRight,
@@ -27,7 +25,7 @@ interface ProductDetailsViewProps {
   relatedProducts: Product[];
   wishlistIds: string[];
   onBack: () => void;
-  onAddToCart: (product: Product, quantity: number, color?: string, size?: string, variantId?: string) => void;
+  onAddToCart: (product: Product, quantity: number, color?: string, size?: string, variantId?: string) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   onProductClick: (product: Product) => void;
   reviews?: ReviewFeed;
@@ -129,6 +127,8 @@ export default function ProductDetailsView({
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>();
   const [quantity, setQuantity] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
   const [activeTab, setActiveTab] = useState('description');
   const isWishlisted = wishlistIds.includes(product.id);
 
@@ -229,8 +229,17 @@ export default function ProductDetailsView({
     pickVariant(groupName, value);
   };
 
-  const handleAddToCart = () => {
-    onAddToCart(product, quantity, selectedColor, selectedSize, selectedVariantId);
+  const handleAddToCart = async () => {
+    if (adding || !inStock) return;
+    setAdding(true);
+    try {
+      const result = await onAddToCart(product, quantity, selectedColor, selectedSize, selectedVariantId);
+      if (result === false) return;
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 2000);
+    } finally {
+      setAdding(false);
+    }
   };
 
   return (
@@ -275,12 +284,12 @@ export default function ProductDetailsView({
             </div>
 
             {galleryImages.length > 1 && (
-              <div className="grid grid-cols-4 gap-4">
+              <div className="flex gap-3 overflow-x-auto pb-1">
                 {galleryImages.map((img, i) => (
                   <button
                     key={i}
                     onClick={() => setMainImage(img)}
-                    className={`aspect-square rounded-2xl overflow-hidden border-2 transition-all ${
+                    className={`w-20 shrink-0 aspect-square rounded-2xl overflow-hidden border-2 transition-all ${
                       mainImage === img
                         ? 'border-blue-600 ring-2 ring-blue-500/20 ring-offset-2 ring-offset-white'
                         : 'border-transparent hover:border-gray-200'
@@ -304,10 +313,13 @@ export default function ProductDetailsView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('reviews')}
+                  onClick={() =>
+                    document
+                      .getElementById('product-reviews')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
                   className="text-gray-500 text-sm underline decoration-dotted underline-offset-4 hover:text-gray-900 cursor-pointer transition-colors"
-                >
-                  {reviews.summary.totalReviews > 0
+                >                  {reviews.summary.totalReviews > 0
                     ? `${reviews.summary.totalReviews} review${reviews.summary.totalReviews === 1 ? '' : 's'}`
                     : 'No reviews yet'}
                 </button>
@@ -443,10 +455,21 @@ export default function ProductDetailsView({
 
                 <button
                   onClick={handleAddToCart}
-                  disabled={!inStock}
-                  className="flex-1 h-14 rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-lg font-medium shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={!inStock || adding}
+                  className="flex-1 h-14 rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-lg font-medium shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
                 >
-                  {inStock ? <>Add to Cart &mdash; {formatINR(price * quantity)}</> : 'Out of Stock'}
+                  {!inStock ? (
+                    'Out of Stock'
+                  ) : adding ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Adding to cart...
+                    </>
+                  ) : added ? (
+                    'Added to Cart ✓'
+                  ) : (
+                    <>Add to Cart &mdash; {formatINR(price * quantity)}</>
+                  )}
                 </button>
 
                 <button
@@ -457,31 +480,13 @@ export default function ProductDetailsView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50/50 p-6 rounded-2xl border border-gray-200/50">
-                <div className="flex items-center gap-3">
-                  <Shield className="w-5 h-5 text-blue-600 shrink-0" />
-                  <span className="text-sm font-medium text-gray-700">1 Year Warranty</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Truck className="w-5 h-5 text-blue-600 shrink-0" />
-                  <span className="text-sm font-medium text-gray-700">Free Shipping over {formatINR(499)}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <RotateCcw className="w-5 h-5 text-blue-600 shrink-0" />
-                  <span className="text-sm font-medium text-gray-700">30-Day Free Returns</span>
-                </div>
-                <div className="flex items-center gap-3 text-gray-500 hover:text-gray-900 cursor-pointer transition-colors">
-                  <Share2 className="w-5 h-5 shrink-0" />
-                  <span className="text-sm font-medium">Share Product</span>
-                </div>
-              </div>
             </motion.div>
           </div>
         </div>
 
         <div className="mb-24">
           <div className="flex space-x-8 border-b border-gray-200 mb-8 overflow-x-auto">
-            {['description', 'specifications', 'reviews', 'warranty', 'shipping'].map((tab) => (
+            {['description', 'specifications', 'warranty', 'shipping'].map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -590,7 +595,35 @@ export default function ProductDetailsView({
               </motion.div>
             )}
 
-            {activeTab === 'reviews' && (
+            {activeTab === 'shipping' && (
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8 text-gray-500">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2">
+                    <Truck className="w-5 h-5 text-blue-600" /> Shipping Information
+                  </h3>
+                  <p className="mb-2">We offer free standard shipping on all orders over {formatINR(499)}.</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li>Standard Shipping (3-5 business days): {formatINR(49)}</li>
+                    <li>Express Shipping (1-2 business days): Calculated at checkout</li>
+                    <li>International Shipping (7-14 business days): Calculated at checkout</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2">
+                    <RotateCcw className="w-5 h-5 text-blue-600" /> Returns Policy
+                  </h3>
+                  <p>We want you to be completely satisfied with your purchase. If for any reason you are not, we gladly accept returns of unused, unwashed, and undamaged merchandise within 30 days of delivery.</p>
+                  <p className="mt-2">Refunds will be processed to the original form of payment within 5-7 business days of receiving your return.</p>
+                </div>
+              </motion.div>
+            )}
+          </div>
+        </div>
+
+        <section
+          id="product-reviews"
+          className="border-t border-gray-200 pt-16 mb-24 scroll-mt-28"
+        >
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -729,32 +762,7 @@ export default function ProductDetailsView({
                   )}
                 </div>
               </motion.div>
-            )}
-
-            {activeTab === 'shipping' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8 text-gray-500">
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2">
-                    <Truck className="w-5 h-5 text-blue-600" /> Shipping Information
-                  </h3>
-                  <p className="mb-2">We offer free standard shipping on all orders over {formatINR(499)}.</p>
-                  <ul className="list-disc pl-5 space-y-1">
-                    <li>Standard Shipping (3-5 business days): {formatINR(49)}</li>
-                    <li>Express Shipping (1-2 business days): Calculated at checkout</li>
-                    <li>International Shipping (7-14 business days): Calculated at checkout</li>
-                  </ul>
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2">
-                    <RotateCcw className="w-5 h-5 text-blue-600" /> Returns Policy
-                  </h3>
-                  <p>We want you to be completely satisfied with your purchase. If for any reason you are not, we gladly accept returns of unused, unwashed, and undamaged merchandise within 30 days of delivery.</p>
-                  <p className="mt-2">Refunds will be processed to the original form of payment within 5-7 business days of receiving your return.</p>
-                </div>
-              </motion.div>
-            )}
-          </div>
-        </div>
+        </section>
 
         {relatedProducts.length > 0 && (
           <div>
@@ -775,7 +783,7 @@ export default function ProductDetailsView({
                         variant.variantStatus !== 'OUT_OF_STOCK' &&
                         variant.quantity > 0,
                     ) ?? prod.storefrontVariants?.[0];
-                    onAddToCart(
+                    return onAddToCart(
                       prod,
                       1,
                       prod.colors?.[0],

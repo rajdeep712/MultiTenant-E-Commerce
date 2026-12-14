@@ -55,6 +55,11 @@ export default function PulseStoreOverlays() {
         onUpdateQuantity={ctx.updateCartQty}
         onRemoveItem={ctx.removeCartItem}
         onCheckout={ctx.goCheckout}
+        isAuthenticated={ctx.isAuthenticated}
+        authLoading={ctx.authLoading}
+        cartLoading={ctx.cartLoading}
+        busy={ctx.cartBusy}
+        onLogin={ctx.goLogin}
       />
 
       <AnimatePresence>

@@ -121,3 +121,72 @@ export interface AnalyticsTopCustomers {
   range: RangeMeta;
   customers: TopCustomer[];
 }
+
+export interface SalesOriginRow {
+  origin: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface SalesPaymentMethodRow {
+  method: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface SalesDiscountSummary {
+  orders: number;
+  ordersWithDiscount: number;
+  discountTotal: number;
+  revenueFromDiscounted: number;
+}
+
+export interface AnalyticsSalesSummary {
+  range: RangeMeta;
+  grossRevenue: AnalyticsMetric;
+  netRevenue: AnalyticsMetric;
+  orders: AnalyticsMetric;
+  averageOrderValue: AnalyticsMetric;
+  unitsSold: AnalyticsMetric;
+  discountTotal: AnalyticsMetric;
+  refundedAmount: AnalyticsMetric;
+  cancellationRate: AnalyticsMetric;
+  refundRate: AnalyticsMetric;
+  byOrigin: SalesOriginRow[];
+  paymentMethods: SalesPaymentMethodRow[];
+  discounts: SalesDiscountSummary;
+}
+
+export interface SalesHourPoint {
+  hour: number;
+  label: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface AnalyticsSalesHours {
+  range: RangeMeta;
+  points: SalesHourPoint[];
+}
+
+export interface RefundTrendPoint {
+  date: string;
+  label: string;
+  amount: number;
+  count: number;
+}
+
+export interface RefundReasonRow {
+  reason: string;
+  count: number;
+  amount: number;
+}
+
+export interface AnalyticsRefunds {
+  range: RangeMeta;
+  granularity: AnalyticsGranularity;
+  totalAmount: number;
+  totalCount: number;
+  points: RefundTrendPoint[];
+  reasons: RefundReasonRow[];
+}

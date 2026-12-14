@@ -39,6 +39,7 @@ export default function Navbar({
   const navLinks = [
     { name: 'Home', page: 'home' },
     { name: 'Shop', page: 'shop' },
+    { name: 'Track Order', page: 'orders' },
   ];
 
   const handleNavigate = (page: string) => {

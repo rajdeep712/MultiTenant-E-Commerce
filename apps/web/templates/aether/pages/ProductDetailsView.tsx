@@ -22,7 +22,7 @@ interface ProductDetailsViewProps {
   product: Product;
   relatedProducts: Product[];
   onBack: () => void;
-  onAddToCart: (product: Product, quantity: number, selectedVariants: Record<string, string>, variantId?: string) => void;
+  onAddToCart: (product: Product, quantity: number, selectedVariants: Record<string, string>, variantId?: string) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   wishlistIds: string[];
   onProductClick: (product: Product) => void;
@@ -117,6 +117,7 @@ export default function ProductDetailsView({
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>();
   const [activeTab, setActiveTab] = useState<'description' | 'details' | 'warranty' | 'shipping'>('description');
   const [isAdded, setIsAdded] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
 
   const isAvailable = (variant: StorefrontProductVariant) =>
     variant.variantStatus !== 'OUT_OF_STOCK' && variant.quantity > 0;
@@ -193,11 +194,17 @@ export default function ProductDetailsView({
     }
   }, [selectedVariantId, product.id, variantDetails]);
 
-  const handleAddToCart = () => {
-    if (!inStock) return;
-    onAddToCart(product, quantity, selectedVariants, selectedVariantId);
-    setIsAdded(true);
-    setTimeout(() => setIsAdded(false), 3000);
+  const handleAddToCart = async () => {
+    if (!inStock || isAdding) return;
+    setIsAdding(true);
+    try {
+      const result = await onAddToCart(product, quantity, selectedVariants, selectedVariantId);
+      if (result === false) return;
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 2000);
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   const isWishlisted = wishlistIds.includes(product.id);
@@ -416,11 +423,23 @@ export default function ProductDetailsView({
               <button
                 id="details-add-to-cart-btn"
                 onClick={handleAddToCart}
-                disabled={!inStock}
+                disabled={!inStock || isAdding}
                 className="w-full py-4.5 px-6 rounded-[14px] text-xs font-semibold uppercase tracking-widest text-white flex items-center justify-center space-x-3 shadow-md hover:shadow-lg transition-all duration-300 cursor-pointer border border-transparent bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <ShoppingBag className="w-4 h-4" />
-                <span>{!inStock ? 'Out of Stock' : isAdded ? 'Added to Cart ✓' : 'Add to Cart'}</span>
+                {isAdding ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShoppingBag className="w-4 h-4" />
+                )}
+                <span>
+                  {!inStock
+                    ? 'Out of Stock'
+                    : isAdding
+                      ? 'Adding to Cart...'
+                      : isAdded
+                        ? 'Added to Cart ✓'
+                        : 'Add to Cart'}
+                </span>
               </button>
             </div>
 

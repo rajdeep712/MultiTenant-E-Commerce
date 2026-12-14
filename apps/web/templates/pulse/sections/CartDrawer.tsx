@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Minus, Plus, Trash2, ShoppingBag, X } from 'lucide-react';
+import { Loader2, LogIn, Minus, Plus, Trash2, ShoppingBag, X } from 'lucide-react';
 import { formatINR } from '@/lib/format';
 import { CartItem } from '../types';
 
@@ -15,6 +15,11 @@ interface CartDrawerProps {
   onCheckout: () => void;
   suggestedProducts?: { id: string; name: string; price: number; image: string }[];
   onAddSuggested?: (product: any) => void;
+  isAuthenticated?: boolean;
+  authLoading?: boolean;
+  cartLoading?: boolean;
+  busy?: Record<string, boolean>;
+  onLogin?: () => void;
 }
 
 const linePrice = (item: CartItem) => item.unitPrice ?? item.product.price;
@@ -29,8 +34,15 @@ export default function CartDrawer({
   onUpdateQuantity,
   onRemoveItem,
   onCheckout,
+  isAuthenticated = true,
+  authLoading = false,
+  cartLoading = false,
+  busy = {},
+  onLogin,
 }: CartDrawerProps) {
   const total = cartTotal(cartItems);
+  const signedOut = !authLoading && !isAuthenticated;
+  const anyBusy = Object.values(busy).some(Boolean);
 
   return (
     <AnimatePresence>
@@ -62,7 +74,35 @@ export default function CartDrawer({
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
-              {cartItems.length === 0 ? (
+              {authLoading || cartLoading ? (
+                <div className="flex flex-col items-center justify-center h-full text-center space-y-3 text-gray-500">
+                  <Loader2 className="w-7 h-7 animate-spin text-gray-400" />
+                  <p className="text-sm">
+                    {authLoading ? "Checking your session..." : "Loading your cart..."}
+                  </p>
+                </div>
+              ) : signedOut ? (
+                <div className="flex flex-col items-center justify-center h-full text-center space-y-4 text-gray-500">
+                  <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center">
+                    <LogIn className="w-9 h-9" />
+                  </div>
+                  <div>
+                    <p className="font-medium text-gray-900 text-lg">Log in to start shopping</p>
+                    <p className="text-sm mt-1 max-w-xs">
+                      Your store cart is saved securely to your Marketly account.
+                    </p>
+                  </div>
+                  <button
+                    onClick={onLogin}
+                    className="mt-2 cursor-pointer bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-full px-8 h-11 font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Log in
+                  </button>
+                  <p className="text-[11px] text-gray-400 max-w-[240px]">
+                    This will take you to Marketly Secured Authentication.
+                  </p>
+                </div>
+              ) : cartItems.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-center space-y-4 text-gray-500">
                   <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center">
                     <ShoppingBag className="w-10 h-10" />
@@ -73,13 +113,16 @@ export default function CartDrawer({
                   </div>
                   <button
                     onClick={onClose}
-                    className="mt-4 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-full px-8 h-11 font-medium"
+                    className="mt-4 cursor-pointer bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-full px-8 h-11 font-medium"
                   >
                     Start Shopping
                   </button>
                 </div>
               ) : (
-                cartItems.map((item) => (
+                cartItems.map((item) => {
+                  const itemBusy = Boolean(busy[item.id]);
+                  const atMax = item.quantity >= (item.maxQuantity ?? item.quantity + 1);
+                  return (
                   <div key={item.id} className="flex gap-4 p-3 bg-gray-50 rounded-2xl border border-gray-200/50">
                     <div className="w-24 h-24 bg-white rounded-xl overflow-hidden flex-shrink-0">
                       <img src={item.variantImage ?? item.product.image} alt={item.product.name} className="w-full h-full object-cover" />
@@ -100,7 +143,8 @@ export default function CartDrawer({
                         </div>
                         <button
                           onClick={() => onRemoveItem(item.id)}
-                          className="text-gray-400 hover:text-red-500 transition-colors p-1"
+                          disabled={itemBusy}
+                          className="cursor-pointer text-gray-400 hover:text-red-500 transition-colors p-1 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -110,22 +154,30 @@ export default function CartDrawer({
                         <div className="flex items-center gap-3 bg-white border rounded-full px-2 py-1">
                           <button
                             onClick={() => onUpdateQuantity(item.id, item.quantity - 1)}
-                            className="p-1 hover:bg-gray-100 rounded-full text-gray-700"
+                            disabled={itemBusy || item.quantity <= 1}
+                            className="cursor-pointer p-1 hover:bg-gray-100 rounded-full text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
                           <span className="text-sm font-medium w-4 text-center text-gray-900">{item.quantity}</span>
                           <button
                             onClick={() => onUpdateQuantity(item.id, Math.min(item.quantity + 1, item.maxQuantity ?? item.quantity + 1))}
-                            className="p-1 hover:bg-gray-100 rounded-full text-gray-700"
+                            disabled={itemBusy || atMax}
+                            title={atMax ? "Maximum available quantity reached" : undefined}
+                            className="cursor-pointer p-1 hover:bg-gray-100 rounded-full text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            <Plus className="w-3 h-3" />
+                            {itemBusy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Plus className="w-3 h-3" />
+                            )}
                           </button>
                         </div>
                       </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -148,13 +200,14 @@ export default function CartDrawer({
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     onClick={onClose}
-                    className="w-full h-12 rounded-full border border-gray-200 text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+                    className="w-full h-12 cursor-pointer rounded-full border border-gray-200 text-gray-700 font-medium hover:bg-gray-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     View Cart
                   </button>
                   <button
                     onClick={onCheckout}
-                    className="w-full h-12 rounded-full bg-gradient-to-r from-blue-600 to-purple-600 text-white font-medium hover:opacity-90 transition-opacity"
+                    disabled={anyBusy || cartLoading}
+                    className="w-full h-12 cursor-pointer rounded-full bg-gradient-to-r from-blue-600 to-purple-600 text-white font-medium hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Checkout
                   </button>

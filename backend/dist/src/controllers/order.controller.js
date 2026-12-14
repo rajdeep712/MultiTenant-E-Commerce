@@ -8,10 +8,10 @@ export const getBuyerOrdersController = async (req, res) => {
     }
     const page = Math.max(Number(req.query.page) || 1, 1);
     const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 30);
-    const storeSlug = typeof req.query.storeSlug === "string" && req.query.storeSlug.trim()
-        ? req.query.storeSlug.trim()
+    const storeId = typeof req.query.storeId === "string" && req.query.storeId.trim()
+        ? req.query.storeId.trim()
         : undefined;
-    const data = await getBuyerOrders(userId, { page, limit, storeSlug });
+    const data = await getBuyerOrders(userId, { page, limit, storeId });
     return res.status(200).json(successResponse("Orders fetched.", data));
 };
 export const getBuyerOrderDetailController = async (req, res) => {
@@ -20,10 +20,10 @@ export const getBuyerOrderDetailController = async (req, res) => {
         throw new AppError("Unauthorized.", "UNAUTHORIZED", 401);
     }
     const orderNumber = String(req.params.orderNumber);
-    const storeSlug = typeof req.query.storeSlug === "string" && req.query.storeSlug.trim()
-        ? req.query.storeSlug.trim()
+    const storeId = typeof req.query.storeId === "string" && req.query.storeId.trim()
+        ? req.query.storeId.trim()
         : undefined;
-    const data = await getBuyerOrderDetail(userId, orderNumber, storeSlug);
+    const data = await getBuyerOrderDetail(userId, orderNumber, storeId);
     return res.status(200).json(successResponse("Order fetched.", data));
 };
 export const requestBuyerCancelController = async (req, res) => {
