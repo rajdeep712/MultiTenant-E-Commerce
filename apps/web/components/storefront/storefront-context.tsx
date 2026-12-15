@@ -18,7 +18,9 @@ import { useStorefront, useStoreProducts } from "@/hooks/use-storefront";
 import { trackEvent } from "@/lib/analytics";
 import type {
   CraftLayout,
+  StorefrontData,
   StorefrontProduct,
+  StorefrontProductList,
   StorefrontProductVariant,
   StorefrontStore,
 } from "@/lib/storefront-types";
@@ -253,13 +255,17 @@ function StoreMessage({
 
 export function StorefrontProvider({
   slug,
+  initialStorefront = null,
+  initialCatalog = null,
   children,
 }: {
   slug: string;
+  initialStorefront?: StorefrontData | null;
+  initialCatalog?: StorefrontProductList | null;
   children: ReactNode;
 }) {
-  const storefront = useStorefront(slug);
-  const catalog = useStoreProducts(slug);
+  const storefront = useStorefront(slug, initialStorefront);
+  const catalog = useStoreProducts(slug, initialCatalog);
   const router = useRouter();
   const pathname = usePathname();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);

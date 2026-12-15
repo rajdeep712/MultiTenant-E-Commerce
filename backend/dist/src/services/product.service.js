@@ -5,6 +5,7 @@ import { uploadImage } from "../utils/cloudinary/uploadImage.js";
 import { deleteImages } from "../utils/cloudinary/deleteImages.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { AppError } from "../utils/appError.js";
+import { invalidateProductGroup, invalidateProductGroups, } from "./catalog-cache.service.js";
 const generateSku = () => `MKT-${randomUUID().slice(0, 8).toUpperCase()}`;
 function slugify(text) {
     return text
@@ -13,7 +14,7 @@ function slugify(text) {
         .replace(/^-|-$/g, "")
         .substring(0, 200) || "product";
 }
-export const createProduct = async (storeId, data, filesByVariant) => {
+export const createProduct = async (storeId, data, filesByVariant, options = {}) => {
     const slug = slugify(data.title);
     const category = await prisma.category.findUnique({
         where: { id: data.categoryId },
@@ -142,6 +143,13 @@ export const createProduct = async (storeId, data, filesByVariant) => {
             },
         });
     });
+    if (product && !options.skipCacheInvalidation) {
+        await invalidateProductGroup({
+            storeId,
+            groupId: product.id,
+            slug: product.slug,
+        });
+    }
     return successResponse("Product created successfully.", product, 201);
 };
 export const statusWhere = (status) => {
@@ -439,7 +447,7 @@ const syncProductGroups = async (tx, groupIds) => {
     }
 };
 export const archiveProductVariants = async (storeId, ids, archived) => {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
         const variants = await loadScopedVariants(tx, storeId, ids);
         const groupIds = uniqueIds(variants.map((variant) => variant.productGroupId));
         await tx.productVariant.updateMany({
@@ -447,11 +455,13 @@ export const archiveProductVariants = async (storeId, ids, archived) => {
             data: { status: archived ? "ARCHIVED" : "DRAFT" },
         });
         await syncProductGroups(tx, groupIds);
-        return { updated: variants.length };
+        return { updated: variants.length, groupIds };
     });
+    await invalidateProductGroups(storeId, result.groupIds.map((groupId) => ({ groupId })));
+    return { updated: result.updated };
 };
 export const updateProductVariantsStatus = async (storeId, ids, status) => {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
         const variants = await loadScopedVariants(tx, storeId, ids);
         const groupIds = uniqueIds(variants.map((variant) => variant.productGroupId));
         for (const variant of variants) {
@@ -483,8 +493,10 @@ export const updateProductVariantsStatus = async (storeId, ids, status) => {
             });
         }
         await syncProductGroups(tx, groupIds);
-        return { updated: variants.length };
+        return { updated: variants.length, groupIds };
     });
+    await invalidateProductGroups(storeId, result.groupIds.map((groupId) => ({ groupId })));
+    return { updated: result.updated };
 };
 export const updateProductVariantsCategory = async (storeId, ids, categoryId) => {
     const category = await prisma.category.findUnique({
@@ -494,20 +506,26 @@ export const updateProductVariantsCategory = async (storeId, ids, categoryId) =>
     if (!category) {
         throw new AppError("Category not found.", "CATEGORY_NOT_FOUND", 404);
     }
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
         const variants = await loadScopedVariants(tx, storeId, ids);
         const groupIds = uniqueIds(variants.map((variant) => variant.productGroupId));
         await tx.productGroup.updateMany({
             where: { id: { in: groupIds }, storeId },
             data: { categoryId },
         });
-        return { updated: variants.length };
+        return { updated: variants.length, groupIds };
     });
+    await invalidateProductGroups(storeId, result.groupIds.map((groupId) => ({ groupId })));
+    return { updated: result.updated };
 };
 export const deleteProductVariants = async (storeId, ids) => {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
         const variants = await loadScopedVariants(tx, storeId, ids);
         const groupIds = uniqueIds(variants.map((variant) => variant.productGroupId));
+        const groupRefs = await tx.productGroup.findMany({
+            where: { id: { in: groupIds } },
+            select: { id: true, slug: true },
+        });
         await tx.productVariant.deleteMany({
             where: { id: { in: variants.map((variant) => variant.id) } },
         });
@@ -531,8 +549,13 @@ export const deleteProductVariants = async (storeId, ids) => {
             }
         }
         await syncProductGroups(tx, groupIds.filter((id) => !removedGroupIds.has(id)));
-        return { deleted: variants.length };
+        return { deleted: variants.length, groupRefs };
     });
+    await invalidateProductGroups(storeId, result.groupRefs.map((group) => ({
+        groupId: group.id,
+        slug: group.slug,
+    })));
+    return { deleted: result.deleted };
 };
 const imageSelect = {
     orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
@@ -822,5 +845,10 @@ export const updateVariant = async (storeId, variantId, data, files) => {
     if (removed.length > 0) {
         await deleteImages(removed.map((image) => image.publicId));
     }
+    await invalidateProductGroup({
+        storeId,
+        groupId: existing.productGroupId,
+        slug: existing.productGroup.slug,
+    });
     return successResponse("Product updated successfully.", result);
 };

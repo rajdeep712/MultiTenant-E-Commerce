@@ -25,8 +25,18 @@ import {
   type MarketplaceQuery,
   type MarketplaceSort,
 } from "@/lib/marketplace-query";
+import type {
+  MarketplaceHome,
+  MarketplaceProductsInitialData,
+} from "@/lib/marketplace-types";
 
-export function MarketplaceContent() {
+export function MarketplaceContent({
+  initialProducts = null,
+  initialHome = null,
+}: {
+  initialProducts?: MarketplaceProductsInitialData | null;
+  initialHome?: MarketplaceHome | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -45,8 +55,8 @@ export function MarketplaceContent() {
     [query, pathname, router],
   );
 
-  const products = useMarketplaceProducts(query);
-  const home = useMarketplaceHome();
+  const products = useMarketplaceProducts(query, initialProducts);
+  const home = useMarketplaceHome(initialHome);
   const facets = home.data?.facets;
 
   return (

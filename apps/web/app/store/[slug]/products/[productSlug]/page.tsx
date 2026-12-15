@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { StoreProductPage } from "@/components/storefront/views/product";
 import {
+  fetchMarketplaceProduct,
   fetchStorefrontProduct,
-  truncateDescription,
-} from "@/lib/storefront-server";
+} from "@/lib/server-catalog";
+import { truncateDescription } from "@/lib/storefront-server";
 
 export async function generateMetadata({
   params,
@@ -35,6 +36,17 @@ export default async function StoreProductDetailPage({
 }: {
   params: Promise<{ slug: string; productSlug: string }>;
 }) {
-  const { productSlug } = await params;
-  return <StoreProductPage productSlug={productSlug} />;
+  const { slug, productSlug } = await params;
+  const [initialProduct, initialMarketplaceProduct] = await Promise.all([
+    fetchStorefrontProduct(slug, productSlug),
+    fetchMarketplaceProduct(productSlug),
+  ]);
+
+  return (
+    <StoreProductPage
+      productSlug={productSlug}
+      initialProduct={initialProduct}
+      initialMarketplaceProduct={initialMarketplaceProduct}
+    />
+  );
 }

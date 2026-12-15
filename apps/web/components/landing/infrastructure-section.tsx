@@ -2,26 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { useInView } from "@/hooks/use-in-view";
+import type { MarketplaceSellerStates } from "@/lib/marketplace-types";
 
-const locations = [
-  { city: "San Francisco", region: "US West", latency: "12ms" },
-  { city: "New York", region: "US East", latency: "18ms" },
-  { city: "London", region: "Europe", latency: "24ms" },
-  { city: "Tokyo", region: "Asia Pacific", latency: "32ms" },
-  { city: "Sydney", region: "Oceania", latency: "45ms" },
-  { city: "Sao Paulo", region: "South America", latency: "38ms" },
-];
-
-export function InfrastructureSection() {
+export function InfrastructureSection({
+  data,
+}: {
+  data: MarketplaceSellerStates | null;
+}) {
   const { ref: sectionRef, isInView: isVisible } = useInView<HTMLElement>({ threshold: 0.1 });
-  const [activeLocation, setActiveLocation] = useState(0);
+  const [activeState, setActiveState] = useState(0);
+  const states = data?.states ?? [];
+  const stateCount = states.length;
+  const totals = data?.totals ?? { states: 0, stores: 0, sellers: 0 };
 
   useEffect(() => {
+    if (stateCount < 2) return;
+
     const interval = setInterval(() => {
-      setActiveLocation((prev) => (prev + 1) % locations.length);
+      setActiveState((prev) => (prev + 1) % stateCount);
     }, 2000);
     return () => clearInterval(interval);
-  }, []);
+  }, [stateCount]);
 
   return (
     <section ref={sectionRef} className="relative py-24 lg:py-32 overflow-hidden">
@@ -35,36 +36,43 @@ export function InfrastructureSection() {
           >
             <span className="inline-flex items-center gap-3 text-sm font-mono text-muted-foreground mb-6">
               <span className="w-8 h-px bg-foreground/30" />
-              Reach
+              Sellers
             </span>
             <h2 className="text-4xl lg:text-6xl font-display tracking-tight mb-8">
-              Customers
+              Sellers
               <br />
               everywhere.
             </h2>
             <p className="text-xl text-muted-foreground leading-relaxed mb-12">
-              Your storefront loads fast for shoppers around the world. Marketly serves
-              every store from a global network, so buyers get a snappy experience no matter where they are.
+              Independent businesses from across the country are building their
+              storefronts on Marketly. Discover the states our sellers call home
+              and shop directly from local brands.
             </p>
 
             {/* Stats */}
             <div className="grid grid-cols-3 gap-8">
               <div>
-                <div className="text-4xl lg:text-5xl font-display mb-2">17</div>
-                <div className="text-sm text-muted-foreground">Edge regions</div>
+                <div className="text-4xl lg:text-5xl font-display mb-2">
+                  {totals.states}
+                </div>
+                <div className="text-sm text-muted-foreground">States represented</div>
               </div>
               <div>
-                <div className="text-4xl lg:text-5xl font-display mb-2">99.99%</div>
-                <div className="text-sm text-muted-foreground">Store uptime</div>
+                <div className="text-4xl lg:text-5xl font-display mb-2">
+                  {totals.sellers}
+                </div>
+                <div className="text-sm text-muted-foreground">Independent sellers</div>
               </div>
               <div>
-                <div className="text-4xl lg:text-5xl font-display mb-2">&lt;50ms</div>
-                <div className="text-sm text-muted-foreground">Page load</div>
+                <div className="text-4xl lg:text-5xl font-display mb-2">
+                  {totals.stores}
+                </div>
+                <div className="text-sm text-muted-foreground">Active stores</div>
               </div>
             </div>
           </div>
 
-          {/* Right: Location list */}
+          {/* Right: State list */}
           <div
             className={`transition-all duration-700 delay-200 ${
               isVisible ? "opacity-100 translate-x-0" : "opacity-0 translate-x-8"
@@ -73,36 +81,48 @@ export function InfrastructureSection() {
             <div className="border border-foreground/10">
               {/* Header */}
               <div className="px-6 py-4 border-b border-foreground/10 flex items-center justify-between">
-                <span className="text-sm font-mono text-muted-foreground">Store Network</span>
+                <span className="text-sm font-mono text-muted-foreground">Seller states</span>
                 <span className="flex items-center gap-2 text-xs font-mono text-green-600">
                   <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                  All operational
+                  {totals.states > 0 ? `${totals.states} live` : "Updating"}
                 </span>
               </div>
 
-              {/* Locations */}
+              {/* States */}
               <div>
-                {locations.map((location, index) => (
-                  <div
-                    key={location.city}
-                    className={`px-6 py-5 border-b border-foreground/5 last:border-b-0 flex items-center justify-between transition-all duration-300 ${
-                      activeLocation === index ? "bg-foreground/[0.02]" : ""
-                    }`}
-                  >
-                    <div className="flex items-center gap-4">
-                      <span 
-                        className={`w-2 h-2 rounded-full transition-colors duration-300 ${
-                          activeLocation === index ? "bg-foreground" : "bg-foreground/20"
-                        }`}
-                      />
-                      <div>
-                        <div className="font-medium">{location.city}</div>
-                        <div className="text-sm text-muted-foreground">{location.region}</div>
+                {states.length > 0 ? (
+                  states.map((location, index) => (
+                    <div
+                      key={location.state}
+                      className={`px-6 py-5 border-b border-foreground/5 last:border-b-0 flex items-center justify-between transition-all duration-300 ${
+                        activeState === index ? "bg-foreground/[0.02]" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-4">
+                        <span
+                          className={`w-2 h-2 rounded-full transition-colors duration-300 ${
+                            activeState === index ? "bg-foreground" : "bg-foreground/20"
+                          }`}
+                        />
+                        <div>
+                          <div className="font-medium">{location.state}</div>
+                          <div className="text-sm text-muted-foreground">
+                            {location.sellerCount}{" "}
+                            {location.sellerCount === 1 ? "seller" : "sellers"}
+                          </div>
+                        </div>
                       </div>
+                      <span className="font-mono text-sm text-muted-foreground">
+                        {location.storeCount}{" "}
+                        {location.storeCount === 1 ? "store" : "stores"}
+                      </span>
                     </div>
-                    <span className="font-mono text-sm text-muted-foreground">{location.latency}</span>
+                  ))
+                ) : (
+                  <div className="px-6 py-10 text-sm text-muted-foreground">
+                    Seller locations are being updated.
                   </div>
-                ))}
+                )}
               </div>
             </div>
           </div>

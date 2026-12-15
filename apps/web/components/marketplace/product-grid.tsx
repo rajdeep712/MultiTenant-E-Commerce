@@ -111,7 +111,7 @@ export function ProductGrid({
   );
 }
 
-function ProductCard({ group, index }: { group: MarketplaceGroup; index: number }) {
+export function ProductCard({ group, index }: { group: MarketplaceGroup; index: number }) {
   const [selected, setSelected] = useState(0);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);

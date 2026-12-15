@@ -751,25 +751,25 @@ export function FeaturesSection() {
         <div className="flex w-full">
           {/* sm: 3 images, md: 4 images, lg: 5 images, xl: 6 images */}
           <img
-            src="/marketplace-silhouette.png"
+            src="/marketplace-silhouette.webp"
             alt=""
             className="w-1/3 md:w-1/4 h-[100px] md:h-[100px] lg:h-[300px] object-fill"
             draggable={false}
           />
           <img
-            src="/marketplace-silhouette.png"
+            src="/marketplace-silhouette.webp"
             alt=""
             className="w-1/3 md:w-1/4  h-[100px] md:h-[100px] lg:h-[300px] object-fill"
             draggable={false}
           />
           <img
-            src="/marketplace-silhouette.png"
+            src="/marketplace-silhouette.webp"
             alt=""
             className="w-1/3 md:w-1/4  h-[100px] md:h-[100px] lg:h-[300px] object-fill"
             draggable={false}
           />
           <img
-            src="/marketplace-silhouette.png"
+            src="/marketplace-silhouette.webp"
             alt=""
             className="hidden md:block md:w-1/4  h-[100px] lg:h-[300px] object-fill"
             draggable={false}

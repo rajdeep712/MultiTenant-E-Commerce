@@ -12,7 +12,10 @@ import { trackEvent } from "@/lib/analytics";
 import { ReviewDialog } from "@/components/marketplace/review-dialog";
 import type { MarketplaceProductDetail } from "@/lib/marketplace-types";
 import type { ReviewFeed } from "@/lib/review-types";
-import type { StorefrontProduct } from "@/lib/storefront-types";
+import type {
+  StorefrontProduct,
+  StorefrontProductDetail,
+} from "@/lib/storefront-types";
 import { StorefrontChrome } from "../storefront-chrome";
 import { useStorefrontContext } from "../storefront-context";
 import {
@@ -23,15 +26,23 @@ import {
 
 export default function AetherProductView({
   productSlug,
+  initialProduct = null,
+  initialMarketplaceProduct = null,
 }: {
   productSlug: string;
+  initialProduct?: StorefrontProductDetail | null;
+  initialMarketplaceProduct?: MarketplaceProductDetail | null;
 }) {
   const ctx = useStorefrontContext();
   const { data, loading, notFound, error } = useStoreProduct(
     ctx.slug,
     productSlug,
+    initialProduct,
   );
-  const marketplace = useMarketplaceProduct(productSlug);
+  const marketplace = useMarketplaceProduct(
+    productSlug,
+    initialMarketplaceProduct,
+  );
   const isLoading = loading || marketplace.loading;
 
   useEffect(() => {

@@ -3,50 +3,36 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Neue Montreal - self-hosted (place font files in public/fonts/) */
 @font-face {
-  font-family: 'Neue Montreal';
+  font-family: 'Satoshi';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('/fonts/NeueMontreal-Regular.woff2') format('woff2'),
-       url('/fonts/NeueMontreal-Regular.woff') format('woff');
+  src: url('/fonts/Satoshi-Regular.woff') format('woff');
 }
 
 @font-face {
-  font-family: 'Neue Montreal';
+  font-family: 'Satoshi';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('/fonts/NeueMontreal-Medium.woff2') format('woff2'),
-       url('/fonts/NeueMontreal-Medium.woff') format('woff');
+  src: url('/fonts/Satoshi-Medium.woff') format('woff');
 }
 
 @font-face {
-  font-family: 'Neue Montreal';
+  font-family: 'Satoshi';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('/fonts/NeueMontreal-Bold.woff2') format('woff2'),
-       url('/fonts/NeueMontreal-Bold.woff') format('woff');
+  src: url('/fonts/Satoshi-Bold.woff') format('woff');
 }
 
 @font-face {
-  font-family: 'Neue Montreal';
-  font-style: italic;
-  font-weight: 400;
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 500;
   font-display: swap;
-  src: url('/fonts/NeueMontreal-RegularItalic.woff2') format('woff2'),
-       url('/fonts/NeueMontreal-RegularItalic.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Neue Montreal';
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-  src: url('/fonts/NeueMontreal-BoldItalic.woff2') format('woff2'),
-       url('/fonts/NeueMontreal-BoldItalic.woff') format('woff');
+  src: url('/fonts/JetBrainsMono-Variable.woff2') format('woff2');
 }
 
 :root {
@@ -74,7 +60,7 @@
 @theme inline {
   --font-sans: 'Satoshi', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-  --font-display: 'Neue Montreal', system-ui, sans-serif;
+  --font-display: 'Satoshi', system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

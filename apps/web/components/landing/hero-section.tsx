@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
 import { AnimatedSphere } from "./animated-sphere";
@@ -126,16 +127,20 @@ export function HeroSection() {
                 <Button
                   size="lg"
                   className="bg-foreground hover:bg-foreground/90 text-background px-7 h-12 text-sm rounded-full group"
+                  asChild
                 >
-                  Open your store
-                  <ArrowRight className="w-4 h-4 ml-2 transition-transform group-hover:translate-x-1" />
+                  <Link href="/login">
+                    Open your store
+                    <ArrowRight className="w-4 h-4 ml-2 transition-transform group-hover:translate-x-1" />
+                  </Link>
                 </Button>
                 <Button
                   size="lg"
                   variant="outline"
                   className="h-12 px-7 text-sm rounded-full border-foreground/20 hover:bg-foreground/5"
+                  asChild
                 >
-                  Browse marketplace
+                  <Link href="/marketplace">Browse marketplace</Link>
                 </Button>
               </div>
             </div>

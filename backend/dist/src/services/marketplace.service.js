@@ -1,7 +1,11 @@
+import { createHash } from "crypto";
 import { Prisma } from "../../generated/prisma/index.js";
 import prisma from "../db/prisma.js";
+import { cacheGetJson, cacheMGetJson, cacheSetJson, cacheTtl, } from "../lib/cache.js";
+import { CACHE_TTL, catalogKeys, getGlobalCatalogVersion, getStoreCatalogVersion, } from "./catalog-cache.service.js";
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 48;
+const MARKETPLACE_ID_LIST_SIZE = 200;
 const toHttps = (url) => url ? url.replace(/^http:\/\//, "https://") : null;
 const round2 = (n) => Math.round(n * 100) / 100;
 const discountPercent = (actual, selling) => actual > selling && actual > 0
@@ -127,6 +131,7 @@ const buildBaseQuery = (params, range) => {
     return Prisma.sql `
     SELECT
       pg.id,
+      pg."storeId" AS store_id,
       pg."createdAt" AS created_at,
       v.min_price,
       v.max_price,
@@ -164,17 +169,21 @@ const buildBaseQuery = (params, range) => {
     WHERE ${Prisma.join(conditions, " AND ")}
   `;
 };
-export const getMarketplaceProducts = async (params = {}) => {
-    const limit = Math.min(Math.max(Number(params.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
-    const sort = params.sort ?? "newest";
+const hashText = (value) => createHash("sha1").update(value).digest("hex").slice(0, 20);
+const toSortValue = (value) => value instanceof Date ? value.toISOString() : String(value);
+const marketplaceFilterHash = (params, range) => hashText(JSON.stringify({
+    category: params.category ?? null,
+    brands: [...(params.brands ?? [])].sort(),
+    minPrice: range.min,
+    maxPrice: range.max,
+    rating: params.rating ?? null,
+    sale: Boolean(params.sale),
+    verified: Boolean(params.verified),
+}));
+const marketplaceListVersion = (storeId) => storeId ? getStoreCatalogVersion(storeId) : getGlobalCatalogVersion();
+const queryMarketplaceDbPage = async (params, range, sort, cursor, limit) => {
     const config = SORT_CONFIG[sort];
-    const range = {
-        min: params.minPrice ?? 0,
-        max: params.maxPrice ?? null,
-    };
     const baseQuery = buildBaseQuery(params, range);
-    const rawCursor = decodeCursor(params.cursor);
-    const cursor = rawCursor && rawCursor.s === sort ? rawCursor : null;
     let keyset = Prisma.sql ``;
     if (cursor) {
         const key = Prisma.raw(config.key);
@@ -185,71 +194,202 @@ export const getMarketplaceProducts = async (params = {}) => {
     }
     const rows = await prisma.$queryRaw(Prisma.sql `
     WITH base AS (${baseQuery})
-    SELECT id, ${Prisma.raw(config.key)} AS sort_value
+    SELECT id, store_id, ${Prisma.raw(config.key)} AS sort_value
     FROM base
     ${keyset}
     ORDER BY ${Prisma.raw(config.key)} ${Prisma.raw(config.dir)}, id ${Prisma.raw(config.dir)}
     LIMIT ${limit + 1}
   `);
-    const countRows = await prisma.$queryRaw(Prisma.sql `
-    WITH base AS (${baseQuery})
-    SELECT COUNT(*)::int AS total FROM base
-  `);
-    const total = countRows[0]?.total ?? 0;
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const ids = pageRows.map((row) => row.id);
-    const last = pageRows[pageRows.length - 1];
-    const groupRows = await prisma.productGroup.findMany({
-        where: { id: { in: ids } },
-        include: {
-            category: { select: { name: true, slug: true } },
-            store: {
-                select: {
-                    id: true,
-                    name: true,
-                    slug: true,
-                    logo: true,
-                    banner: true,
-                    owner: { select: { isVerified: true } },
-                },
-            },
-            variants: {
-                where: { status: "PUBLISHED" },
-                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                include: {
-                    inventory: { select: { quantity: true } },
-                    images: {
-                        orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
-                        select: { url: true, isCover: true },
-                    },
-                },
-            },
-        },
-    });
-    const byId = new Map(groupRows.map((row) => [row.id, row]));
-    const ordered = ids
-        .map((id) => byId.get(id))
-        .filter((row) => Boolean(row));
-    const ratings = await ratingMap(ordered.map((row) => row.id));
-    const groups = ordered.map((row) => mapGroup(row, ratings.get(row.id)));
-    const lastValue = hasMore && last
-        ? last.sort_value instanceof Date
-            ? last.sort_value.toISOString()
-            : String(last.sort_value)
-        : null;
     return {
-        groups,
-        nextCursor: lastValue != null ? encodeCursor(sort, lastValue, last.id) : null,
+        rows: pageRows.map((row) => ({
+            id: row.id,
+            storeId: row.store_id,
+            value: toSortValue(row.sort_value),
+        })),
         hasMore,
-        total,
+    };
+};
+const getMarketplaceIdList = async (params, sort, range) => {
+    const version = await marketplaceListVersion(params.storeId);
+    const storeScope = params.storeId ?? "all";
+    const userScope = params.userId ? `u:${params.userId}` : "anon";
+    const filterHash = marketplaceFilterHash(params, range);
+    const key = catalogKeys.marketplaceList(version, userScope, storeScope, sort, filterHash);
+    const cached = await cacheGetJson(key);
+    if (cached) {
+        return { list: cached, version, userScope, storeScope, filterHash };
+    }
+    const baseQuery = buildBaseQuery(params, range);
+    const config = SORT_CONFIG[sort];
+    const [rows, countRows] = await Promise.all([
+        prisma.$queryRaw(Prisma.sql `
+      WITH base AS (${baseQuery})
+      SELECT id, store_id, ${Prisma.raw(config.key)} AS sort_value
+      FROM base
+      ORDER BY ${Prisma.raw(config.key)} ${Prisma.raw(config.dir)}, id ${Prisma.raw(config.dir)}
+      LIMIT ${MARKETPLACE_ID_LIST_SIZE}
+    `),
+        prisma.$queryRaw(Prisma.sql `
+      WITH base AS (${baseQuery})
+      SELECT COUNT(*)::int AS total FROM base
+    `),
+    ]);
+    const list = {
+        items: rows.map((row) => ({
+            id: row.id,
+            storeId: row.store_id,
+            value: toSortValue(row.sort_value),
+        })),
+        total: countRows[0]?.total ?? 0,
         sort,
     };
+    await cacheSetJson(key, list, cacheTtl(CACHE_TTL.list));
+    return { list, version, userScope, storeScope, filterHash };
+};
+export const getMarketplaceProducts = async (params = {}) => {
+    const limit = Math.min(Math.max(Number(params.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
+    const sort = params.sort ?? "newest";
+    const range = {
+        min: params.minPrice ?? 0,
+        max: params.maxPrice ?? null,
+    };
+    const { list, version, userScope, storeScope, filterHash } = await getMarketplaceIdList(params, sort, range);
+    const rawCursor = decodeCursor(params.cursor);
+    const cursor = rawCursor && rawCursor.s === sort ? rawCursor : null;
+    const cursorIndex = cursor
+        ? list.items.findIndex((item) => item.id === cursor.i)
+        : -1;
+    let rows = [];
+    let hasMore = false;
+    const needsDbFallback = (cursor !== null && cursorIndex === -1) ||
+        (cursorIndex + 1 + limit > list.items.length &&
+            list.total > list.items.length);
+    if (needsDbFallback) {
+        const pageCursor = cursor;
+        const cursorHash = pageCursor
+            ? hashText(`${limit}:${pageCursor.s}:${pageCursor.v}:${pageCursor.i}`)
+            : `start:${limit}`;
+        const pageKey = catalogKeys.marketplacePage(version, userScope, storeScope, sort, filterHash, cursorHash);
+        const cachedPage = await cacheGetJson(pageKey);
+        if (cachedPage) {
+            rows = cachedPage.rows;
+            hasMore = cachedPage.hasMore;
+        }
+        else {
+            const page = await queryMarketplaceDbPage(params, range, sort, pageCursor, limit);
+            rows = page.rows;
+            hasMore = page.hasMore;
+            await cacheSetJson(pageKey, page, cacheTtl(CACHE_TTL.page));
+        }
+    }
+    else {
+        const start = cursorIndex >= 0 ? cursorIndex + 1 : 0;
+        rows = list.items.slice(start, start + limit);
+        hasMore = start + rows.length < list.total;
+    }
+    const last = rows[rows.length - 1];
+    const nextCursor = hasMore && last ? encodeCursor(sort, last.value, last.id) : null;
+    return {
+        groupIds: rows.map((row) => row.id),
+        nextCursor,
+        hasMore,
+        total: list.total,
+        sort,
+    };
+};
+const marketplaceGroupInclude = Prisma.validator()({
+    category: { select: { name: true, slug: true } },
+    store: {
+        select: {
+            id: true,
+            name: true,
+            slug: true,
+            logo: true,
+            banner: true,
+            owner: { select: { isVerified: true } },
+        },
+    },
+    variants: {
+        where: { status: "PUBLISHED" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        include: {
+            inventory: { select: { quantity: true } },
+            images: {
+                orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
+                select: { url: true, isCover: true },
+            },
+        },
+    },
+});
+const loadMarketplaceGroups = async (ids) => {
+    if (ids.length === 0)
+        return [];
+    const groupRows = await prisma.productGroup.findMany({
+        where: { id: { in: ids }, status: "PUBLISHED" },
+        include: marketplaceGroupInclude,
+    });
+    const ratings = await ratingMap(groupRows.map((row) => row.id));
+    return groupRows.map((row) => mapGroup(row, ratings.get(row.id)));
+};
+export const getMarketplaceGroupsByIds = async (ids) => {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0)
+        return [];
+    const indexKeys = uniqueIds.map((id) => catalogKeys.groupStore(id));
+    const indexValues = await cacheMGetJson(indexKeys);
+    const missingIndexIds = uniqueIds.filter((_, index) => !indexValues[index]);
+    if (missingIndexIds.length > 0) {
+        const refs = await prisma.productGroup.findMany({
+            where: { id: { in: missingIndexIds } },
+            select: { id: true, storeId: true, slug: true },
+        });
+        const refById = new Map(refs.map((ref) => [ref.id, ref]));
+        await Promise.all(missingIndexIds.map(async (id) => {
+            const ref = refById.get(id);
+            if (!ref)
+                return;
+            const index = uniqueIds.indexOf(id);
+            indexValues[index] = { storeId: ref.storeId, slug: ref.slug };
+            await cacheSetJson(catalogKeys.groupStore(id), { storeId: ref.storeId, slug: ref.slug }, cacheTtl(CACHE_TTL.group));
+        }));
+    }
+    const keyEntries = uniqueIds
+        .map((id, index) => {
+        const ref = indexValues[index];
+        return ref
+            ? { id, key: catalogKeys.group(ref.storeId, id) }
+            : null;
+    })
+        .filter((entry) => Boolean(entry));
+    const groupValues = await cacheMGetJson(keyEntries.map((entry) => entry.key));
+    const valueById = new Map();
+    keyEntries.forEach((entry, index) => {
+        const value = groupValues[index];
+        if (value)
+            valueById.set(entry.id, value);
+    });
+    const missingIds = uniqueIds.filter((id) => !valueById.has(id));
+    if (missingIds.length > 0) {
+        const loaded = await loadMarketplaceGroups(missingIds);
+        await Promise.all(loaded.map(async (group) => {
+            const ref = { storeId: group.store.id, slug: group.slug };
+            valueById.set(group.groupId, group);
+            await Promise.all([
+                cacheSetJson(catalogKeys.group(ref.storeId, group.groupId), group, cacheTtl(CACHE_TTL.group)),
+                cacheSetJson(catalogKeys.groupStore(group.groupId), ref, cacheTtl(CACHE_TTL.group)),
+            ]);
+        }));
+    }
+    return uniqueIds
+        .map((id) => valueById.get(id))
+        .filter((group) => Boolean(group));
 };
 const SEARCH_LIMIT_DEFAULT = 6;
 const SEARCH_LIMIT_MAX = 8;
 const SEARCH_STORE_LIMIT = 4;
-export const getMarketplaceSearch = async (q, limitRaw) => {
+const computeMarketplaceSearch = async (q, limitRaw) => {
     const query = q.trim();
     const limit = Math.min(Math.max(Number(limitRaw) || SEARCH_LIMIT_DEFAULT, 1), SEARCH_LIMIT_MAX);
     const [groups, ratingRows] = await Promise.all([
@@ -327,7 +467,19 @@ export const getMarketplaceSearch = async (q, limitRaw) => {
     }));
     return { query, groups: mappedGroups, stores: mappedStores };
 };
-export const getMarketplaceHome = async () => {
+export const getMarketplaceSearch = async (q, limitRaw) => {
+    const query = q.trim();
+    const limit = Math.min(Math.max(Number(limitRaw) || SEARCH_LIMIT_DEFAULT, 1), SEARCH_LIMIT_MAX);
+    const version = await getGlobalCatalogVersion();
+    const key = catalogKeys.search(version, hashText(`${query}:${limit}`));
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const data = await computeMarketplaceSearch(q, limitRaw);
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.search));
+    return data;
+};
+const computeMarketplaceHome = async () => {
     const groups = await prisma.productGroup.findMany({
         where: { status: "PUBLISHED" },
         select: {
@@ -490,11 +642,208 @@ export const getMarketplaceHome = async () => {
         },
     };
 };
+export const getMarketplaceHome = async () => {
+    const key = catalogKeys.home();
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const data = await computeMarketplaceHome();
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.home));
+    return data;
+};
+const TOP_PRODUCTS_LIMIT = 6;
+const TOP_PRODUCTS_CATEGORY_LIMIT = 4;
+const topSellingSalesCte = Prisma.sql `
+  SELECT
+    pv."productGroupId" AS group_id,
+    SUM(oi.quantity)::int AS units,
+    MAX(o."createdAt") AS last_order_at
+  FROM "OrderItem" oi
+  JOIN "Order" o ON o.id = oi."orderId"
+  JOIN "ProductVariant" pv ON pv.id = oi."variantId"
+  WHERE oi."variantId" IS NOT NULL
+    AND o."paymentStatus" = 'PAID'
+    AND o.status NOT IN ('CANCELLED', 'RETURNED')
+  GROUP BY pv."productGroupId"
+`;
+const computeMarketplaceTopProducts = async () => {
+    const categoryRows = await prisma.category.findMany({
+        where: { products: { some: { status: "PUBLISHED" } } },
+        select: {
+            id: true,
+            name: true,
+            slug: true,
+            _count: { select: { products: { where: { status: "PUBLISHED" } } } },
+        },
+    });
+    const categories = categoryRows
+        .map((category) => ({
+        id: category.id,
+        name: category.name,
+        slug: category.slug,
+        productCount: category._count.products,
+    }))
+        .sort((a, b) => b.productCount - a.productCount || a.name.localeCompare(b.name))
+        .slice(0, TOP_PRODUCTS_CATEGORY_LIMIT);
+    if (categories.length === 0) {
+        return { categories: [], groups: [], byCategory: {} };
+    }
+    const categoryIds = categories.map((category) => category.id);
+    const [allRows, categoryGroupRows] = await Promise.all([
+        prisma.$queryRaw(Prisma.sql `
+      WITH sales AS (${topSellingSalesCte})
+      SELECT pg.id
+      FROM "ProductGroup" pg
+      LEFT JOIN sales s ON s.group_id = pg.id
+      WHERE pg.status = 'PUBLISHED'
+        AND EXISTS (
+          SELECT 1
+          FROM "ProductVariant" pv
+          WHERE pv."productGroupId" = pg.id
+            AND pv.status = 'PUBLISHED'
+        )
+      ORDER BY
+        COALESCE(s.units, 0) DESC,
+        s.last_order_at DESC NULLS LAST,
+        pg."createdAt" DESC,
+        pg.id DESC
+      LIMIT ${TOP_PRODUCTS_LIMIT}
+    `),
+        prisma.$queryRaw(Prisma.sql `
+      WITH sales AS (${topSellingSalesCte}),
+      ranked AS (
+        SELECT
+          pg.id,
+          pg."categoryId" AS category_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY pg."categoryId"
+            ORDER BY
+              COALESCE(s.units, 0) DESC,
+              s.last_order_at DESC NULLS LAST,
+              pg."createdAt" DESC,
+              pg.id DESC
+          ) AS rn
+        FROM "ProductGroup" pg
+        LEFT JOIN sales s ON s.group_id = pg.id
+        WHERE pg.status = 'PUBLISHED'
+          AND pg."categoryId" IN (${Prisma.join(categoryIds)})
+          AND EXISTS (
+            SELECT 1
+            FROM "ProductVariant" pv
+            WHERE pv."productGroupId" = pg.id
+              AND pv.status = 'PUBLISHED'
+          )
+      )
+      SELECT id, category_id
+      FROM ranked
+      WHERE rn <= ${TOP_PRODUCTS_LIMIT}
+    `),
+    ]);
+    const allIds = allRows.map((row) => row.id);
+    const uniqueIds = [
+        ...new Set([
+            ...allIds,
+            ...categoryGroupRows.map((row) => row.id),
+        ]),
+    ];
+    const groups = await getMarketplaceGroupsByIds(uniqueIds);
+    const groupById = new Map(groups.map((group) => [group.groupId, group]));
+    const allGroups = allIds
+        .map((id) => groupById.get(id))
+        .filter((group) => Boolean(group));
+    const byCategory = {};
+    for (const category of categories) {
+        byCategory[category.slug] = categoryGroupRows
+            .filter((row) => row.category_id === category.id)
+            .map((row) => groupById.get(row.id))
+            .filter((group) => Boolean(group));
+    }
+    return {
+        categories: categories.map((category) => ({
+            name: category.name,
+            slug: category.slug,
+            productCount: category.productCount,
+        })),
+        groups: allGroups,
+        byCategory,
+    };
+};
+export const getMarketplaceTopProducts = async () => {
+    const key = catalogKeys.topProducts();
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const data = await computeMarketplaceTopProducts();
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.home));
+    return data;
+};
+const SELLER_STATE_LIMIT = 6;
+const sellerStateFromAddress = (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return null;
+    }
+    const state = value.state;
+    return typeof state === "string" && state.trim() ? state.trim() : null;
+};
+const computeMarketplaceSellerStates = async () => {
+    const stores = await prisma.store.findMany({
+        where: {
+            isActive: true,
+            sellerApplicationId: { not: null },
+        },
+        select: {
+            id: true,
+            sellerApplicationId: true,
+            sellerApplication: {
+                select: { businessAddress: true },
+            },
+        },
+    });
+    const grouped = new Map();
+    for (const store of stores) {
+        const state = sellerStateFromAddress(store.sellerApplication?.businessAddress);
+        if (!state || !store.sellerApplicationId)
+            continue;
+        const entry = grouped.get(state) ?? {
+            storeIds: new Set(),
+            sellerIds: new Set(),
+        };
+        entry.storeIds.add(store.id);
+        entry.sellerIds.add(store.sellerApplicationId);
+        grouped.set(state, entry);
+    }
+    const allStates = [...grouped.entries()]
+        .map(([state, entry]) => ({
+        state,
+        storeCount: entry.storeIds.size,
+        sellerCount: entry.sellerIds.size,
+    }))
+        .sort((a, b) => b.sellerCount - a.sellerCount ||
+        b.storeCount - a.storeCount ||
+        a.state.localeCompare(b.state));
+    return {
+        states: allStates.slice(0, SELLER_STATE_LIMIT),
+        totals: {
+            states: allStates.length,
+            stores: allStates.reduce((total, state) => total + state.storeCount, 0),
+            sellers: allStates.reduce((total, state) => total + state.sellerCount, 0),
+        },
+    };
+};
+export const getMarketplaceSellerStates = async () => {
+    const key = catalogKeys.sellerStates();
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const data = await computeMarketplaceSellerStates();
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.home));
+    return data;
+};
 const mapImages = (images) => images.map((image) => ({
     url: toHttps(image.url) ?? "",
     isCover: image.isCover,
 }));
-export const getMarketplaceProductBySlug = async (slug) => {
+const computeMarketplaceProductBySlug = async (slug) => {
     const group = await prisma.productGroup.findFirst({
         where: { slug, status: "PUBLISHED" },
         include: {
@@ -631,6 +980,42 @@ export const getMarketplaceProductBySlug = async (slug) => {
         related,
     };
 };
+const getGroupRefBySlug = async (slug) => {
+    const key = catalogKeys.groupSlug(slug);
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const group = await prisma.productGroup.findFirst({
+        where: { slug, status: "PUBLISHED" },
+        select: { id: true, storeId: true, slug: true },
+    });
+    if (!group)
+        return null;
+    const ref = {
+        storeId: group.storeId,
+        groupId: group.id,
+        slug: group.slug,
+    };
+    await Promise.all([
+        cacheSetJson(key, ref, cacheTtl(CACHE_TTL.detail)),
+        cacheSetJson(catalogKeys.groupStore(group.id), { storeId: group.storeId, slug: group.slug }, cacheTtl(CACHE_TTL.group)),
+    ]);
+    return ref;
+};
+export const getMarketplaceProductBySlug = async (slug) => {
+    const ref = await getGroupRefBySlug(slug);
+    if (!ref)
+        return null;
+    const key = catalogKeys.detail(ref.storeId, ref.groupId);
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const data = await computeMarketplaceProductBySlug(slug);
+    if (!data)
+        return null;
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.detail));
+    return data;
+};
 const STOREFRONT_PRODUCT_LIMIT = 8;
 const STOREFRONT_STORE_SELECT = {
     id: true,
@@ -726,14 +1111,46 @@ const mapStorefrontProduct = (group, rating) => {
         variants,
     };
 };
+const getStorefrontStoreRefBySlug = async (slug) => {
+    const key = catalogKeys.storeBySlug(slug);
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const store = await prisma.store.findFirst({
+        where: { slug, isActive: true },
+        select: { id: true, slug: true },
+    });
+    if (!store)
+        return null;
+    const ref = { storeId: store.id, slug: store.slug };
+    await cacheSetJson(key, ref, cacheTtl(CACHE_TTL.store));
+    return ref;
+};
 export const getStorefrontStoreById = async (storeId) => {
+    const key = catalogKeys.storeById(storeId);
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
     const store = await prisma.store.findFirst({
         where: { id: storeId, isActive: true },
         select: STOREFRONT_STORE_SELECT,
     });
-    return store ? mapStorefrontStore(store) : null;
+    if (!store)
+        return null;
+    const mapped = mapStorefrontStore(store);
+    await Promise.all([
+        cacheSetJson(key, mapped, cacheTtl(CACHE_TTL.store)),
+        cacheSetJson(catalogKeys.storeBySlug(store.slug), { storeId: store.id, slug: store.slug }, cacheTtl(CACHE_TTL.store)),
+    ]);
+    return mapped;
 };
-export const getStorefrontBySlug = async (slug) => {
+export const getStorefrontStoreBySlug = async (slug) => {
+    const ref = await getStorefrontStoreRefBySlug(slug);
+    if (!ref)
+        return null;
+    return getStorefrontStoreById(ref.storeId);
+};
+const computeStorefrontBySlug = async (slug) => {
     const store = await findStorefrontStore(slug);
     if (!store)
         return null;
@@ -754,7 +1171,29 @@ export const getStorefrontBySlug = async (slug) => {
         products: groups.map((group) => mapStorefrontProduct(group, ratings.get(group.id))),
     };
 };
+export const getStorefrontBySlug = async (slug) => {
+    const ref = await getStorefrontStoreRefBySlug(slug);
+    if (!ref)
+        return null;
+    const key = catalogKeys.storefrontHome(ref.storeId);
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
+    const data = await computeStorefrontBySlug(slug);
+    if (!data)
+        return null;
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.store));
+    return data;
+};
 export const listStorefrontProducts = async (slug) => {
+    const ref = await getStorefrontStoreRefBySlug(slug);
+    if (!ref)
+        return null;
+    const version = await getStoreCatalogVersion(ref.storeId);
+    const key = catalogKeys.storefrontIds(version, ref.storeId);
+    const cached = await cacheGetJson(key);
+    if (cached)
+        return cached;
     const store = await findStorefrontStore(slug);
     if (!store)
         return null;
@@ -765,15 +1204,50 @@ export const listStorefrontProducts = async (slug) => {
             variants: { some: { status: "PUBLISHED" } },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        include: storefrontProductInclude,
+        select: { id: true },
     });
-    const ratings = await ratingMap(groups.map((group) => group.id));
-    return {
+    const data = {
         store: mapStorefrontStore(store),
-        products: groups.map((group) => mapStorefrontProduct(group, ratings.get(group.id))),
+        productIds: groups.map((group) => group.id),
+        total: groups.length,
     };
+    await cacheSetJson(key, data, cacheTtl(CACHE_TTL.list));
+    return data;
 };
-export const getStorefrontProduct = async (slug, productSlug) => {
+export const getStorefrontProductsByIds = async (storeId, ids) => {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0)
+        return [];
+    const keys = uniqueIds.map((id) => catalogKeys.storefrontProduct(storeId, id));
+    const cached = await cacheMGetJson(keys);
+    const valueById = new Map();
+    cached.forEach((value, index) => {
+        if (value)
+            valueById.set(uniqueIds[index], value);
+    });
+    const missingIds = uniqueIds.filter((id) => !valueById.has(id));
+    if (missingIds.length > 0) {
+        const groups = await prisma.productGroup.findMany({
+            where: {
+                id: { in: missingIds },
+                storeId,
+                status: "PUBLISHED",
+                variants: { some: { status: "PUBLISHED" } },
+            },
+            include: storefrontProductInclude,
+        });
+        const ratings = await ratingMap(groups.map((group) => group.id));
+        await Promise.all(groups.map(async (group) => {
+            const product = mapStorefrontProduct(group, ratings.get(group.id));
+            valueById.set(group.id, product);
+            await cacheSetJson(catalogKeys.storefrontProduct(storeId, group.id), product, cacheTtl(CACHE_TTL.group));
+        }));
+    }
+    return uniqueIds
+        .map((id) => valueById.get(id))
+        .filter((product) => Boolean(product));
+};
+const computeStorefrontProduct = async (slug, productSlug) => {
     const store = await findStorefrontStore(slug);
     if (!store)
         return null;
@@ -808,4 +1282,28 @@ export const getStorefrontProduct = async (slug, productSlug) => {
         Number(a.category === product.category))
         .slice(0, STOREFRONT_PRODUCT_LIMIT);
     return { store: mapStorefrontStore(store), product, related };
+};
+export const getStorefrontProduct = async (slug, productSlug) => {
+    const ref = await getStorefrontStoreRefBySlug(slug);
+    if (!ref)
+        return null;
+    const store = await getStorefrontStoreById(ref.storeId);
+    if (!store)
+        return null;
+    const groupRef = await getGroupRefBySlug(productSlug);
+    if (!groupRef || groupRef.storeId !== ref.storeId) {
+        return { store, product: null, related: [] };
+    }
+    const key = catalogKeys.storefrontDetail(ref.storeId, groupRef.groupId);
+    const cached = await cacheGetJson(key);
+    if (cached) {
+        return { store, product: cached.product, related: cached.related };
+    }
+    const data = await computeStorefrontProduct(slug, productSlug);
+    if (!data)
+        return null;
+    if (data.product) {
+        await cacheSetJson(key, { product: data.product, related: data.related }, cacheTtl(CACHE_TTL.detail));
+    }
+    return data;
 };

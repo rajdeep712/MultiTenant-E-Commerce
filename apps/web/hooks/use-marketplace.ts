@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { fetchMarketplaceGroupsByIds } from "@/lib/catalog-client";
 import type {
   MarketplaceGroup,
   MarketplaceHome,
   MarketplaceProductDetail,
+  MarketplaceProductsInitialData,
   MarketplaceProductsPage,
   MarketplaceProductsState,
 } from "@/lib/marketplace-types";
@@ -19,21 +21,27 @@ interface ApiEnvelope<T> {
 
 export function useMarketplaceProducts(
   query: MarketplaceQuery,
+  initialData: MarketplaceProductsInitialData | null = null,
 ): MarketplaceProductsState {
-  const [pool, setPool] = useState<MarketplaceGroup[]>([]);
-  const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [pool, setPool] = useState<MarketplaceGroup[]>(
+    initialData?.groups ?? [],
+  );
+  const [total, setTotal] = useState(initialData?.total ?? 0);
+  const [hasMore, setHasMore] = useState(initialData?.hasMore ?? true);
+  const [loading, setLoading] = useState(!initialData);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
-  const cursorRef = useRef<string | null>(null);
-  const hasMoreRef = useRef(true);
+  const cursorRef = useRef<string | null>(initialData?.nextCursor ?? null);
+  const hasMoreRef = useRef(initialData?.hasMore ?? true);
   const inFlight = useRef(false);
-  const seenRef = useRef<Set<string>>(new Set());
-  const initializedRef = useRef(false);
+  const seenRef = useRef<Set<string>>(
+    new Set(initialData?.groups.map((group) => group.groupId) ?? []),
+  );
+  const initializedRef = useRef(Boolean(initialData));
+  const initialConsumedRef = useRef(Boolean(initialData));
   const queryRef = useRef(query);
   queryRef.current = query;
 
@@ -44,8 +52,10 @@ export function useMarketplaceProducts(
     if (cursor) params.cursor = cursor;
     if (current.category) params.category = current.category;
     if (current.brands.length > 0) params.brands = current.brands.join(",");
-    if (current.minPrice != null) params.min = String(current.minPrice);
-    if (current.maxPrice != null) params.max = String(current.maxPrice);
+    if (current.minPrice != null)
+      params.minPrice = String(current.minPrice);
+    if (current.maxPrice != null)
+      params.maxPrice = String(current.maxPrice);
     if (current.rating != null) params.rating = String(current.rating);
     if (current.sale) params.sale = "true";
     if (current.verified) params.verified = "true";
@@ -54,7 +64,9 @@ export function useMarketplaceProducts(
       "/marketplace/products",
       { params },
     );
-    return res.data.data;
+    const data = res.data.data;
+    const groups = await fetchMarketplaceGroupsByIds(data.groupIds);
+    return { groups, ...data };
   }, []);
 
   const merge = useCallback((incoming: MarketplaceGroup[]): number => {
@@ -70,6 +82,13 @@ export function useMarketplaceProducts(
 
   useEffect(() => {
     let cancelled = false;
+
+    if (initialConsumedRef.current) {
+      initialConsumedRef.current = false;
+      return () => {
+        cancelled = true;
+      };
+    }
 
     const run = async () => {
       if (initializedRef.current) {
@@ -164,9 +183,9 @@ export function useMarketplaceProducts(
   };
 }
 
-export function useMarketplaceHome() {
-  const [data, setData] = useState<MarketplaceHome | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useMarketplaceHome(initialData: MarketplaceHome | null = null) {
+  const [data, setData] = useState<MarketplaceHome | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -184,16 +203,25 @@ export function useMarketplaceHome() {
     }
   }, []);
 
+  const initialConsumedRef = useRef(Boolean(initialData));
+
   useEffect(() => {
+    if (initialConsumedRef.current) {
+      initialConsumedRef.current = false;
+      return;
+    }
     void load();
   }, [load]);
 
   return { data, loading, error, reload: load };
 }
 
-export function useMarketplaceProduct(slug: string) {
-  const [data, setData] = useState<MarketplaceProductDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useMarketplaceProduct(
+  slug: string,
+  initialData: MarketplaceProductDetail | null = null,
+) {
+  const [data, setData] = useState<MarketplaceProductDetail | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -220,7 +248,13 @@ export function useMarketplaceProduct(slug: string) {
     }
   }, [slug]);
 
+  const initialConsumedRef = useRef(Boolean(initialData));
+
   useEffect(() => {
+    if (initialConsumedRef.current) {
+      initialConsumedRef.current = false;
+      return;
+    }
     void load();
   }, [load]);
 

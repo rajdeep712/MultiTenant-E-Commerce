@@ -7,31 +7,30 @@ const footerLinks = {
     { name: "Features", href: "#features" },
     { name: "How it works", href: "#how-it-works" },
     { name: "Why free", href: "#pricing" },
-    { name: "Integrations", href: "#integrations" },
+    { name: "Seller dashboard", href: "#dashboard" },
   ],
   Sellers: [
-    { name: "Open a store", href: "#" },
-    { name: "Seller guide", href: "#" },
-    { name: "Documentation", href: "#developers" },
-    { name: "Status", href: "#" },
+    { name: "Open a store", href: "/login" },
+    { name: "Seller guide", href: "#how-it-works" },
+    { name: "Documentation", href: "#dashboard" },
+    { name: "Templates", href: "#storefront" },
   ],
   Marketplace: [
-    { name: "Browse stores", href: "#" },
-    { name: "Categories", href: "#" },
-    { name: "Buyer protection", href: "#security" },
-    { name: "Contact", href: "#" },
+    { name: "Browse stores", href: "/marketplace" },
+    { name: "Categories", href: "/marketplace" },
+    { name: "Buyer protection", href: "#trust" },
   ],
   Legal: [
-    { name: "Privacy", href: "#" },
-    { name: "Terms", href: "#" },
-    { name: "Security", href: "#security" },
+    { name: "Security", href: "#trust" },
+    { name: "Returns & refunds", href: "#trust" },
+    { name: "Pricing", href: "#pricing" },
   ],
 };
 
 const socialLinks = [
-  { name: "Twitter", href: "#" },
-  { name: "GitHub", href: "#" },
-  { name: "LinkedIn", href: "#" },
+  { name: "Marketplace", href: "/marketplace" },
+  { name: "Seller dashboard", href: "#dashboard" },
+  { name: "Storefront design", href: "#storefront" },
 ];
 
 export function FooterSection() {
@@ -48,7 +47,7 @@ export function FooterSection() {
           <div className="grid grid-cols-2 md:grid-cols-6 gap-12 lg:gap-8">
             {/* Brand Column */}
             <div className="col-span-2">
-              <Link href="#" className="inline-flex items-center gap-2 mb-6">
+              <Link href="/" className="inline-flex items-center gap-2 mb-6">
                 <span className="text-2xl font-display">Marketly</span>
                 <span className="text-xs text-muted-foreground font-mono">
                   TM

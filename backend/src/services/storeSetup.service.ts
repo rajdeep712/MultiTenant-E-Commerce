@@ -1,5 +1,6 @@
 import prisma from "../db/prisma.js";
 import { uploadImage } from "../utils/cloudinary/uploadImage.js";
+import { invalidateStore } from "./catalog-cache.service.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { STORE_CATEGORIES } from "../constants/storeCategories.js";
 import { processLogo } from "../utils/processLogo.js";
@@ -180,6 +181,7 @@ export const setupStore = async (
         banner: null,
         categories,
         ownerId: userId,
+        sellerApplicationId: app.id,
         members: {
           create: {
             userId,
@@ -196,9 +198,7 @@ export const setupStore = async (
     }),
   ]);
 
-
-
-
+  await invalidateStore({ storeId: store.id, slug: store.slug });
 
   return successResponse("Store created successfully.", {
     storeId: store.id,
@@ -245,6 +245,8 @@ export const saveStoreCustomization = async (
       editorState: data.editorState,
     },
   });
+
+  await invalidateStore({ storeId: store.id, slug: store.slug });
 
   // Set customization + completed flags on first save only
   if (!onboarding.customization) {

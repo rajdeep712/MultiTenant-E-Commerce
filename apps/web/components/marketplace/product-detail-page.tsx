@@ -62,8 +62,17 @@ function Stars({ value, size = 14 }: { value: number; size?: number }) {
   );
 }
 
-export function ProductDetailPage({ slug }: { slug: string }) {
-  const { data, loading, notFound, error, reload } = useMarketplaceProduct(slug);
+export function ProductDetailPage({
+  slug,
+  initialProduct = null,
+}: {
+  slug: string;
+  initialProduct?: MarketplaceProductDetail | null;
+}) {
+  const { data, loading, notFound, error, reload } = useMarketplaceProduct(
+    slug,
+    initialProduct,
+  );
 
   return (
     <main className="relative min-h-screen noise-overlay">

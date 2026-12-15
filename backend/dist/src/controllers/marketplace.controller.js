@@ -1,4 +1,4 @@
-import { getMarketplaceHome, getMarketplaceProductBySlug, getMarketplaceProducts, getMarketplaceSearch, getStorefrontBySlug, getStorefrontProduct, getStorefrontStoreById, listStorefrontProducts, MARKETPLACE_SORTS, } from "../services/marketplace.service.js";
+import { getMarketplaceGroupsByIds, getMarketplaceHome, getMarketplaceProductBySlug, getMarketplaceProducts, getMarketplaceSearch, getMarketplaceSellerStates, getMarketplaceTopProducts, getStorefrontBySlug, getStorefrontProduct, getStorefrontProductsByIds, getStorefrontStoreById, getStorefrontStoreBySlug, listStorefrontProducts, MARKETPLACE_SORTS, } from "../services/marketplace.service.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 const first = (value) => typeof value === "string" ? value : undefined;
 const parseNumber = (value) => {
@@ -15,6 +15,12 @@ const parseSort = (value) => {
         ? text
         : undefined;
 };
+const parseIds = (value) => {
+    const text = first(value);
+    if (!text)
+        return [];
+    return [...new Set(text.split(",").map((id) => id.trim()).filter(Boolean))];
+};
 export const getMarketplaceProductsController = async (req, res) => {
     const brandsRaw = first(req.query.brands);
     const data = await getMarketplaceProducts({
@@ -27,14 +33,32 @@ export const getMarketplaceProductsController = async (req, res) => {
                 .map((brand) => brand.trim())
                 .filter(Boolean)
             : undefined,
-        minPrice: parseNumber(req.query.minPrice),
-        maxPrice: parseNumber(req.query.maxPrice),
+        minPrice: parseNumber(req.query.minPrice ?? req.query.min),
+        maxPrice: parseNumber(req.query.maxPrice ?? req.query.max),
         rating: parseNumber(req.query.rating),
         sale: parseBool(req.query.sale),
         verified: parseBool(req.query.verified),
         sort: parseSort(req.query.sort),
+        storeId: first(req.query.storeId),
+        userId: req.user?.userId,
     });
     return res.status(200).json(successResponse("Products fetched.", data));
+};
+export const getMarketplaceGroupsBatchController = async (req, res) => {
+    const ids = parseIds(req.query.ids);
+    if (ids.length === 0 || ids.length > 50) {
+        return res
+            .status(400)
+            .json(errorResponse("Provide between 1 and 50 product group ids.", "INVALID_IDS", 400));
+    }
+    const storeId = first(req.query.storeId);
+    const groups = await getMarketplaceGroupsByIds(ids);
+    const data = storeId
+        ? groups.filter((group) => group.store.id === storeId)
+        : groups;
+    return res
+        .status(200)
+        .json(successResponse("Products fetched.", { groups: data }));
 };
 export const getMarketplaceSearchController = async (req, res) => {
     const query = first(req.query.q)?.trim() ?? "";
@@ -48,7 +72,21 @@ export const getMarketplaceSearchController = async (req, res) => {
 };
 export const getMarketplaceHomeController = async (_req, res) => {
     const data = await getMarketplaceHome();
-    return res.status(200).json(successResponse("Marketplace home fetched.", data));
+    return res
+        .status(200)
+        .json(successResponse("Marketplace home fetched.", data));
+};
+export const getMarketplaceTopProductsController = async (_req, res) => {
+    const data = await getMarketplaceTopProducts();
+    return res
+        .status(200)
+        .json(successResponse("Top products fetched.", data));
+};
+export const getMarketplaceSellerStatesController = async (_req, res) => {
+    const data = await getMarketplaceSellerStates();
+    return res
+        .status(200)
+        .json(successResponse("Seller states fetched.", data));
 };
 export const getMarketplaceProductController = async (req, res) => {
     const slug = first(req.params.slug);
@@ -111,6 +149,30 @@ export const getStorefrontProductsController = async (req, res) => {
             .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
     }
     return res.status(200).json(successResponse("Store products fetched.", data));
+};
+export const getStorefrontProductsBatchController = async (req, res) => {
+    const slug = first(req.params.slug);
+    const ids = parseIds(req.query.ids);
+    if (!slug) {
+        return res
+            .status(400)
+            .json(errorResponse("Store slug is required.", "INVALID_SLUG", 400));
+    }
+    if (ids.length === 0 || ids.length > 50) {
+        return res
+            .status(400)
+            .json(errorResponse("Provide between 1 and 50 product ids.", "INVALID_IDS", 400));
+    }
+    const store = await getStorefrontStoreBySlug(slug);
+    if (!store) {
+        return res
+            .status(404)
+            .json(errorResponse("Store not found.", "STORE_NOT_FOUND", 404));
+    }
+    const products = await getStorefrontProductsByIds(store.id, ids);
+    return res
+        .status(200)
+        .json(successResponse("Store products fetched.", { store, products }));
 };
 export const getStorefrontProductController = async (req, res) => {
     const slug = first(req.params.slug);

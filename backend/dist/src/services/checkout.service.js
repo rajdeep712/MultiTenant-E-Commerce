@@ -5,6 +5,7 @@ import { createCashfreeOrder, getCashfreeEnvironment, getCashfreeOrder, getCashf
 import { AppError } from "../utils/appError.js";
 import { createOrderNotification } from "./notification.service.js";
 import { refreshStoreDailyStatsForOrdersSafely } from "./storeDailyStat.service.js";
+import { invalidateProductGroups } from "./catalog-cache.service.js";
 const CURRENCY = "INR";
 const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
 const FLAT_SHIPPING_PAISE = 4900;
@@ -459,6 +460,7 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
         ? new Date(payment.payment_time)
         : new Date();
     const createdOrdersForStats = [];
+    const affectedGroupsByStore = new Map();
     await prisma.$transaction(async (tx) => {
         const current = await tx.checkout.findUnique({
             where: { id: checkoutId },
@@ -665,6 +667,19 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
         const variantIds = current.items
             .map((item) => item.variantId)
             .filter((variantId) => Boolean(variantId));
+        const variantGroups = await tx.productVariant.findMany({
+            where: { id: { in: variantIds } },
+            select: {
+                productGroupId: true,
+                productGroup: { select: { storeId: true } },
+            },
+        });
+        for (const variant of variantGroups) {
+            const storeId = variant.productGroup.storeId;
+            const groups = affectedGroupsByStore.get(storeId) ?? new Set();
+            groups.add(variant.productGroupId);
+            affectedGroupsByStore.set(storeId, groups);
+        }
         if (current.origin === "TENANT") {
             await tx.storeCartItem.deleteMany({
                 where: {
@@ -691,6 +706,9 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
         });
     });
     await refreshStoreDailyStatsForOrdersSafely(createdOrdersForStats);
+    for (const [storeId, groupIds] of affectedGroupsByStore) {
+        await invalidateProductGroups(storeId, [...groupIds].map((groupId) => ({ groupId })));
+    }
     return getCheckoutSummary(existing.buyerId, checkoutId);
 };
 const pickSuccessfulPayment = (payments) => {

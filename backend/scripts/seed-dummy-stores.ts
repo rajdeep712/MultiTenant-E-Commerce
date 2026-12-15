@@ -266,6 +266,7 @@ async function main() {
           preset: templateSource?.preset ?? null,
           editorState: templateSource?.editorState ?? null,
           ownerId: user.id,
+          sellerApplicationId: application.id,
           members: {
             create: {
               userId: user.id,

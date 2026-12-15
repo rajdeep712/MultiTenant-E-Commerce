@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { StorefrontProvider } from "@/components/storefront/storefront-context";
 import {
-  fetchStorefront,
-  truncateDescription,
-} from "@/lib/storefront-server";
+  fetchStorefrontCatalog,
+  fetchStorefrontData,
+} from "@/lib/server-catalog";
+import { truncateDescription } from "@/lib/storefront-server";
 
 export async function generateMetadata({
   params,
@@ -12,7 +13,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const storefront = await fetchStorefront(slug);
+  const storefront = await fetchStorefrontData(slug);
   const store = storefront?.store;
 
   if (!store) {
@@ -50,5 +51,18 @@ export default async function StoreLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  return <StorefrontProvider slug={slug}>{children}</StorefrontProvider>;
+  const [initialStorefront, initialCatalog] = await Promise.all([
+    fetchStorefrontData(slug),
+    fetchStorefrontCatalog(slug),
+  ]);
+
+  return (
+    <StorefrontProvider
+      slug={slug}
+      initialStorefront={initialStorefront}
+      initialCatalog={initialCatalog}
+    >
+      {children}
+    </StorefrontProvider>
+  );
 }

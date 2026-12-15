@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { StoreShopPage } from "@/components/storefront/views/shop";
-import { fetchStorefront } from "@/lib/storefront-server";
+import { fetchStorefrontData } from "@/lib/server-catalog";
 
 export async function generateMetadata({
   params,
@@ -8,7 +8,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const storefront = await fetchStorefront(slug);
+  const storefront = await fetchStorefrontData(slug);
   const store = storefront?.store;
 
   return {

@@ -1,5 +1,6 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { invalidateStore } from "./catalog-cache.service.js";
 
 export const DESIGN_TEMPLATES = ["pulse", "aether"] as const;
 
@@ -43,7 +44,7 @@ export const saveStoreDesign = async (
 ) => {
   const store = await prisma.store.findUnique({
     where: { id: storeId },
-    select: { id: true },
+    select: { id: true, slug: true },
   });
 
   if (!store) {
@@ -58,6 +59,8 @@ export const saveStoreDesign = async (
       editorState: data.editorState,
     },
   });
+
+  await invalidateStore({ storeId: store.id, slug: store.slug });
 
   return {
     template: data.template,

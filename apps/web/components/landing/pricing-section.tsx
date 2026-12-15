@@ -6,14 +6,14 @@ import { ArrowRight, Check } from "lucide-react";
 import { useInView } from "@/hooks/use-in-view";
 
 const included = [
-  "Your own branded storefront & subdomain",
-  "Unlimited products and collections",
-  "Secure hosted checkout",
+  "Your own branded storefront",
+  "Unlimited products and categories",
+  "Secure checkout with Cashfree",
   "Marketplace discovery & search placement",
   "Order, customer & inventory management",
   "Built-in analytics dashboard",
-  "Full Storefront API & webhooks",
-  "Connect payments, shipping & marketing tools",
+  "Returns & refund management",
+  "Settlements & payout tracking",
 ];
 
 const reasons = [
@@ -33,7 +33,7 @@ const reasons = [
     number: "03",
     title: "You only pay processors",
     description:
-      "The only fees are the standard payment-processor rates from Stripe or PayPal that go directly to them. Marketly never takes a cut.",
+      "The only fees are the standard payment-processor rates from Cashfree that go directly to them. Marketly never takes a cut.",
   },
 ];
 
@@ -88,10 +88,13 @@ export function PricingSection() {
                 No card required. No trial that expires. No surprise bills.
               </p>
 
-              <button className="w-full py-4 flex items-center justify-center gap-2 text-sm font-medium bg-foreground text-primary-foreground hover:bg-foreground/90 transition-all group">
+              <Link
+                href="/login"
+                className="w-full py-4 flex items-center justify-center gap-2 text-sm font-medium bg-foreground text-primary-foreground hover:bg-foreground/90 transition-all group"
+              >
                 Open your store
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-              </button>
+              </Link>
               <p className="mt-4 text-center text-xs text-muted-foreground font-mono">
                 Live in under 5 minutes
               </p>
@@ -133,10 +136,8 @@ export function PricingSection() {
 
         {/* Bottom Note */}
         <p className="mt-12 text-center text-sm text-muted-foreground">
-          Selling at high volume?{" "}
-          <Link href="#" className="underline underline-offset-4 hover:text-foreground transition-colors">
-            Talk to us about Marketly for brands
-          </Link>
+          Every store starts on the same plan. No card, no trial, no platform
+          fee.
         </p>
       </div>
     </section>

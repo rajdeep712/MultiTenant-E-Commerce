@@ -1,5 +1,6 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { invalidateStore } from "./catalog-cache.service.js";
 export const DESIGN_TEMPLATES = ["pulse", "aether"];
 export const getStoreDesign = async (storeId) => {
     const store = await prisma.store.findUnique({
@@ -33,7 +34,7 @@ export const getStoreDesign = async (storeId) => {
 export const saveStoreDesign = async (storeId, data) => {
     const store = await prisma.store.findUnique({
         where: { id: storeId },
-        select: { id: true },
+        select: { id: true, slug: true },
     });
     if (!store) {
         throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
@@ -46,6 +47,7 @@ export const saveStoreDesign = async (storeId, data) => {
             editorState: data.editorState,
         },
     });
+    await invalidateStore({ storeId: store.id, slug: store.slug });
     return {
         template: data.template,
         preset: data.preset,

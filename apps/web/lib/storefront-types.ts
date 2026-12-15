@@ -70,6 +70,17 @@ export interface StorefrontProductList {
   products: StorefrontProduct[];
 }
 
+export interface StorefrontProductIds {
+  store: StorefrontStore;
+  productIds: string[];
+  total: number;
+}
+
+export interface StorefrontProductsBatch {
+  store: StorefrontStore;
+  products: StorefrontProduct[];
+}
+
 export interface StorefrontProductDetail {
   store: StorefrontStore;
   product: StorefrontProduct | null;

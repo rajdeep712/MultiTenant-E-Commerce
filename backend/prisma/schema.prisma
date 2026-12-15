@@ -86,33 +86,35 @@ model RefreshToken {
 }
 
 model Store {
-  id              String                @id @default(cuid())
-  name            String
-  slug            String                @unique
-  description     String?
-  logo            String?
-  banner          String?
-  domain          String?
-  categories      String[]
-  template        String?
-  preset          String?
-  editorState     String?
-  isActive        Boolean               @default(true)
-  ownerId         String
-  createdAt       DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
-  orders          Order[]
-  products        ProductGroup[]
-  owner           User                  @relation(fields: [ownerId], references: [id])
-  members         StoreMember[]
-  dailyStats      StoreDailyStat[]
-  payouts         Payout[]
-  checkoutStores  CheckoutStore[]
-  storeCartItems  StoreCartItem[]
-  settlements     Settlement[]
-  notifications   Notification[]
-  bulkImports     BulkProductImport[]
-  analyticsEvents StoreAnalyticsEvent[]
+  id                  String                @id @default(cuid())
+  name                String
+  slug                String                @unique
+  description         String?
+  logo                String?
+  banner              String?
+  domain              String?
+  categories          String[]
+  template            String?
+  preset              String?
+  editorState         String?
+  isActive            Boolean               @default(true)
+  ownerId             String
+  sellerApplicationId String?               @unique
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  sellerApplication   SellerApplication?    @relation(fields: [sellerApplicationId], references: [id], onDelete: SetNull)
+  orders              Order[]
+  products            ProductGroup[]
+  owner               User                  @relation(fields: [ownerId], references: [id])
+  members             StoreMember[]
+  dailyStats          StoreDailyStat[]
+  payouts             Payout[]
+  checkoutStores      CheckoutStore[]
+  storeCartItems      StoreCartItem[]
+  settlements         Settlement[]
+  notifications       Notification[]
+  bulkImports         BulkProductImport[]
+  analyticsEvents     StoreAnalyticsEvent[]
 
   @@index([ownerId])
   @@index([slug])
@@ -587,6 +589,7 @@ model SellerApplication {
   updatedAt              DateTime                       @updatedAt
   currentSubmission      SellerVerificationSubmission?  @relation("CurrentSubmission", fields: [currentSubmissionId], references: [id])
   user                   User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store                  Store?                         @relation
   submissions            SellerVerificationSubmission[]
 
   @@index([verificationStatus])
@@ -642,16 +645,16 @@ model SellerDocument {
 }
 
 model StoreDailyStat {
-  id                   String   @id @default(cuid())
-  storeId              String
-  date                 DateTime @db.Date
-  visitors             Int      @default(0)
-  pageViews            Int      @default(0)
-  storefrontVisitors   Int      @default(0)
-  storefrontPageViews  Int      @default(0)
-  orders               Int      @default(0)
-  revenue              Decimal  @default(0) @db.Decimal(12, 2)
-  store                Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  id                  String   @id @default(cuid())
+  storeId             String
+  date                DateTime @db.Date
+  visitors            Int      @default(0)
+  pageViews           Int      @default(0)
+  storefrontVisitors  Int      @default(0)
+  storefrontPageViews Int      @default(0)
+  orders              Int      @default(0)
+  revenue             Decimal  @default(0) @db.Decimal(12, 2)
+  store               Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@unique([storeId, date])
   @@index([storeId])

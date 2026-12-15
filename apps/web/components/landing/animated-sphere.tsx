@@ -74,7 +74,7 @@ const products = [
   {
     name: "Sneakers",
     price: "$89",
-    image: "/products/sneakers.png",
+    image: "/products/sneakers.webp",
     storeIdx: 5,
     rating: 4.8,
     sold: 342,
@@ -83,7 +83,7 @@ const products = [
   {
     name: "Headphones",
     price: "$199",
-    image: "/products/headphones.png",
+    image: "/products/headphones.webp",
     storeIdx: 1,
     rating: 4.9,
     sold: 567,
@@ -92,7 +92,7 @@ const products = [
   {
     name: "Sunglasses",
     price: "$76",
-    image: "/products/sunglasses.png",
+    image: "/products/sunglasses.webp",
     storeIdx: 2,
     rating: 4.6,
     sold: 213,
@@ -101,7 +101,7 @@ const products = [
   {
     name: "Scented Candle",
     price: "$32",
-    image: "/products/candle.png",
+    image: "/products/candle.webp",
     storeIdx: 3,
     rating: 5.0,
     sold: 891,
@@ -110,7 +110,7 @@ const products = [
   {
     name: "Ceramic Mug",
     price: "$24",
-    image: "/products/ceramic-mug.png",
+    image: "/products/ceramic-mug.webp",
     storeIdx: 4,
     rating: 4.9,
     sold: 156,
@@ -119,7 +119,7 @@ const products = [
   {
     name: "Leather Bag",
     price: "$128",
-    image: "/products/leather-bag.png",
+    image: "/products/leather-bag.webp",
     storeIdx: 0,
     rating: 4.8,
     sold: 445,

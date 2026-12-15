@@ -34,6 +34,18 @@ export interface MarketplaceGroup {
 }
 
 export interface MarketplaceProductsPage {
+  groupIds: string[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  total: number;
+  sort: string;
+}
+
+export interface MarketplaceGroupsBatch {
+  groups: MarketplaceGroup[];
+}
+
+export interface MarketplaceProductsInitialData {
   groups: MarketplaceGroup[];
   nextCursor: string | null;
   hasMore: boolean;
@@ -114,6 +126,27 @@ export interface MarketplaceSearchResults {
   query: string;
   groups: MarketplaceSearchGroup[];
   stores: MarketplaceSearchStore[];
+}
+
+export interface MarketplaceTopProducts {
+  categories: MarketplaceCategory[];
+  groups: MarketplaceGroup[];
+  byCategory: Record<string, MarketplaceGroup[]>;
+}
+
+export interface MarketplaceSellerState {
+  state: string;
+  storeCount: number;
+  sellerCount: number;
+}
+
+export interface MarketplaceSellerStates {
+  states: MarketplaceSellerState[];
+  totals: {
+    states: number;
+    stores: number;
+    sellers: number;
+  };
 }
 
 export interface MarketplaceHome {

@@ -1,6 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { invalidateProductGroup } from "./catalog-cache.service.js";
 
 export type CategorySort = "products" | "name" | "stock" | "sales";
 export type BrandSort = "products" | "name" | "stock" | "sales";
@@ -575,7 +576,11 @@ export const updateVariantInventory = async (
 ) => {
   const variant = await prisma.productVariant.findFirst({
     where: { id: variantId, productGroup: { storeId } },
-    select: { id: true },
+    select: {
+      id: true,
+      productGroupId: true,
+      productGroup: { select: { slug: true } },
+    },
   });
 
   if (!variant) {
@@ -591,7 +596,7 @@ export const updateVariantInventory = async (
         ? "LOW_STOCK"
         : "IN_STOCK";
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const inventory = await tx.inventory.upsert({
       where: { productVariantId: variantId },
       update: { quantity, lowStockThreshold },
@@ -611,4 +616,12 @@ export const updateVariantInventory = async (
       updatedAt: inventory.updatedAt.toISOString(),
     };
   });
+
+  await invalidateProductGroup({
+    storeId,
+    groupId: variant.productGroupId,
+    slug: variant.productGroup.slug,
+  });
+
+  return result;
 };

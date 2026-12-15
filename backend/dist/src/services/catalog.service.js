@@ -1,6 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { invalidateProductGroup } from "./catalog-cache.service.js";
 const searchFilter = (search, column) => Prisma.sql `${Prisma.raw(column)} ILIKE ${`%${search}%`}`;
 export const getCategoryOverview = async (storeId, options) => {
     const { page, limit, search, sort } = options;
@@ -339,7 +340,11 @@ export const getInventoryPage = async (storeId, options) => {
 export const updateVariantInventory = async (storeId, variantId, data) => {
     const variant = await prisma.productVariant.findFirst({
         where: { id: variantId, productGroup: { storeId } },
-        select: { id: true },
+        select: {
+            id: true,
+            productGroupId: true,
+            productGroup: { select: { slug: true } },
+        },
     });
     if (!variant) {
         throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
@@ -351,7 +356,7 @@ export const updateVariantInventory = async (storeId, variantId, data) => {
         : quantity <= lowStockThreshold
             ? "LOW_STOCK"
             : "IN_STOCK";
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
         const inventory = await tx.inventory.upsert({
             where: { productVariantId: variantId },
             update: { quantity, lowStockThreshold },
@@ -369,4 +374,10 @@ export const updateVariantInventory = async (storeId, variantId, data) => {
             updatedAt: inventory.updatedAt.toISOString(),
         };
     });
+    await invalidateProductGroup({
+        storeId,
+        groupId: variant.productGroupId,
+        slug: variant.productGroup.slug,
+    });
+    return result;
 };

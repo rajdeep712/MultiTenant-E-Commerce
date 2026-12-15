@@ -1,5 +1,6 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { invalidateProductGroup, invalidateProductGroupById, } from "./catalog-cache.service.js";
 const round2 = (n) => Math.round(n * 100) / 100;
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 20;
@@ -213,6 +214,7 @@ export const createProductReview = async (userId, slug, input) => {
             totalRatings: summary.totalReviews,
         },
     });
+    await invalidateProductGroupById(productGroupId, slug);
     return { review: mapReview(created), summary };
 };
 /**
@@ -222,7 +224,12 @@ export const createProductReview = async (userId, slug, input) => {
 export const markReviewHelpful = async (reviewId, userId) => {
     const review = await prisma.productReview.findUnique({
         where: { id: reviewId },
-        select: { id: true, helpfulCount: true },
+        select: {
+            id: true,
+            helpfulCount: true,
+            productGroupId: true,
+            productGroup: { select: { storeId: true, slug: true } },
+        },
     });
     if (!review) {
         throw new AppError("Review not found.", "REVIEW_NOT_FOUND", 404);
@@ -259,6 +266,11 @@ export const markReviewHelpful = async (reviewId, userId) => {
         where: { id: reviewId },
         data: { helpfulCount: { increment: 1 } },
         select: { id: true, helpfulCount: true },
+    });
+    await invalidateProductGroup({
+        storeId: review.productGroup.storeId,
+        groupId: review.productGroupId,
+        slug: review.productGroup.slug,
     });
     return {
         id: updated.id,

@@ -1,5 +1,9 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import {
+  invalidateProductGroup,
+  invalidateProductGroupById,
+} from "./catalog-cache.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -338,6 +342,8 @@ export const createProductReview = async (
     },
   });
 
+  await invalidateProductGroupById(productGroupId, slug);
+
   return { review: mapReview(created), summary };
 };
 
@@ -356,7 +362,12 @@ export const markReviewHelpful = async (
 }> => {
   const review = await prisma.productReview.findUnique({
     where: { id: reviewId },
-    select: { id: true, helpfulCount: true },
+    select: {
+      id: true,
+      helpfulCount: true,
+      productGroupId: true,
+      productGroup: { select: { storeId: true, slug: true } },
+    },
   });
 
   if (!review) {
@@ -398,6 +409,12 @@ export const markReviewHelpful = async (
     where: { id: reviewId },
     data: { helpfulCount: { increment: 1 } },
     select: { id: true, helpfulCount: true },
+  });
+
+  await invalidateProductGroup({
+    storeId: review.productGroup.storeId,
+    groupId: review.productGroupId,
+    slug: review.productGroup.slug,
   });
 
   return {

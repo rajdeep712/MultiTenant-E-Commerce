@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { fetchStorefrontProductsByIds } from "@/lib/catalog-client";
 import type {
   StorefrontData,
   StorefrontProductDetail,
+  StorefrontProductIds,
   StorefrontProductList,
   StorefrontStore,
 } from "@/lib/storefront-types";
@@ -14,9 +16,12 @@ interface ApiEnvelope<T> {
   data: T;
 }
 
-export function useStorefront(slug: string) {
-  const [data, setData] = useState<StorefrontData | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useStorefront(
+  slug: string,
+  initialData: StorefrontData | null = null,
+) {
+  const [data, setData] = useState<StorefrontData | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +48,13 @@ export function useStorefront(slug: string) {
     }
   }, [slug]);
 
+  const initialConsumedRef = useRef(Boolean(initialData));
+
   useEffect(() => {
+    if (initialConsumedRef.current) {
+      initialConsumedRef.current = false;
+      return;
+    }
     void load();
   }, [load]);
 
@@ -93,9 +104,12 @@ export function useStoreById(storeId: string | null | undefined) {
   return { store, loading, notFound, error, reload: load };
 }
 
-export function useStoreProducts(slug: string) {
-  const [data, setData] = useState<StorefrontProductList | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useStoreProducts(
+  slug: string,
+  initialData: StorefrontProductList | null = null,
+) {
+  const [data, setData] = useState<StorefrontProductList | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,10 +119,15 @@ export function useStoreProducts(slug: string) {
     setError(null);
     setNotFound(false);
     try {
-      const res = await api.get<ApiEnvelope<StorefrontProductList>>(
+      const res = await api.get<ApiEnvelope<StorefrontProductIds>>(
         `/marketplace/stores/${encodeURIComponent(slug)}/products`,
       );
-      setData(res.data.data);
+      const list = res.data.data;
+      const products = await fetchStorefrontProductsByIds(
+        slug,
+        list.productIds,
+      );
+      setData({ store: list.store, products });
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response
         ?.status;
@@ -122,16 +141,26 @@ export function useStoreProducts(slug: string) {
     }
   }, [slug]);
 
+  const initialConsumedRef = useRef(Boolean(initialData));
+
   useEffect(() => {
+    if (initialConsumedRef.current) {
+      initialConsumedRef.current = false;
+      return;
+    }
     void load();
   }, [load]);
 
   return { data, loading, notFound, error, reload: load };
 }
 
-export function useStoreProduct(slug: string, productSlug: string) {
-  const [data, setData] = useState<StorefrontProductDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useStoreProduct(
+  slug: string,
+  productSlug: string,
+  initialData: StorefrontProductDetail | null = null,
+) {
+  const [data, setData] = useState<StorefrontProductDetail | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -158,7 +187,13 @@ export function useStoreProduct(slug: string, productSlug: string) {
     }
   }, [slug, productSlug]);
 
+  const initialConsumedRef = useRef(Boolean(initialData));
+
   useEffect(() => {
+    if (initialConsumedRef.current) {
+      initialConsumedRef.current = false;
+      return;
+    }
     void load();
   }, [load]);
 

@@ -6,6 +6,7 @@ import { documentTypeMap } from "../utils/documentTypeMapper.js";
 import { uploadImage } from "../utils/cloudinary/uploadImage.js";
 import { getNextOnboardingPage } from "../utils/helper_funs.js";
 import { getVendorStatusPayload } from "./vendor.service.js";
+import { invalidateSellerStates } from "./catalog-cache.service.js";
 // ═══════════════════════════════════════════════════════════════════
 // GET SELLER STATUS (check if user has application + onboarding state)
 // ═══════════════════════════════════════════════════════════════════
@@ -286,6 +287,7 @@ export const sellerBusinessInfo = async (sellerApplicationId, sellerOnboardingID
             verificationStatus: true,
         },
     });
+    await invalidateSellerStates();
     return successResponse("Business information saved successfully", { nextStep: "DOCUMENT_UPLOAD", businessType: updatedApplication.businessType }, 200);
 };
 // ═══════════════════════════════════════════════════════════════════
