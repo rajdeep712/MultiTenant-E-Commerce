@@ -55,6 +55,7 @@ const checkoutVariantInclude = Prisma.validator()({
     },
     productGroup: {
         include: {
+            category: { select: { id: true, parentId: true } },
             store: {
                 include: {
                     owner: {
@@ -96,6 +97,7 @@ const serializeCheckout = (checkout) => ({
     subtotal: round2(Number(checkout.subtotal)),
     shippingAmount: round2(Number(checkout.shippingAmount)),
     taxAmount: round2(Number(checkout.taxAmount)),
+    discountAmount: round2(Number(checkout.discountAmount)),
     totalAmount: round2(Number(checkout.totalAmount)),
     currency: checkout.currency,
     paidAt: checkout.paidAt?.toISOString() ?? null,
@@ -106,6 +108,8 @@ const serializeCheckout = (checkout) => ({
         storeSlug: store.storeSlug,
         subtotal: round2(Number(store.subtotal)),
         shippingAmount: round2(Number(store.shippingAllocation)),
+        discountAmount: round2(Number(store.discountAmount)),
+        couponCode: store.couponCode,
         totalAmount: round2(Number(store.totalAmount)),
         maxReturnDays: store.maxReturnDays,
     })),
@@ -137,11 +141,212 @@ export const getCheckoutSummary = async (userId, key) => {
     }
     return serializeCheckout(checkout);
 };
+const loadCheckoutSourceItems = async (userId, storeId) => {
+    if (storeId) {
+        const store = await prisma.store.findFirst({
+            where: { id: storeId, isActive: true },
+            select: { id: true },
+        });
+        if (!store) {
+            throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
+        }
+        const items = await prisma.storeCartItem.findMany({
+            where: { userId, storeId },
+            orderBy: { createdAt: "asc" },
+            include: { variant: { include: checkoutVariantInclude } },
+        });
+        if (items.length === 0) {
+            throw new AppError("Your cart for this store is empty.", "CART_EMPTY", 409);
+        }
+        return items;
+    }
+    const cart = await prisma.cart.findUnique({
+        where: { userId },
+        include: {
+            items: { include: { variant: { include: checkoutVariantInclude } } },
+        },
+    });
+    if (!cart || cart.items.length === 0) {
+        throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
+    }
+    return cart.items;
+};
+const assertCheckoutItemsAvailable = (items) => {
+    for (const item of items) {
+        const variant = item.variant;
+        const stock = variant.inventory?.quantity ?? 0;
+        if (variant.status !== "PUBLISHED" ||
+            variant.productGroup.status !== "PUBLISHED") {
+            throw new AppError(`${variant.productGroup.title} is no longer available.`, "VARIANT_UNAVAILABLE", 409);
+        }
+        if (variant.variantStatus === "OUT_OF_STOCK" ||
+            stock < item.quantity) {
+            throw new AppError(`Only ${stock} unit(s) of ${variant.productGroup.title} are available.`, "INSUFFICIENT_STOCK", 409);
+        }
+    }
+};
+const groupCheckoutItems = (items) => {
+    const groups = new Map();
+    for (const item of items) {
+        const store = item.variant.productGroup.store;
+        const existing = groups.get(store.id);
+        const lineTotal = Number(item.variant.sellingPrice) * item.quantity;
+        if (existing) {
+            existing.items.push(item);
+            existing.subtotal += lineTotal;
+            existing.maxReturnDays = Math.max(existing.maxReturnDays, item.variant.returnPeriodDays);
+        }
+        else {
+            groups.set(store.id, {
+                store,
+                items: [item],
+                subtotal: lineTotal,
+                maxReturnDays: item.variant.returnPeriodDays,
+                couponId: null,
+                couponCode: null,
+                discountAmount: 0,
+                itemDiscountsPaise: [],
+                itemEligible: [],
+            });
+        }
+    }
+    for (const group of groups.values()) {
+        group.itemDiscountsPaise = group.items.map(() => 0);
+        group.itemEligible = group.items.map(() => false);
+    }
+    return [...groups.values()];
+};
+const checkoutCouponInclude = Prisma.validator()({
+    categories: { select: { categoryId: true } },
+    variants: { select: { variantId: true } },
+});
+const findAvailableCheckoutCoupons = async (storeIds, userId) => {
+    if (storeIds.length === 0)
+        return [];
+    const now = new Date();
+    return prisma.coupon.findMany({
+        where: {
+            storeId: { in: storeIds },
+            isActive: true,
+            deletedAt: null,
+            AND: [
+                { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+                { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+            ],
+            redemptions: { none: { userId } },
+        },
+        include: checkoutCouponInclude,
+        orderBy: { createdAt: "desc" },
+    });
+};
+const evaluateCouponForGroup = (coupon, group) => {
+    if (coupon.storeId !== group.store.id)
+        return null;
+    const variantIds = new Set(coupon.variants.map((entry) => entry.variantId));
+    const categoryIds = new Set(coupon.categories.map((entry) => entry.categoryId));
+    const itemEligible = group.items.map((item) => {
+        if (coupon.scope === "ALL")
+            return true;
+        if (coupon.scope === "VARIANTS") {
+            return Boolean(item.variantId && variantIds.has(item.variantId));
+        }
+        const category = item.variant.productGroup.category;
+        return (categoryIds.has(category.id) ||
+            (Boolean(category.parentId) && categoryIds.has(category.parentId)));
+    });
+    const eligibleItems = group.items.filter((_, index) => itemEligible[index]);
+    const eligibleSubtotalPaise = eligibleItems.reduce((sum, item) => sum + toPaise(Number(item.variant.sellingPrice) * item.quantity), 0);
+    if (eligibleItems.length === 0 || eligibleSubtotalPaise <= 0)
+        return null;
+    const discountValue = Number(coupon.discountValue);
+    const maxDiscountAmount = coupon.discountType === "PERCENTAGE" && coupon.maxDiscountAmount != null
+        ? Number(coupon.maxDiscountAmount)
+        : null;
+    const rawDiscountPaise = coupon.discountType === "PERCENTAGE"
+        ? Math.round((eligibleSubtotalPaise * discountValue) / 100)
+        : toPaise(discountValue);
+    const cappedDiscountPaise = maxDiscountAmount != null
+        ? Math.min(rawDiscountPaise, toPaise(maxDiscountAmount))
+        : rawDiscountPaise;
+    const discountPaise = Math.min(eligibleSubtotalPaise, cappedDiscountPaise);
+    if (discountPaise <= 0)
+        return null;
+    const itemDiscountsPaise = allocateProportionally(discountPaise, group.items.map((item, index) => itemEligible[index]
+        ? toPaise(Number(item.variant.sellingPrice) * item.quantity)
+        : 0));
+    return {
+        offer: {
+            couponId: coupon.id,
+            storeId: coupon.storeId,
+            storeName: group.store.name,
+            code: coupon.code,
+            name: coupon.name,
+            description: coupon.description,
+            discountType: coupon.discountType,
+            discountValue,
+            maxDiscountAmount,
+            scope: coupon.scope,
+            eligibleSubtotal: round2(eligibleSubtotalPaise / 100),
+            eligibleItemCount: eligibleItems.reduce((sum, item) => sum + item.quantity, 0),
+            discountAmount: round2(discountPaise / 100),
+            itemAllocations: group.items.map((item, index) => ({
+                variantId: item.variantId,
+                eligible: itemEligible[index] ?? false,
+                discountAmount: round2((itemDiscountsPaise[index] ?? 0) / 100),
+            })),
+            endsAt: coupon.endsAt?.toISOString() ?? null,
+        },
+        discountPaise,
+        itemDiscountsPaise,
+        itemEligible,
+    };
+};
+export const getCheckoutCoupons = async (userId, storeId) => {
+    const items = await loadCheckoutSourceItems(userId, storeId);
+    const groups = groupCheckoutItems(items);
+    const coupons = await findAvailableCheckoutCoupons(groups.map((group) => group.store.id), userId);
+    const offers = [];
+    for (const group of groups) {
+        for (const coupon of coupons) {
+            const application = evaluateCouponForGroup(coupon, group);
+            if (application)
+                offers.push(application.offer);
+        }
+    }
+    return offers;
+};
+const applyCouponSelections = (groups, selections, availableCoupons) => {
+    const groupsByStore = new Map(groups.map((group) => [group.store.id, group]));
+    const seenStores = new Set();
+    for (const selection of selections) {
+        if (seenStores.has(selection.storeId)) {
+            throw new AppError("Only one coupon can be applied per store.", "DUPLICATE_STORE_COUPON", 400);
+        }
+        seenStores.add(selection.storeId);
+        const group = groupsByStore.get(selection.storeId);
+        if (!group) {
+            throw new AppError("A selected coupon belongs to a store that is not in this checkout.", "COUPON_STORE_MISMATCH", 409);
+        }
+        const coupon = availableCoupons.find((entry) => entry.storeId === selection.storeId && entry.code === selection.code);
+        if (!coupon) {
+            throw new AppError("This coupon is no longer available for your cart.", "COUPON_NOT_AVAILABLE", 409);
+        }
+        const application = evaluateCouponForGroup(coupon, group);
+        if (!application) {
+            throw new AppError("This coupon is no longer available for your cart.", "COUPON_NOT_AVAILABLE", 409);
+        }
+        group.couponId = coupon.id;
+        group.couponCode = coupon.code;
+        group.discountAmount = application.offer.discountAmount;
+        group.itemDiscountsPaise = application.itemDiscountsPaise;
+        group.itemEligible = application.itemEligible;
+    }
+};
 /**
  * Creates the local checkout snapshot, then creates one Cashfree order for the
  * whole cart. Internal orders are only created once payment is confirmed.
  */
-export const createCheckout = async ({ userId, addressId, idempotencyKey, storeId, }) => {
+export const createCheckout = async ({ userId, addressId, idempotencyKey, storeId, coupons = [], }) => {
     const assertCheckoutIntent = (existing) => {
         if (storeId) {
             if (existing.origin !== "TENANT" ||
@@ -182,72 +387,25 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeI
     if (!address) {
         throw new AppError("Select a valid delivery address.", "ADDRESS_NOT_FOUND", 400);
     }
-    let scopedItems;
-    if (storeId) {
-        const store = await prisma.store.findFirst({
-            where: { id: storeId, isActive: true },
-            select: { id: true },
-        });
-        if (!store) {
-            throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
-        }
-        scopedItems = await prisma.storeCartItem.findMany({
-            where: { userId, storeId },
-            orderBy: { createdAt: "asc" },
-            include: { variant: { include: checkoutVariantInclude } },
-        });
-        if (scopedItems.length === 0) {
-            throw new AppError("Your cart for this store is empty.", "CART_EMPTY", 409);
-        }
-    }
-    else {
-        const cart = await prisma.cart.findUnique({
-            where: { userId },
-            include: { items: { include: { variant: { include: checkoutVariantInclude } } } },
-        });
-        if (!cart || cart.items.length === 0) {
-            throw new AppError("Your cart is empty.", "CART_EMPTY", 409);
-        }
-        scopedItems = cart.items;
-    }
-    for (const item of scopedItems) {
-        const variant = item.variant;
-        const stock = variant.inventory?.quantity ?? 0;
-        if (variant.status !== "PUBLISHED" ||
-            variant.productGroup.status !== "PUBLISHED") {
-            throw new AppError(`${variant.productGroup.title} is no longer available.`, "VARIANT_UNAVAILABLE", 409);
-        }
-        if (variant.variantStatus === "OUT_OF_STOCK" ||
-            stock < item.quantity) {
-            throw new AppError(`Only ${stock} unit(s) of ${variant.productGroup.title} are available.`, "INSUFFICIENT_STOCK", 409);
-        }
-    }
+    const scopedItems = await loadCheckoutSourceItems(userId, storeId);
+    assertCheckoutItemsAvailable(scopedItems);
     const subtotal = scopedItems.reduce((sum, item) => sum + Number(item.variant.sellingPrice) * item.quantity, 0);
     const shipping = shippingForSubtotal(subtotal);
     const tax = 0;
-    const groups = new Map();
-    for (const item of scopedItems) {
-        const store = item.variant.productGroup.store;
-        const existing = groups.get(store.id);
-        const lineTotal = Number(item.variant.sellingPrice) * item.quantity;
-        if (existing) {
-            existing.items.push(item);
-            existing.subtotal += lineTotal;
-            existing.maxReturnDays = Math.max(existing.maxReturnDays, item.variant.returnPeriodDays);
-        }
-        else {
-            groups.set(store.id, {
-                store,
-                items: [item],
-                subtotal: lineTotal,
-                maxReturnDays: item.variant.returnPeriodDays,
-            });
-        }
+    const groupList = groupCheckoutItems(scopedItems);
+    if (coupons.length > 0) {
+        const availableCoupons = await findAvailableCheckoutCoupons([...new Set(coupons.map((coupon) => coupon.storeId))], userId);
+        applyCouponSelections(groupList, coupons, availableCoupons);
     }
-    const groupList = [...groups.values()];
     const storeSubtotalsPaise = groupList.map((group) => toPaise(group.subtotal));
     const shippingAllocations = allocateProportionally(toPaise(shipping), storeSubtotalsPaise);
-    const total = round2(subtotal + shipping + tax);
+    const storeDiscountsPaise = groupList.map((group) => toPaise(group.discountAmount));
+    const totalDiscountPaise = storeDiscountsPaise.reduce((sum, discount) => sum + discount, 0);
+    const totalPaise = toPaise(subtotal) + toPaise(shipping) + toPaise(tax) - totalDiscountPaise;
+    const total = round2(totalPaise / 100);
+    if (totalPaise <= 0) {
+        throw new AppError("This coupon makes the payable amount zero. Remove it or add another item.", "CHECKOUT_TOTAL_INVALID", 409);
+    }
     const checkoutId = `co_${randomBytes(12).toString("hex")}`;
     try {
         await prisma.$transaction(async (tx) => {
@@ -261,7 +419,7 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeI
                     subtotal: round2(subtotal),
                     shippingAmount: shipping,
                     taxAmount: tax,
-                    discountAmount: 0,
+                    discountAmount: round2(totalDiscountPaise / 100),
                     totalAmount: total,
                     currency: CURRENCY,
                     addressSnapshot: {
@@ -281,7 +439,8 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeI
             for (let index = 0; index < groupList.length; index += 1) {
                 const group = groupList[index];
                 const shippingPaise = shippingAllocations[index] ?? 0;
-                const storeTotal = group.subtotal + shippingPaise / 100;
+                const discountPaise = storeDiscountsPaise[index] ?? 0;
+                const storeTotalPaise = (storeSubtotalsPaise[index] ?? 0) + shippingPaise - discountPaise;
                 const vendorId = usableVendorId(group.store.owner.sellerApplication);
                 const checkoutStore = await tx.checkoutStore.create({
                     data: {
@@ -293,13 +452,16 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeI
                         subtotal: round2(group.subtotal),
                         shippingAllocation: round2(shippingPaise / 100),
                         taxAmount: 0,
-                        totalAmount: round2(storeTotal),
+                        discountAmount: round2(discountPaise / 100),
+                        couponId: group.couponId,
+                        couponCode: group.couponCode,
+                        totalAmount: round2(storeTotalPaise / 100),
                         maxReturnDays: group.maxReturnDays,
-                        splitAmountPaise: toPaise(storeTotal),
+                        splitAmountPaise: storeTotalPaise,
                     },
                 });
                 await tx.checkoutItem.createMany({
-                    data: group.items.map((item) => ({
+                    data: group.items.map((item, itemIndex) => ({
                         checkoutId,
                         checkoutStoreId: checkoutStore.id,
                         variantId: item.variantId,
@@ -314,6 +476,8 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeI
                         actualPrice: item.variant.actualPrice,
                         quantity: item.quantity,
                         lineTotal: round2(Number(item.variant.sellingPrice) * item.quantity),
+                        discountAmount: round2((group.itemDiscountsPaise[itemIndex] ?? 0) / 100),
+                        couponEligible: group.itemEligible[itemIndex] ?? false,
                         returnPeriodDays: item.variant.returnPeriodDays,
                     })),
                 });
@@ -346,7 +510,14 @@ export const createCheckout = async ({ userId, addressId, idempotencyKey, storeI
         if (!vendorId)
             continue;
         const value = vendorTotals.get(vendorId) ?? 0;
-        vendorTotals.set(vendorId, value + (storeSubtotalsPaise[index] ?? 0) + (shippingAllocations[index] ?? 0));
+        vendorTotals.set(vendorId, value +
+            (storeSubtotalsPaise[index] ?? 0) +
+            (shippingAllocations[index] ?? 0) -
+            (storeDiscountsPaise[index] ?? 0));
+    }
+    for (const [vendorId, paise] of vendorTotals) {
+        if (paise <= 0)
+            vendorTotals.delete(vendorId);
     }
     if (vendorTotals.size > MAX_CASHFREE_VENDORS) {
         await prisma.checkout.update({
@@ -508,26 +679,47 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
         let storeTotalPaise = 0;
         let storeShippingPaise = 0;
         let storeTaxPaise = 0;
+        let storeDiscountPaise = 0;
         for (const store of current.stores) {
             const storeItems = itemsByStore.get(store.id) ?? [];
             const storeSubtotalPaise = storeItems.reduce((sum, item) => sum + toPaise(Number(item.lineTotal)), 0);
             const shippingPaise = toPaise(Number(store.shippingAllocation));
             const taxPaise = toPaise(Number(store.taxAmount));
+            const discountPaise = toPaise(Number(store.discountAmount));
             const totalPaise = toPaise(Number(store.totalAmount));
+            const itemDiscountPaise = storeItems.reduce((sum, item) => sum + toPaise(Number(item.discountAmount)), 0);
             if (storeSubtotalPaise !== toPaise(Number(store.subtotal)) ||
-                totalPaise !== storeSubtotalPaise + shippingPaise + taxPaise) {
+                itemDiscountPaise !== discountPaise ||
+                totalPaise !==
+                    storeSubtotalPaise + shippingPaise + taxPaise - discountPaise) {
                 throw new AppError("Checkout store totals are inconsistent.", "CHECKOUT_TOTAL_MISMATCH", 409);
+            }
+            if (discountPaise > 0 &&
+                (!store.couponId || !store.couponCode)) {
+                throw new AppError("Checkout coupon totals are inconsistent.", "CHECKOUT_TOTAL_MISMATCH", 409);
+            }
+            for (const item of storeItems) {
+                const itemDiscount = toPaise(Number(item.discountAmount));
+                if (itemDiscount > toPaise(Number(item.lineTotal)) ||
+                    (itemDiscount > 0 && !item.couponEligible)) {
+                    throw new AppError("Checkout item discounts are inconsistent.", "CHECKOUT_TOTAL_MISMATCH", 409);
+                }
             }
             storeTotalPaise += totalPaise;
             storeShippingPaise += shippingPaise;
             storeTaxPaise += taxPaise;
+            storeDiscountPaise += discountPaise;
         }
         if (itemSubtotalPaise !== toPaise(Number(current.subtotal)) ||
             storeShippingPaise !== toPaise(Number(current.shippingAmount)) ||
             storeTaxPaise !== toPaise(Number(current.taxAmount)) ||
+            storeDiscountPaise !== toPaise(Number(current.discountAmount)) ||
             storeTotalPaise !== toPaise(Number(current.totalAmount)) ||
             storeTotalPaise !==
-                itemSubtotalPaise + storeShippingPaise + storeTaxPaise) {
+                itemSubtotalPaise +
+                    storeShippingPaise +
+                    storeTaxPaise -
+                    storeDiscountPaise) {
             throw new AppError("Checkout totals are inconsistent.", "CHECKOUT_TOTAL_MISMATCH", 409);
         }
         // Stock is checked in the database before any order row is created. The
@@ -563,7 +755,8 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
                     subtotal: store.subtotal,
                     taxAmount: store.taxAmount,
                     shippingAmount: store.shippingAllocation,
-                    discountAmount: 0,
+                    discountAmount: store.discountAmount,
+                    couponCode: store.couponCode,
                     platformFeeAmount: 0,
                     totalAmount: store.totalAmount,
                     currency: current.currency,
@@ -584,15 +777,65 @@ export const finalizeCheckout = async (checkoutId, details = {}) => {
                             quantity: item.quantity,
                             unitPrice: item.sellingPrice,
                             total: item.lineTotal,
+                            discountAmount: item.discountAmount,
                             returnPeriodDays: item.returnPeriodDays,
                         })),
                     },
+                },
+                include: {
+                    items: { select: { id: true, variantId: true } },
                 },
             });
             createdOrdersForStats.push({
                 storeId: store.storeId,
                 createdAt: order.createdAt,
             });
+            if (store.couponId && store.couponCode) {
+                await tx.couponRedemption.createMany({
+                    data: [
+                        {
+                            couponId: store.couponId,
+                            storeId: store.storeId,
+                            userId: current.buyerId,
+                            orderId: order.id,
+                            discountAmount: store.discountAmount,
+                            currency: current.currency,
+                        },
+                    ],
+                    skipDuplicates: true,
+                });
+                const redemption = await tx.couponRedemption.findUnique({
+                    where: {
+                        couponId_userId: {
+                            couponId: store.couponId,
+                            userId: current.buyerId,
+                        },
+                    },
+                    select: { id: true, orderId: true },
+                });
+                if (redemption?.orderId === order.id) {
+                    const redemptionItems = items
+                        .filter((item) => item.couponEligible)
+                        .map((item) => ({
+                        redemptionId: redemption.id,
+                        couponId: store.couponId,
+                        orderItemId: order.items.find((orderItem) => orderItem.variantId === item.variantId)?.id ?? null,
+                        productGroupId: item.productGroupId,
+                        variantId: item.variantId,
+                        productTitle: item.title,
+                        variantName: item.variantName,
+                        sku: item.sku,
+                        quantity: item.quantity,
+                        lineTotal: item.lineTotal,
+                        discountAmount: item.discountAmount,
+                    }));
+                    if (redemptionItems.length > 0) {
+                        await tx.couponRedemptionItem.createMany({
+                            data: redemptionItems,
+                        });
+                    }
+                }
+            }
             const eligibleAt = new Date(paidAt.getTime() + store.maxReturnDays * 24 * 60 * 60 * 1000);
             await tx.settlement.create({
                 data: {

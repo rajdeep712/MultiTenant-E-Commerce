@@ -20,6 +20,7 @@ interface CartDrawerProps {
   cartLoading?: boolean;
   busy?: Record<string, boolean>;
   onLogin?: () => void;
+  onProductClick?: (productSlug: string) => void;
 }
 
 const linePrice = (item: CartItem) => item.unitPrice ?? item.product.price;
@@ -39,6 +40,7 @@ export default function CartDrawer({
   cartLoading = false,
   busy = {},
   onLogin,
+  onProductClick,
 }: CartDrawerProps) {
   const total = cartTotal(cartItems);
   const signedOut = !authLoading && !isAuthenticated;
@@ -124,13 +126,28 @@ export default function CartDrawer({
                   const atMax = item.quantity >= (item.maxQuantity ?? item.quantity + 1);
                   return (
                   <div key={item.id} className="flex gap-4 p-3 bg-gray-50 rounded-2xl border border-gray-200/50">
-                    <div className="w-24 h-24 bg-white rounded-xl overflow-hidden flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => item.productSlug && onProductClick?.(item.productSlug)}
+                      disabled={!item.productSlug || !onProductClick}
+                      aria-label={`View ${item.product.name}`}
+                      className="block w-24 h-24 bg-white rounded-xl overflow-hidden flex-shrink-0 p-0 cursor-pointer disabled:cursor-default"
+                    >
                       <img src={item.variantImage ?? item.product.image} alt={item.product.name} className="w-full h-full object-cover" />
-                    </div>
+                    </button>
                     <div className="flex-1 flex flex-col">
                       <div className="flex justify-between items-start">
-                        <div>
-                          <h4 className="font-medium text-sm line-clamp-2 pr-2 text-gray-900">{item.product.name}</h4>
+                        <div className="min-w-0">
+                          <h4 className="font-medium text-sm line-clamp-2 pr-2 text-gray-900">
+                            <button
+                              type="button"
+                              onClick={() => item.productSlug && onProductClick?.(item.productSlug)}
+                              disabled={!item.productSlug || !onProductClick}
+                              className="block w-full text-left cursor-pointer hover:underline underline-offset-2 disabled:cursor-default disabled:no-underline"
+                            >
+                              {item.product.name}
+                            </button>
+                          </h4>
                           <p className="text-xs text-gray-500 mt-1">
                             {item.variantLabel
                               ? <span>{item.variantLabel}</span>

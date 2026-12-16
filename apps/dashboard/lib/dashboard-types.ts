@@ -631,6 +631,100 @@ export interface InventoryPage {
   };
 }
 
+export type CouponStatus =
+  | "ACTIVE"
+  | "SCHEDULED"
+  | "EXPIRED"
+  | "INACTIVE";
+
+export type CouponStatusFilter = CouponStatus | "ALL";
+
+export type CouponDiscountType = "PERCENTAGE" | "FIXED";
+
+export type CouponScope = "ALL" | "CATEGORIES" | "VARIANTS";
+
+export interface CouponTargetCategory {
+  id: string;
+  name: string;
+  type: "GROUP" | "LEAF";
+  parentName: string | null;
+}
+
+export interface CouponTargetVariant {
+  id: string;
+  name: string;
+  sku: string;
+  variantValue: string | null;
+  price: number;
+  stock: number;
+  image: string | null;
+  productGroupId: string;
+  productTitle: string;
+  productSlug: string;
+}
+
+export interface CouponListItem {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  maxDiscountAmount: number | null;
+  scope: CouponScope;
+  isActive: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+  status: CouponStatus;
+  categories: CouponTargetCategory[];
+  variants: CouponTargetVariant[];
+  orders: number;
+  units: number;
+  discountAmount: number;
+}
+
+export interface CouponListPage {
+  coupons: CouponListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    total: number;
+    active: number;
+    scheduled: number;
+    expired: number;
+    inactive: number;
+    orders: number;
+    units: number;
+    discountAmount: number;
+  };
+}
+
+export interface CouponProductStat {
+  productGroupId: string;
+  productTitle: string;
+  variantId: string | null;
+  variantName: string | null;
+  sku: string | null;
+  units: number;
+  orders: number;
+  revenue: number;
+  discountAmount: number;
+}
+
+export interface CouponStatsDetail {
+  coupon: CouponListItem;
+  totals: {
+    orders: number;
+    units: number;
+    discountAmount: number;
+    revenue: number;
+  };
+  products: CouponProductStat[];
+}
+
 export interface ProductOptions {
   categories: ProductCategoryOption[];
   brands: string[];

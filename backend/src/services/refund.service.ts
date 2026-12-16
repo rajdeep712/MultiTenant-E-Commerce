@@ -669,7 +669,9 @@ export const initiateItemRefund = async (
     );
   }
 
-  const itemAmount = round2(Number(item.total));
+  const itemAmount = round2(
+    Number(item.total) - Number(item.discountAmount),
+  );
   if (itemAmount <= 0) {
     throw new AppError(
       "This item has no refundable amount.",

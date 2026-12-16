@@ -1,4 +1,4 @@
-import { createCheckout, getCheckoutSummary, verifyCheckout, } from "../services/checkout.service.js";
+import { createCheckout, getCheckoutCoupons, getCheckoutSummary, verifyCheckout, } from "../services/checkout.service.js";
 import { AppError } from "../utils/appError.js";
 import { successResponse } from "../utils/apiResponse.js";
 const requireUser = (req) => {
@@ -8,11 +8,38 @@ const requireUser = (req) => {
     return req.user.userId;
 };
 const firstString = (value) => typeof value === "string" && value.trim() ? value.trim() : undefined;
+const parseCoupons = (value) => {
+    if (value == null)
+        return [];
+    if (!Array.isArray(value)) {
+        throw new AppError("Coupons must be a list.", "INVALID_COUPONS", 400);
+    }
+    const selections = [];
+    const seenStores = new Set();
+    for (const entry of value) {
+        if (!entry || typeof entry !== "object") {
+            throw new AppError("Each coupon must include a store and code.", "INVALID_COUPONS", 400);
+        }
+        const storeId = firstString(entry.storeId);
+        const rawCode = firstString(entry.code);
+        const code = rawCode?.toUpperCase();
+        if (!storeId || !code || !/^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(code)) {
+            throw new AppError("Each coupon must include a valid store and code.", "INVALID_COUPONS", 400);
+        }
+        if (seenStores.has(storeId)) {
+            throw new AppError("Only one coupon can be applied per store.", "DUPLICATE_STORE_COUPON", 400);
+        }
+        seenStores.add(storeId);
+        selections.push({ storeId, code });
+    }
+    return selections;
+};
 export const createCheckoutController = async (req, res) => {
     const userId = requireUser(req);
     const addressId = firstString(req.body?.addressId);
     const storeId = firstString(req.body?.storeId);
     const idempotencyKey = firstString(req.header("idempotency-key"));
+    const coupons = parseCoupons(req.body?.coupons);
     if (!addressId) {
         throw new AppError("Select a delivery address.", "ADDRESS_REQUIRED", 400);
     }
@@ -25,10 +52,19 @@ export const createCheckoutController = async (req, res) => {
         addressId,
         idempotencyKey,
         storeId,
+        coupons,
     });
     return res
         .status(201)
         .json(successResponse("Checkout created.", data));
+};
+export const getCheckoutCouponsController = async (req, res) => {
+    const userId = requireUser(req);
+    const storeId = firstString(req.query.storeId);
+    const coupons = await getCheckoutCoupons(userId, storeId);
+    return res
+        .status(200)
+        .json(successResponse("Checkout coupons fetched.", { coupons }));
 };
 export const verifyCheckoutController = async (req, res) => {
     const userId = requireUser(req);

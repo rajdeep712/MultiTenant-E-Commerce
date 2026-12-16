@@ -40,6 +40,7 @@ export default function AetherStoreOverlays() {
     variantLabel: item.variantLabel,
     variantImage: item.variantImage,
     maxQuantity: item.maxQuantity,
+    productSlug: item.productSlug,
   }));
 
   const inCart = new Set(cart.map((item) => item.productId));
@@ -74,6 +75,10 @@ export default function AetherStoreOverlays() {
         cartLoading={ctx.cartLoading}
         busy={ctx.cartBusy}
         onLogin={ctx.goLogin}
+        onProductClick={(productSlug) => {
+          ctx.goProduct(productSlug);
+          ctx.closeCart();
+        }}
         suggestedProducts={suggestedProducts}
         onAddSuggested={(product) => {
           const mapped = product as RenderAetherProduct;

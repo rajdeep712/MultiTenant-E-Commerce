@@ -31,6 +31,7 @@ export default function PulseStoreOverlays() {
     variantLabel: item.variantLabel,
     variantImage: item.variantImage,
     maxQuantity: item.maxQuantity,
+    productSlug: item.productSlug,
   }));
 
   const results = query.trim()
@@ -60,6 +61,10 @@ export default function PulseStoreOverlays() {
         cartLoading={ctx.cartLoading}
         busy={ctx.cartBusy}
         onLogin={ctx.goLogin}
+        onProductClick={(productSlug) => {
+          ctx.goProduct(productSlug);
+          ctx.closeCart();
+        }}
       />
 
       <AnimatePresence>

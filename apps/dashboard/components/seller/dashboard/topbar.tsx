@@ -17,6 +17,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   "/storefront": "Storefront",
   "/analytics": "Analytics",
   "/marketing": "Marketing",
+  "/marketing/coupons": "Coupons",
   "/reviews": "Reviews",
   "/settlements": "Settlements",
   "/payouts": "Payouts",
@@ -31,8 +32,10 @@ export function DashboardTopbar() {
   const pathname = usePathname();
   const { theme, setTheme } = useDashboard();
 
+  const segments = pathname.split("/").filter(Boolean);
   const pageTitle = BREADCRUMB_MAP[pathname] || "Dashboard";
-  const isNested = pathname.split("/").length > 2;
+  const parentPath = segments.length > 1 ? `/${segments[0]}` : null;
+  const parentTitle = parentPath ? BREADCRUMB_MAP[parentPath] : null;
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-card/95 backdrop-blur-md px-4 py-3 md:px-6">
@@ -42,10 +45,10 @@ export function DashboardTopbar() {
         <nav className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
           <Link href="/" className="hover:text-foreground">Dashboard</Link>
           <ChevronRight className="h-3 w-3" />
-          {isNested && (
+          {parentPath && parentTitle && (
             <>
-              <Link href={pathname.split("/").slice(0, 3).join("/")} className="hover:text-foreground">
-                {BREADCRUMB_MAP[pathname.split("/").slice(0, 3).join("/")] || ""}
+              <Link href={parentPath} className="hover:text-foreground">
+                {parentTitle}
               </Link>
               <ChevronRight className="h-3 w-3" />
             </>

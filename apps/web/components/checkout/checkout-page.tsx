@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Loader2,
   Lock,
   MapPin,
@@ -32,6 +34,7 @@ import { StoreScopedHeader } from "@/components/store-scoped-header";
 import { AddressFormDialog } from "@/components/address/address-form-dialog";
 import { CheckoutAddressSection } from "@/components/checkout/checkout-address-section";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,10 +45,42 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const FREE_SHIPPING_THRESHOLD = 499;
+
+interface CheckoutCouponItemAllocation {
+  variantId: string;
+  eligible: boolean;
+  discountAmount: number;
+}
+
+interface CheckoutCouponOffer {
+  couponId: string;
+  storeId: string;
+  storeName: string;
+  code: string;
+  name: string;
+  description: string | null;
+  discountType: "PERCENTAGE" | "FIXED";
+  discountValue: number;
+  maxDiscountAmount: number | null;
+  scope: "ALL" | "CATEGORIES" | "VARIANTS";
+  eligibleSubtotal: number;
+  eligibleItemCount: number;
+  discountAmount: number;
+  itemAllocations: CheckoutCouponItemAllocation[];
+  endsAt: string | null;
+}
+
+const couponValueLabel = (offer: CheckoutCouponOffer): string =>
+  offer.discountType === "PERCENTAGE"
+    ? `${offer.discountValue}% off${
+        offer.maxDiscountAmount != null
+          ? ` upto ${formatINR(offer.maxDiscountAmount)}`
+          : ""
+      }`
+    : `${formatINR(offer.discountValue)} off`;
 
 function CheckoutSkeleton({ tenant = false }: { tenant?: boolean }) {
   return (
@@ -189,9 +224,13 @@ function StoreCheckoutUnavailable() {
 function ItemsSection({
   items,
   onEditCart,
+  appliedCoupons,
+  storefrontSlug,
 }: {
   items: CartLine[];
   onEditCart: () => void;
+  appliedCoupons: CheckoutCouponOffer[];
+  storefrontSlug?: string | null;
 }) {
   const groupedItems = useMemo(() => {
     const groups = new Map<string, CartLine[]>();
@@ -204,6 +243,25 @@ function ItemsSection({
 
     return Array.from(groups.entries());
   }, [items]);
+
+  const itemDiscounts = useMemo(() => {
+    const discounts = new Map<
+      string,
+      { code: string; discountAmount: number }
+    >();
+
+    for (const offer of appliedCoupons) {
+      for (const allocation of offer.itemAllocations ?? []) {
+        if (allocation.discountAmount <= 0) continue;
+        discounts.set(`${offer.storeId}:${allocation.variantId}`, {
+          code: offer.code,
+          discountAmount: allocation.discountAmount,
+        });
+      }
+    }
+
+    return discounts;
+  }, [appliedCoupons]);
 
   const count = items.reduce((total, item) => total + item.quantity, 0);
 
@@ -251,58 +309,103 @@ function ItemsSection({
             </p>
 
             <div className="mt-3 space-y-4">
-              {lines.map((line) => (
-                <div key={line.variantId} className="flex gap-3.5">
-                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border bg-muted/40">
-                    {line.variant.image ? (
-                      <img
-                        src={line.variant.image}
-                        alt=""
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="absolute inset-0 flex items-center justify-center font-display text-xl text-foreground/20">
-                        {line.group.title.charAt(0)}
-                      </span>
-                    )}
-                  </div>
+              {lines.map((line) => {
+                const couponDiscount = itemDiscounts.get(
+                  `${line.group.storeId}:${line.variantId}`,
+                );
+                const grossTotal =
+                  line.variant.sellingPrice * line.quantity;
+                const discountedTotal =
+                  Math.round(
+                    Math.max(
+                      0,
+                      grossTotal - (couponDiscount?.discountAmount ?? 0),
+                    ) * 100,
+                  ) / 100;
+                const mrpTotal =
+                  line.variant.actualPrice > line.variant.sellingPrice
+                    ? line.variant.actualPrice * line.quantity
+                    : null;
+                const showSellingPriceStrike =
+                  Boolean(couponDiscount) &&
+                  grossTotal > discountedTotal + 0.009;
+                const productHref = storefrontSlug
+                  ? `/store/${storefrontSlug}/products/${line.group.slug}`
+                  : `/products/${line.group.slug}`;
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="line-clamp-2 text-sm font-medium leading-snug">
-                          {line.group.title}
-                        </p>
-                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                          {line.variant.variantValue || line.variant.name}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right leading-tight">
-                        <p className="font-display text-sm">
-                          {formatINR(
-                            line.variant.sellingPrice * line.quantity,
-                          )}
-                        </p>
-                        {line.variant.actualPrice >
-                          line.variant.sellingPrice && (
-                          <p className="mt-0.5 text-[11px] text-muted-foreground line-through">
-                            {formatINR(
-                              line.variant.actualPrice * line.quantity,
-                            )}
+                return (
+                  <div key={line.variantId} className="flex gap-3.5">
+                    <Link
+                      href={productHref}
+                      aria-label={`View ${line.group.title}`}
+                      className="relative block h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border bg-muted/40 transition-opacity hover:opacity-85"
+                    >
+                      {line.variant.image ? (
+                        <img
+                          src={line.variant.image}
+                          alt=""
+                          className="absolute inset-0 h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="absolute inset-0 flex items-center justify-center font-display text-xl text-foreground/20">
+                          {line.group.title.charAt(0)}
+                        </span>
+                      )}
+                    </Link>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <Link
+                            href={productHref}
+                            className="line-clamp-2 text-sm font-medium leading-snug underline-offset-2 transition-colors hover:text-muted-foreground hover:underline"
+                          >
+                            {line.group.title}
+                          </Link>
+                          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                            {line.variant.variantValue || line.variant.name}
                           </p>
-                        )}
+                        </div>
+                        <div className="shrink-0 text-right leading-tight">
+                          <p className="font-display text-sm">
+                            {formatINR(discountedTotal)}
+                          </p>
+                          {(showSellingPriceStrike || mrpTotal !== null) && (
+                            <div className="mt-0.5 flex flex-col items-end gap-0.5 text-[11px] text-muted-foreground">
+                              {showSellingPriceStrike && (
+                                <span className="line-through">
+                                  {formatINR(grossTotal)}
+                                </span>
+                              )}
+                              {mrpTotal !== null && (
+                                <span className="line-through">
+                                  {formatINR(mrpTotal)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <p className="mt-1.5 text-[11px] text-muted-foreground">
-                      Qty {line.quantity}
-                      {line.quantity > 1
-                        ? ` · ${formatINR(line.variant.sellingPrice)} each`
-                        : ""}
-                    </p>
+                      <p className="mt-1.5 text-[11px] text-muted-foreground">
+                        Qty {line.quantity}
+                        {line.quantity > 1
+                          ? ` · ${formatINR(line.variant.sellingPrice)} each`
+                          : ""}
+                      </p>
+
+                      {couponDiscount && (
+                        <p className="mt-1.5 flex items-start gap-1 text-[10px] font-medium leading-relaxed text-emerald-600">
+                          <TicketPercent className="mt-0.5 h-3 w-3 shrink-0" />
+                          <span>
+                            {`Coupon ${couponDiscount.code}: −${formatINR(couponDiscount.discountAmount)} on this item`}
+                          </span>
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}
@@ -312,14 +415,72 @@ function ItemsSection({
 }
 
 function CouponSection({
-  couponCode,
-  onCouponCodeChange,
-  onApply,
+  offers,
+  loading,
+  error,
+  selectedCoupons,
+  onToggle,
+  onApplyCode,
+  onRetry,
+  tenant,
 }: {
-  couponCode: string;
-  onCouponCodeChange: (value: string) => void;
-  onApply: () => void;
+  offers: CheckoutCouponOffer[];
+  loading: boolean;
+  error: string | null;
+  selectedCoupons: Record<string, string>;
+  onToggle: (offer: CheckoutCouponOffer) => void;
+  onApplyCode: (offers: CheckoutCouponOffer[]) => void;
+  onRetry: () => void;
+  tenant: boolean;
 }) {
+  const [codeInput, setCodeInput] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCodeError(null);
+  }, [offers]);
+
+  const grouped = new Map<
+    string,
+    { storeName: string; offers: CheckoutCouponOffer[] }
+  >();
+
+  for (const offer of offers) {
+    const existing = grouped.get(offer.storeId);
+    if (existing) {
+      existing.offers.push(offer);
+    } else {
+      grouped.set(offer.storeId, {
+        storeName: offer.storeName,
+        offers: [offer],
+      });
+    }
+  }
+
+  const groups = [...grouped.values()];
+
+  const handleApplyCode = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const normalized = codeInput.trim().toUpperCase();
+    if (!normalized) {
+      setCodeError("Enter a coupon code.");
+      return;
+    }
+
+    const matchingOffers = offers.filter(
+      (offer) => offer.code.toUpperCase() === normalized,
+    );
+    if (matchingOffers.length === 0) {
+      setCodeError("This coupon code isn't available for your cart.");
+      return;
+    }
+
+    onApplyCode(matchingOffers);
+    setCodeInput("");
+    setCodeError(null);
+    toast.success(`Coupon ${normalized} applied.`);
+  };
+
   return (
     <section
       aria-labelledby="coupon-heading"
@@ -334,42 +495,148 @@ function CouponSection({
             id="coupon-heading"
             className="text-base font-medium tracking-tight"
           >
-            Add a coupon
+            Coupons &amp; offers
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Have an offer code? Apply it before payment.
+            Available offers for the items in your cart.
           </p>
         </div>
       </div>
 
       <div className="p-5 sm:p-6">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <TicketPercent className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={couponCode}
-              onChange={(event) =>
-                onCouponCodeChange(event.target.value.toUpperCase())
-              }
-              placeholder="Enter coupon code"
-              aria-label="Coupon code"
-              autoComplete="off"
-              className="h-10 pl-9"
-            />
+        {!loading && !error && (
+          <div className="mb-4">
+            <form onSubmit={handleApplyCode} className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <Input
+                  value={codeInput}
+                  onChange={(event) => {
+                    setCodeInput(
+                      event.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9_-]/g, "")
+                        .slice(0, 30),
+                    );
+                    if (codeError) setCodeError(null);
+                  }}
+                  placeholder="Enter coupon code"
+                  aria-label="Coupon code"
+                  aria-invalid={Boolean(codeError)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={30}
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                className="h-9 shrink-0 cursor-pointer"
+              >
+                Apply code
+              </Button>
+            </form>
+            {codeError && (
+              <p className="mt-1.5 text-[11px] text-destructive">{codeError}</p>
+            )}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onApply}
-            disabled={!couponCode.trim()}
-            className="h-10 cursor-pointer px-5 disabled:cursor-not-allowed"
-          >
-            Apply
-          </Button>
-        </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          Coupon support is coming soon. No discount will be applied yet.
-        </p>
+        )}
+
+        {loading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-20 rounded-xl" />
+            <Skeleton className="h-20 rounded-xl" />
+          </div>
+        ) : error ? (
+          <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center">
+            <p className="text-xs text-muted-foreground">{error}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRetry}
+              className="mt-3 cursor-pointer"
+            >
+              Try again
+            </Button>
+          </div>
+        ) : groups.length === 0 ? (
+          <div className="flex items-start gap-3 rounded-xl border border-dashed border-border px-4 py-5">
+            <TicketPercent className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">
+              No coupons are available for this cart right now.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {groups.map((group, groupIndex) => (
+              <div key={`${group.offers[0]?.storeId ?? groupIndex}`}>
+                {!tenant && groups.length > 1 && (
+                  <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+                    {group.storeName}
+                  </p>
+                )}
+                <div className="space-y-2">
+                  {group.offers.map((offer) => {
+                    const applied =
+                      selectedCoupons[offer.storeId] === offer.code;
+
+                    return (
+                      <div
+                        key={offer.couponId}
+                        className={cn(
+                          "rounded-xl border p-3.5 transition-colors",
+                          applied
+                            ? "border-emerald-500/40 bg-emerald-500/[0.06]"
+                            : "border-border bg-background/40",
+                        )}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md border border-dashed border-foreground/30 bg-background px-2 py-0.5 font-mono text-[10px] font-medium tracking-wide">
+                                {offer.code}
+                              </span>
+                              {applied && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600">
+                                  <Check className="h-3 w-3" />
+                                  Applied
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-2 text-sm font-medium">
+                              {offer.name}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {couponValueLabel(offer)} · Save{" "}
+                              {formatINR(offer.discountAmount)} on{" "}
+                              {offer.eligibleItemCount} eligible item
+                              {offer.eligibleItemCount === 1 ? "" : "s"}
+                            </p>
+                            {offer.description && (
+                              <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                                {offer.description}
+                              </p>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={applied ? "secondary" : "outline"}
+                            onClick={() => onToggle(offer)}
+                            className="mt-0.5 cursor-pointer"
+                          >
+                            {applied ? "Remove" : "Apply"}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );
@@ -379,6 +646,8 @@ function OrderSummaryCard({
   itemCount,
   subtotal,
   savings,
+  coupons,
+  couponsLoading,
   shipping,
   total,
   selectedAddress,
@@ -390,6 +659,8 @@ function OrderSummaryCard({
   itemCount: number;
   subtotal: number;
   savings: number;
+  coupons: CheckoutCouponOffer[];
+  couponsLoading: boolean;
   shipping: number;
   total: number;
   selectedAddress: Address | null;
@@ -480,6 +751,22 @@ function OrderSummaryCard({
             </span>
           </div>
         )}
+        {coupons.map((offer) => (
+          <div
+            key={offer.couponId}
+            className="flex items-center justify-between gap-3 text-xs"
+          >
+            <span className="min-w-0 text-muted-foreground">
+              Additional discount{" "}
+              <span className="font-mono text-[10px]">
+                using code {offer.code}
+              </span>
+            </span>
+            <span className="font-medium text-emerald-600">
+              -{formatINR(offer.discountAmount)}
+            </span>
+          </div>
+        ))}
         <div className="flex items-center justify-between gap-3">
           <span className="text-muted-foreground">Delivery</span>
           <span>{freeDelivery ? "Free" : formatINR(shipping)}</span>
@@ -502,7 +789,11 @@ function OrderSummaryCard({
       <Button
         type="button"
         onClick={onPay}
-        disabled={!selectedAddress || paying}
+        disabled={
+          !selectedAddress ||
+          paying ||
+          (couponsLoading && coupons.length > 0)
+        }
         className="mt-5 h-11 w-full cursor-pointer rounded-full text-sm disabled:cursor-not-allowed"
       >
         {paying ? (
@@ -571,6 +862,14 @@ export function CheckoutPage() {
     [cartItems, isTenant, storeCartItems, storeCartStoreId, storeId],
   );
   const subtotal = useMemo(() => cartSubtotal(items), [items]);
+  const cartKey = useMemo(
+    () =>
+      items
+        .map((item) => `${item.variantId}:${item.quantity}`)
+        .sort()
+        .join("|"),
+    [items],
+  );
 
   const storeName = tenantStore?.name ?? "this store";
   const storeHref = tenantStore ? `/store/${tenantStore.slug}` : "/marketplace";
@@ -605,25 +904,104 @@ export function CheckoutPage() {
   const [deleteTarget, setDeleteTarget] = useState<Address | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [couponCode, setCouponCode] = useState("");
+  const [couponOffers, setCouponOffers] = useState<CheckoutCouponOffer[]>([]);
+  const [couponsLoading, setCouponsLoading] = useState(true);
+  const [couponsError, setCouponsError] = useState<string | null>(null);
+  const [selectedCoupons, setSelectedCoupons] = useState<
+    Record<string, string>
+  >({});
+  const couponsRequestRef = useRef(0);
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const checkoutKeyRef = useRef<string | null>(null);
 
+  const appliedCoupons = useMemo(
+    () =>
+      couponOffers.filter(
+        (offer) => selectedCoupons[offer.storeId] === offer.code,
+      ),
+    [couponOffers, selectedCoupons],
+  );
+
   const checkoutFingerprint = useMemo(
     () =>
-      `${storeId ?? ""}|${selectedAddressId ?? ""}|${items
-        .map((item) => `${item.variantId}:${item.quantity}`)
+      `${storeId ?? ""}|${selectedAddressId ?? ""}|${cartKey}|${appliedCoupons
+        .map((offer) => `${offer.storeId}:${offer.code}`)
         .sort()
         .join("|")}`,
-    [items, selectedAddressId, storeId],
+    [appliedCoupons, cartKey, selectedAddressId, storeId],
   );
 
   useEffect(() => {
-    // A different cart or address is a new checkout intent. Reusing the old
-    // idempotency key would return the previous total/address snapshot.
+    // A different cart, address, or coupon selection is a new checkout intent.
+    // Reusing the old idempotency key would return the previous snapshot.
     checkoutKeyRef.current = null;
   }, [checkoutFingerprint]);
+
+  const loadCoupons = useCallback(async () => {
+    const requestId = couponsRequestRef.current + 1;
+    couponsRequestRef.current = requestId;
+    setCouponsLoading(true);
+    setCouponsError(null);
+
+    try {
+      const response = await api.get("/checkout/coupons", {
+        params: storeId ? { storeId } : undefined,
+      });
+      if (requestId !== couponsRequestRef.current) return;
+
+      if (!response.data.success) {
+        throw new Error(
+          response.data.message || "Could not load available coupons.",
+        );
+      }
+
+      const offers = response.data.data?.coupons;
+      setCouponOffers(Array.isArray(offers) ? offers : []);
+    } catch (error: any) {
+      if (requestId !== couponsRequestRef.current) return;
+      setCouponOffers([]);
+      setCouponsError(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Could not load available coupons.",
+      );
+    } finally {
+      if (requestId === couponsRequestRef.current) {
+        setCouponsLoading(false);
+      }
+    }
+  }, [storeId]);
+
+  useEffect(() => {
+    setSelectedCoupons({});
+  }, [cartKey, isAuthenticated, storeId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || items.length === 0) {
+      couponsRequestRef.current += 1;
+      setCouponOffers([]);
+      setCouponsError(null);
+      setCouponsLoading(false);
+      return;
+    }
+
+    void loadCoupons();
+  }, [cartKey, isAuthenticated, items.length, loadCoupons]);
+
+  useEffect(() => {
+    setSelectedCoupons((previous) => {
+      const entries = Object.entries(previous).filter(([storeId, code]) =>
+        couponOffers.some(
+          (offer) => offer.storeId === storeId && offer.code === code,
+        ),
+      );
+
+      return entries.length === Object.keys(previous).length
+        ? previous
+        : Object.fromEntries(entries);
+    });
+  }, [couponOffers]);
 
   const loadAddresses = useCallback(
     async (silent = false) => {
@@ -693,7 +1071,13 @@ export function CheckoutPage() {
     0,
   );
   const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : 49;
-  const total = Math.round((subtotal + shipping) * 100) / 100;
+  const couponDiscount =
+    Math.round(
+      appliedCoupons.reduce((sum, offer) => sum + offer.discountAmount, 0) *
+        100,
+    ) / 100;
+  const total =
+    Math.round((subtotal + shipping - couponDiscount) * 100) / 100;
 
   const focusAddressSelection = () => {
     const section = document.getElementById("delivery-address");
@@ -745,10 +1129,28 @@ export function CheckoutPage() {
     }
   };
 
-  const handleApplyCoupon = () => {
-    if (!couponCode.trim()) return;
+  const handleToggleCoupon = (offer: CheckoutCouponOffer) => {
+    setSelectedCoupons((previous) => {
+      if (previous[offer.storeId] === offer.code) {
+        const next = { ...previous };
+        delete next[offer.storeId];
+        return next;
+      }
 
-    toast.info("Coupon support is coming soon. No discount was applied.");
+      return { ...previous, [offer.storeId]: offer.code };
+    });
+    setPaymentError(null);
+  };
+
+  const handleApplyCouponCode = (matchingOffers: CheckoutCouponOffer[]) => {
+    setSelectedCoupons((previous) => {
+      const next = { ...previous };
+      for (const offer of matchingOffers) {
+        next[offer.storeId] = offer.code;
+      }
+      return next;
+    });
+    setPaymentError(null);
   };
 
   const handlePay = async () => {
@@ -771,9 +1173,18 @@ export function CheckoutPage() {
 
         const response = await api.post(
           "/checkout",
-          storeId
-            ? { addressId: selectedAddress.id, storeId }
-            : { addressId: selectedAddress.id },
+          {
+            addressId: selectedAddress.id,
+            ...(storeId ? { storeId } : {}),
+            ...(appliedCoupons.length > 0
+              ? {
+                  coupons: appliedCoupons.map((offer) => ({
+                    storeId: offer.storeId,
+                    code: offer.code,
+                  })),
+                }
+              : {}),
+          },
           { headers: { "Idempotency-Key": idempotencyKey } },
         );
 
@@ -884,6 +1295,11 @@ export function CheckoutPage() {
         error.response.data?.errorCode !== "CHECKOUT_IN_PROGRESS"
       ) {
         checkoutKeyRef.current = null;
+      }
+
+      if (error?.response?.data?.errorCode === "COUPON_NOT_AVAILABLE") {
+        setSelectedCoupons({});
+        void loadCoupons();
       }
 
       setPaymentError(
@@ -1022,7 +1438,12 @@ export function CheckoutPage() {
                 onRetry={() => void loadAddresses()}
               />
 
-              <ItemsSection items={items} onEditCart={goBackToCart} />
+              <ItemsSection
+                items={items}
+                onEditCart={goBackToCart}
+                appliedCoupons={appliedCoupons}
+                storefrontSlug={isTenant ? tenantStore?.slug : null}
+              />
             </div>
 
             <aside
@@ -1032,15 +1453,22 @@ export function CheckoutPage() {
               )}
             >
               <CouponSection
-                couponCode={couponCode}
-                onCouponCodeChange={setCouponCode}
-                onApply={handleApplyCoupon}
+                offers={couponOffers}
+                loading={couponsLoading}
+                error={couponsError}
+                selectedCoupons={selectedCoupons}
+                onToggle={handleToggleCoupon}
+                onApplyCode={handleApplyCouponCode}
+                onRetry={() => void loadCoupons()}
+                tenant={isTenant}
               />
 
               <OrderSummaryCard
                 itemCount={itemCount}
                 subtotal={subtotal}
                 savings={savings}
+                coupons={appliedCoupons}
+                couponsLoading={couponsLoading}
                 shipping={shipping}
                 total={total}
                 selectedAddress={selectedAddress}

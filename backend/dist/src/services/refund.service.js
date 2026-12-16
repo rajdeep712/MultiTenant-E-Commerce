@@ -430,7 +430,7 @@ export const initiateItemRefund = async (storeId, orderNumber, itemId, reason, o
     if (!checkoutStore?.vendorId) {
         throw new AppError("This order was not split to a Cashfree vendor. Refund it manually from Cashfree.", "REFUND_SPLIT_UNAVAILABLE", 409);
     }
-    const itemAmount = round2(Number(item.total));
+    const itemAmount = round2(Number(item.total) - Number(item.discountAmount));
     if (itemAmount <= 0) {
         throw new AppError("This item has no refundable amount.", "REFUND_AMOUNT_INVALID", 409);
     }

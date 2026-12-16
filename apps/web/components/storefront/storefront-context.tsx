@@ -40,6 +40,7 @@ export interface StoreCartItem {
   id: string;
   variantId: string;
   productId: string;
+  productSlug: string;
   product: RenderProduct;
   quantity: number;
   maxQuantity: number;
@@ -341,6 +342,7 @@ export function StorefrontProvider({
           id: line.variantId,
           variantId: line.variantId,
           productId: product.id,
+          productSlug: line.group.slug,
           product,
           quantity: line.quantity,
           maxQuantity: line.maxQuantity,

@@ -17,6 +17,7 @@ interface CartDrawerProps {
   cartLoading?: boolean;
   busy?: Record<string, boolean>;
   onLogin?: () => void;
+  onProductClick?: (productSlug: string) => void;
 }
 
 export default function CartDrawer({
@@ -33,6 +34,7 @@ export default function CartDrawer({
   cartLoading = false,
   busy = {},
   onLogin,
+  onProductClick,
 }: CartDrawerProps) {
   const linePrice = (item: CartItem) => item.unitPrice ?? item.product.price;
   const subtotal = cartItems.reduce((acc, item) => acc + linePrice(item) * item.quantity, 0);
@@ -169,7 +171,14 @@ export default function CartDrawer({
                         className="flex items-stretch space-x-4 pb-6 border-b border-[#ECE8E3]/60 last:border-0 last:pb-0"
                       >
                         {/* Thumbnail image */}
-                        <div id={`cart-item-image-frame-${item.id}`} className="w-20 aspect-[3/4] rounded-[12px] overflow-hidden bg-[#FAFAF8] border border-[#ECE8E3]/50 flex-shrink-0">
+                        <button
+                          type="button"
+                          id={`cart-item-image-frame-${item.id}`}
+                          onClick={() => item.productSlug && onProductClick?.(item.productSlug)}
+                          disabled={!item.productSlug || !onProductClick}
+                          aria-label={`View ${item.product.name}`}
+                          className="block w-20 aspect-[3/4] rounded-[12px] overflow-hidden bg-[#FAFAF8] border border-[#ECE8E3]/50 flex-shrink-0 p-0 cursor-pointer disabled:cursor-default"
+                        >
                           <img
                             id={`cart-item-img-${item.id}`}
                             src={item.variantImage ?? item.product.image}
@@ -177,13 +186,20 @@ export default function CartDrawer({
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
                           />
-                        </div>
+                        </button>
 
                         {/* Title, cost, variants details */}
                         <div id={`cart-item-meta-${item.id}`} className="flex-1 flex flex-col justify-between space-y-2">
                           <div className="space-y-1">
                             <h4 className="text-xs font-semibold text-[#0B0805] leading-tight line-clamp-1 font-sans">
-                              {item.product.name}
+                              <button
+                                type="button"
+                                onClick={() => item.productSlug && onProductClick?.(item.productSlug)}
+                                disabled={!item.productSlug || !onProductClick}
+                                className="block w-full text-left cursor-pointer hover:underline underline-offset-2 disabled:cursor-default disabled:no-underline"
+                              >
+                                {item.product.name}
+                              </button>
                             </h4>
                             {variantsKey && (
                               <span className="text-[10px] text-[#60564C]/70 uppercase tracking-wider block">
