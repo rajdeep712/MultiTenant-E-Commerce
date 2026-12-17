@@ -3,6 +3,7 @@ import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
 import { getStatsController, getRevenueTrendController, getOrdersWeekController, getRecentOrdersController, getStoreHealthController, getActivityController, getStoresController, getOrdersController, getOrderMetricsController, getOrderCountsController, getOrderDetailController, confirmOrderController, cancelOrderController, undoOrderController, shipOrderController, deliverOrderController, getSettlementsController, getSettlementDetailController, getReturnsController, getNotificationsController, markNotificationSeenController, markAllNotificationsSeenController, getCustomersController, getCustomerDetailController, getCustomerMetricsController, getAnalyticsOverviewController, getAnalyticsRevenueTrendController, getAnalyticsTrafficController, getAnalyticsVisitorsController, getAnalyticsTrafficSourcesController, getAnalyticsStorefrontController, getAnalyticsDailyStatsController, getAnalyticsBreakdownController, getAnalyticsTopProductsController, getAnalyticsProductSummaryController, getAnalyticsWeekdayController, getAnalyticsOrderValueController, getAnalyticsCustomerGrowthController, getAnalyticsCustomerSummaryController, getAnalyticsTopCustomersController, getAnalyticsSalesSummaryController, getAnalyticsSalesHoursController, getAnalyticsRefundsController, } from "../controllers/dashboard.controller.js";
 import { getDesignController, saveDesignController, } from "../controllers/design.controller.js";
+import { getAnnouncementsController, updateAnnouncementController, } from "../controllers/announcement.controller.js";
 const dashboardRouter = Router();
 // The store switcher must work before an active store is resolved.
 dashboardRouter.get("/stores", authenticate, getStoresController);
@@ -10,6 +11,8 @@ dashboardRouter.get("/stores", authenticate, getStoresController);
 dashboardRouter.use(authenticate, dashboardGuard);
 dashboardRouter.get("/design", getDesignController);
 dashboardRouter.patch("/design", saveDesignController);
+dashboardRouter.get("/announcements", getAnnouncementsController);
+dashboardRouter.patch("/announcements/:announcementId", updateAnnouncementController);
 dashboardRouter.get("/settlements", getSettlementsController);
 dashboardRouter.get("/settlements/:settlementId", getSettlementDetailController);
 dashboardRouter.get("/returns", getReturnsController);

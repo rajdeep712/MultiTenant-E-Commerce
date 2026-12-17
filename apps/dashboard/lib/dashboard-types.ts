@@ -48,7 +48,9 @@ export interface OrderDetailItem {
   image: string | null;
   quantity: number;
   unitPrice: number;
+  actualPrice: number;
   total: number;
+  discountAmount: number;
   returnPeriodDays: number;
   refund: OrderRefundDetail | null;
 }
@@ -101,6 +103,7 @@ export interface OrderDetail {
   taxAmount: number;
   shippingAmount: number;
   discountAmount: number;
+  couponCode: string | null;
   totalAmount: number;
   currency: string;
   notes: string | null;
@@ -733,4 +736,47 @@ export interface ProductOptions {
     slug: string;
     logo: string | null;
   } | null;
+}
+
+export interface DiscountVariant {
+  id: string;
+  name: string;
+  variantType: string | null;
+  variantValue: string | null;
+  sku: string;
+  actualPrice: number;
+  sellingPrice: number;
+  discountPercent: number;
+  image: string | null;
+}
+
+export interface DiscountProductGroup {
+  id: string;
+  title: string;
+  brand: string;
+  categoryName: string;
+  image: string | null;
+  variants: DiscountVariant[];
+}
+
+export interface DiscountCatalog {
+  groups: DiscountProductGroup[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  totalGroups: number;
+  totalVariants: number;
+}
+
+export interface StorefrontAnnouncement {
+  id: string;
+  type: string;
+  text: string;
+  visible: boolean;
+}
+
+export interface StorefrontAnnouncementCatalog {
+  template: string;
+  announcements: StorefrontAnnouncement[];
 }

@@ -76,6 +76,35 @@ export const updateVariantSchema = z.object({
   keepImages: z.array(z.string()).max(5).optional().default([]),
 });
 
+export const updateVariantDiscountSchema = z
+  .object({
+    actualPrice: z
+      .number()
+      .min(0, "Actual price must be 0 or more.")
+      .max(99_999_999.99, "Actual price is too large.")
+      .optional(),
+    sellingPrice: z
+      .number()
+      .min(0, "Selling price must be 0 or more.")
+      .max(99_999_999.99, "Selling price is too large.")
+      .optional(),
+    discountPercent: z
+      .number()
+      .min(0, "Discount must be 0 or more.")
+      .max(100, "Discount cannot exceed 100%.")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.actualPrice !== undefined ||
+      data.sellingPrice !== undefined ||
+      data.discountPercent !== undefined,
+    {
+      message: "Enter a price or discount.",
+      path: ["actualPrice"],
+    },
+  );
+
 const bulkProductIds = z
   .array(z.string().min(1))
   .min(1, "Select at least one product.")

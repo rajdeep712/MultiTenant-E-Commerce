@@ -71,7 +71,9 @@ interface OrderItemLine {
   image: string | null;
   quantity: number;
   unitPrice: number;
+  actualPrice: number;
   total: number;
+  discountAmount: number;
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
@@ -97,6 +99,7 @@ interface OrderDetail {
   canReturn: boolean;
   canCancel: boolean;
   notes: string | null;
+  couponCode: string | null;
   store: { name: string; slug: string; logo: string | null };
   items: OrderItemLine[];
   refund: BuyerRefund | null;
@@ -188,6 +191,8 @@ const formatDateTime = (value: string) =>
     timeZone: TIME_ZONE,
   });
 
+const roundMoney = (value: number) => Math.round(value * 100) / 100;
+
 const copyValue = async (value: string) => {
   try {
     await navigator.clipboard.writeText(value);
@@ -229,6 +234,35 @@ function DetailRow({
             <Copy className="h-3 w-3" />
           </button>
         )}
+      </span>
+    </div>
+  );
+}
+
+function PriceLine({
+  label,
+  value,
+  tone = "default",
+  strike = false,
+}: {
+  label: string;
+  value: string;
+  tone?: "default" | "muted" | "positive";
+  strike?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className="text-muted-foreground">{label}</span>
+      <span
+        className={`${
+          tone === "positive"
+            ? "text-emerald-600"
+            : tone === "muted"
+              ? "text-muted-foreground"
+              : "text-foreground"
+        } ${strike ? "line-through" : ""}`}
+      >
+        {value}
       </span>
     </div>
   );
@@ -714,121 +748,186 @@ export function AccountOrderDetailPage() {
               </div>
 
               <div className="divide-y divide-border">
-                {order.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col gap-3 p-4 sm:flex-row"
-                  >
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
-                      {item.image ? (
-                        <img
-                          src={toHttps(item.image) ?? ""}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Package className="h-4 w-4 text-muted-foreground" />
-                      )}
-                    </div>
+                {order.items.map((item) => {
+                  const mrpTotal = roundMoney(
+                    Math.max(item.actualPrice, item.unitPrice) * item.quantity,
+                  );
+                  const productDiscount = Math.max(
+                    0,
+                    roundMoney(mrpTotal - item.total),
+                  );
+                  const hasProductDiscount = productDiscount > 0.009;
+                  const hasCouponDiscount = item.discountAmount > 0.009;
+                  const finalTotal = Math.max(
+                    0,
+                    roundMoney(item.total - item.discountAmount),
+                  );
 
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{item.name}</p>
-                      {item.variantName && (
-                        <p className="text-[11px] text-muted-foreground">
-                          {item.variantName}
-                        </p>
-                      )}
-                      {item.sku && (
-                        <p className="font-mono text-[10px] text-muted-foreground">
-                          SKU {item.sku}
-                        </p>
-                      )}
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        Qty {item.quantity} × {formatINR(item.unitPrice)}
-                      </p>
-                      <p className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                        <CalendarClock className="h-3 w-3" />
-                        {item.returnPeriodDays > 0
-                          ? item.returnDeadline
-                            ? `${item.returnPeriodDays}-day return period · return by ${formatDate(
-                                item.returnDeadline,
-                              )}`
-                            : `${item.returnPeriodDays}-day return window starts after delivery`
-                          : "Non-returnable"}
-                      </p>
-                      {item.refund && (
-                        <p
-                          className={`mt-0.5 flex items-center gap-1 text-[10px] ${
-                            item.refund.status === "SUCCESS"
-                              ? "text-emerald-700"
-                              : item.refund.status === "FAILED" ||
-                                  item.refund.status === "CANCELLED"
-                                ? "text-destructive"
-                                : "text-amber-700"
-                          }`}
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          {REFUND_COPY[item.refund.status] ??
-                            item.refund.status}
-                          {` · ${formatINR(item.refund.amount)}`}
-                          {item.refund.completedAt
-                            ? ` · ${formatDate(item.refund.completedAt)}`
-                            : item.refund.requestedAt
-                              ? ` · requested ${formatDate(item.refund.requestedAt)}`
-                              : ""}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 flex-col items-end justify-start gap-2">
-                      <p className="text-sm font-semibold">
-                        {formatINR(item.total)}
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={!itemReturnOpen(item) || returning}
-                        onClick={() => openReturn(item)}
-                        className="cursor-pointer rounded-full disabled:cursor-not-allowed"
-                      >
-                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                        {itemReturnLabel(item)}
-                      </Button>
-                      {order.status === "DELIVERED" && item.slug &&
-                        (item.reviewed ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled
-                            className="cursor-not-allowed rounded-full opacity-60"
-                          >
-                            <Star className="mr-1.5 h-3.5 w-3.5" />
-                            Reviewed
-                          </Button>
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col gap-3 p-4 sm:flex-row"
+                    >
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
+                        {item.image ? (
+                          <img
+                            src={toHttps(item.image) ?? ""}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
                         ) : (
-                          <Button
-                            asChild
-                            size="sm"
-                            variant="outline"
-                            className="cursor-pointer rounded-full"
+                          <Package className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">{item.name}</p>
+                        {item.variantName && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {item.variantName}
+                          </p>
+                        )}
+                        {item.sku && (
+                          <p className="font-mono text-[10px] text-muted-foreground">
+                            SKU {item.sku}
+                          </p>
+                        )}
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Qty {item.quantity} × {formatINR(item.unitPrice)}
+                        </p>
+
+                        <div className="mt-2 max-w-xs rounded-lg border border-border/60 bg-muted/20 px-2.5 py-1.5 text-[10px]">
+                          <PriceLine
+                            label="MRP"
+                            value={formatINR(mrpTotal)}
+                            tone="muted"
+                            strike={hasProductDiscount}
+                          />
+                          {hasProductDiscount && (
+                            <PriceLine
+                              label="Product discount"
+                              value={`− ${formatINR(productDiscount)}`}
+                              tone="positive"
+                            />
+                          )}
+                          <PriceLine
+                            label={
+                              hasCouponDiscount
+                                ? "Price before coupon"
+                                : "Item subtotal"
+                            }
+                            value={formatINR(item.total)}
+                          />
+                          {hasCouponDiscount && (
+                            <PriceLine
+                              label={`Coupon${
+                                order.couponCode ? ` ${order.couponCode}` : ""
+                              }`}
+                              value={`− ${formatINR(item.discountAmount)}`}
+                              tone="positive"
+                            />
+                          )}
+                          <div className="mt-1 flex items-center justify-between gap-4 border-t border-border/60 pt-1">
+                            <span className="font-medium text-foreground">
+                              Item total
+                            </span>
+                            <span className="font-semibold text-foreground">
+                              {formatINR(finalTotal)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <p className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                          <CalendarClock className="h-3 w-3" />
+                          {item.returnPeriodDays > 0
+                            ? item.returnDeadline
+                              ? `${item.returnPeriodDays}-day return period · return by ${formatDate(
+                                  item.returnDeadline,
+                                )}`
+                              : `${item.returnPeriodDays}-day return window starts after delivery`
+                            : "Non-returnable"}
+                        </p>
+                        {item.refund && (
+                          <p
+                            className={`mt-0.5 flex items-center gap-1 text-[10px] ${
+                              item.refund.status === "SUCCESS"
+                                ? "text-emerald-700"
+                                : item.refund.status === "FAILED" ||
+                                    item.refund.status === "CANCELLED"
+                                  ? "text-destructive"
+                                  : "text-amber-700"
+                            }`}
                           >
-                            <Link
-                              href={
-                                isTenant
-                                  ? `/store/${order.store.slug}/products/${item.slug}?review=1`
-                                  : `/products/${item.slug}?review=1`
-                              }
+                            <RotateCcw className="h-3 w-3" />
+                            {REFUND_COPY[item.refund.status] ??
+                              item.refund.status}
+                            {` · ${formatINR(item.refund.amount)}`}
+                            {item.refund.completedAt
+                              ? ` · ${formatDate(item.refund.completedAt)}`
+                              : item.refund.requestedAt
+                                ? ` · requested ${formatDate(item.refund.requestedAt)}`
+                                : ""}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end justify-start gap-2">
+                        <div className="text-right">
+                          <p className="text-sm font-semibold">
+                            {formatINR(finalTotal)}
+                          </p>
+                          {hasCouponDiscount && (
+                            <p className="text-[10px] text-muted-foreground line-through">
+                              {formatINR(item.total)}
+                            </p>
+                          )}
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!itemReturnOpen(item) || returning}
+                          onClick={() => openReturn(item)}
+                          className="cursor-pointer rounded-full disabled:cursor-not-allowed"
+                        >
+                          <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                          {itemReturnLabel(item)}
+                        </Button>
+                        {order.status === "DELIVERED" && item.slug &&
+                          (item.reviewed ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled
+                              className="cursor-not-allowed rounded-full opacity-60"
                             >
                               <Star className="mr-1.5 h-3.5 w-3.5" />
-                              Rate this
-                            </Link>
-                          </Button>
-                        ))}
+                              Reviewed
+                            </Button>
+                          ) : (
+                            <Button
+                              asChild
+                              size="sm"
+                              variant="outline"
+                              className="cursor-pointer rounded-full"
+                            >
+                              <Link
+                                href={
+                                  isTenant
+                                    ? `/store/${order.store.slug}/products/${item.slug}?review=1`
+                                    : `/products/${item.slug}?review=1`
+                                }
+                              >
+                                <Star className="mr-1.5 h-3.5 w-3.5" />
+                                Rate this
+                              </Link>
+                            </Button>
+                          ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="space-y-1.5 border-t border-border px-5 py-4">
@@ -838,7 +937,10 @@ export function AccountOrderDetailPage() {
                 </div>
                 {order.breakdown.discount > 0 && (
                   <div className="flex justify-between text-[11px] text-emerald-600">
-                    <span>Discount</span>
+                    <span>
+                      Coupon discount
+                      {order.couponCode ? ` (${order.couponCode})` : ""}
+                    </span>
                     <span>− {formatINR(order.breakdown.discount)}</span>
                   </div>
                 )}

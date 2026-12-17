@@ -87,6 +87,37 @@ function InfoRow({
   );
 }
 
+function BreakdownLine({
+  label,
+  value,
+  tone = "default",
+  strike = false,
+}: {
+  label: string;
+  value: string;
+  tone?: "default" | "muted" | "positive";
+  strike?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className="text-muted-foreground">{label}</span>
+      <span
+        className={`${
+          tone === "positive"
+            ? "text-emerald-600"
+            : tone === "muted"
+              ? "text-muted-foreground"
+              : "text-foreground"
+        } ${strike ? "line-through" : ""}`}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+const roundMoney = (value: number) => Math.round(value * 100) / 100;
+
 export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
   const order = useWidget<OrderDetail>(`/dashboard/orders/${orderNumber}`);
   const { run, isBusy, busyAction } = useOrderActions(order.retry);
@@ -146,7 +177,14 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
     { label: "Tax", value: data.taxAmount },
     { label: "Shipping", value: data.shippingAmount },
     ...(data.discountAmount > 0
-      ? [{ label: "Discount", value: -data.discountAmount }]
+      ? [
+          {
+            label: data.couponCode
+              ? `Coupon discount (${data.couponCode})`
+              : "Coupon discount",
+            value: -data.discountAmount,
+          },
+        ]
       : []),
   ];
 
@@ -284,72 +322,126 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                     Product
                   </th>
                   <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Unit price
+                    Price breakdown
                   </th>
                   <th className="p-3 text-center text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                     Qty
                   </th>
                   <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Total
+                    Final total
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="border-b border-border/50 last:border-0"
-                  >
-                    <td className="p-3">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
-                          {item.image ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              className="h-full w-full object-cover"
+                {data.items.map((item) => {
+                  const mrpTotal = roundMoney(
+                    Math.max(item.actualPrice, item.unitPrice) * item.quantity,
+                  );
+                  const productDiscount = Math.max(
+                    0,
+                    roundMoney(mrpTotal - item.total),
+                  );
+                  const hasProductDiscount = productDiscount > 0.009;
+                  const hasCouponDiscount = item.discountAmount > 0.009;
+                  const finalTotal = Math.max(
+                    0,
+                    roundMoney(item.total - item.discountAmount),
+                  );
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className="border-b border-border/50 last:border-0"
+                    >
+                      <td className="p-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
+                            {item.image ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <Package className="h-4 w-4 text-muted-foreground" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="line-clamp-2 text-xs font-medium text-foreground">
+                              {item.productTitle ?? item.name}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {item.brand ? `${item.brand} · ` : ""}
+                              {item.sku ?? "—"}
+                              {item.returnPeriodDays > 0
+                                ? ` · ${item.returnPeriodDays}-day return`
+                                : " · non-returnable"}
+                            </p>
+                            {item.refund && (
+                              <span
+                                className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-medium ring-1 ring-inset ${refundStatusClass(item.refund.status)}`}
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                {item.refund.status === "SUCCESS"
+                                  ? "Refunded"
+                                  : titleCase(item.refund.status)}{" "}
+                                {formatCurrency(item.refund.amount)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="p-3 text-[10px]">
+                        <div className="min-w-[190px] space-y-0.5">
+                          <BreakdownLine
+                            label="MRP"
+                            value={formatCurrency(mrpTotal)}
+                            tone="muted"
+                            strike={hasProductDiscount}
+                          />
+                          {hasProductDiscount && (
+                            <BreakdownLine
+                              label="Product discount"
+                              value={`− ${formatCurrency(productDiscount)}`}
+                              tone="positive"
                             />
-                          ) : (
-                            <Package className="h-4 w-4 text-muted-foreground" />
+                          )}
+                          <BreakdownLine
+                            label={
+                              hasCouponDiscount
+                                ? "Price before coupon"
+                                : "Item subtotal"
+                            }
+                            value={formatCurrency(item.total)}
+                          />
+                          {hasCouponDiscount && (
+                            <BreakdownLine
+                              label={`Coupon${
+                                data.couponCode ? ` ${data.couponCode}` : ""
+                              }`}
+                              value={`− ${formatCurrency(item.discountAmount)}`}
+                              tone="positive"
+                            />
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <p className="line-clamp-2 text-xs font-medium text-foreground">
-                            {item.productTitle ?? item.name}
+                      </td>
+                      <td className="p-3 text-center text-xs text-foreground">
+                        {item.quantity}
+                      </td>
+                      <td className="p-3 text-right">
+                        <p className="text-xs font-semibold text-foreground">
+                          {formatCurrency(finalTotal)}
+                        </p>
+                        {hasCouponDiscount && (
+                          <p className="text-[10px] text-muted-foreground line-through">
+                            {formatCurrency(item.total)}
                           </p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {item.brand ? `${item.brand} · ` : ""}
-                            {item.sku ?? "—"}
-                            {item.returnPeriodDays > 0
-                              ? ` · ${item.returnPeriodDays}-day return`
-                              : " · non-returnable"}
-                          </p>
-                          {item.refund && (
-                            <span
-                              className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-medium ring-1 ring-inset ${refundStatusClass(item.refund.status)}`}
-                            >
-                              <RotateCcw className="h-2.5 w-2.5" />
-                              {item.refund.status === "SUCCESS"
-                                ? "Refunded"
-                                : titleCase(item.refund.status)}{" "}
-                              {formatCurrency(item.refund.amount)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-3 text-xs text-foreground">
-                      {formatCurrency(item.unitPrice)}
-                    </td>
-                    <td className="p-3 text-center text-xs text-foreground">
-                      {item.quantity}
-                    </td>
-                    <td className="p-3 text-right text-xs font-semibold text-foreground">
-                      {formatCurrency(item.total)}
-                    </td>
-                  </tr>
-                ))}
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -465,7 +465,9 @@ export interface OrderDetailItem {
   image: string | null;
   quantity: number;
   unitPrice: number;
+  actualPrice: number;
   total: number;
+  discountAmount: number;
   returnPeriodDays: number;
   refund: OrderRefundDetail | null;
 }
@@ -518,6 +520,7 @@ export interface OrderDetail {
   taxAmount: number;
   shippingAmount: number;
   discountAmount: number;
+  couponCode: string | null;
   totalAmount: number;
   currency: string;
   notes: string | null;
@@ -688,6 +691,7 @@ const orderDetailSelect = {
   taxAmount: true,
   shippingAmount: true,
   discountAmount: true,
+  couponCode: true,
   totalAmount: true,
   currency: true,
   notes: true,
@@ -738,17 +742,30 @@ const orderDetailSelect = {
       orderItemId: true,
     },
   },
+  checkout: {
+    select: {
+      items: {
+        select: {
+          variantId: true,
+          actualPrice: true,
+        },
+      },
+    },
+  },
   items: {
     select: {
       id: true,
+      variantId: true,
       quantity: true,
       unitPrice: true,
       total: true,
+      discountAmount: true,
       returnPeriodDays: true,
       variant: {
         select: {
           name: true,
           sku: true,
+          actualPrice: true,
           images: {
             select: { url: true, isCover: true },
             orderBy: { isCover: "desc" as const },
@@ -871,6 +888,15 @@ const serializeOrderDetail = (
         itemRefund,
       ]),
   );
+  const checkoutActualPrices = new Map<string, number>();
+  for (const item of order.checkout?.items ?? []) {
+    if (item.variantId) {
+      checkoutActualPrices.set(
+        item.variantId,
+        round2(Number(item.actualPrice)),
+      );
+    }
+  }
 
   return ({
   id: order.orderNumber,
@@ -888,6 +914,7 @@ const serializeOrderDetail = (
   taxAmount: round2(Number(order.taxAmount)),
   shippingAmount: round2(Number(order.shippingAmount)),
   discountAmount: round2(Number(order.discountAmount)),
+  couponCode: order.couponCode,
   totalAmount: round2(Number(order.totalAmount)),
   currency: order.currency,
   notes: order.notes,
@@ -926,7 +953,13 @@ const serializeOrderDetail = (
       image: item.variant?.images[0]?.url ?? null,
       quantity: item.quantity,
       unitPrice: round2(Number(item.unitPrice)),
+      actualPrice:
+        (item.variantId
+          ? checkoutActualPrices.get(item.variantId)
+          : undefined) ??
+        round2(Number(item.variant?.actualPrice ?? item.unitPrice)),
       total: round2(Number(item.total)),
+      discountAmount: round2(Number(item.discountAmount)),
       returnPeriodDays: item.returnPeriodDays,
       refund: itemRefund ? serializeRefundDetail(itemRefund) : null,
     };

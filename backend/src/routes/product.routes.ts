@@ -4,6 +4,10 @@ import { dashboardGuard } from "../middleware/dashboard.middleware.js";
 import { productUpload } from "../configs/multerProduct.js";
 import { bulkImportUpload } from "../configs/multerBulkImport.js";
 import {
+  getDiscountsController,
+  updateVariantDiscountController,
+} from "../controllers/discount.controller.js";
+import {
   archiveProductsController,
   createProductController,
   deleteProductsController,
@@ -32,6 +36,19 @@ const productRouter = Router();
 
 // The guard goes on each route only. A router-level `use` would also run for
 // every other /api/dashboard/* request that this router does not handle.
+productRouter.get(
+  "/discounts",
+  authenticate,
+  dashboardGuard,
+  getDiscountsController,
+);
+productRouter.patch(
+  "/discounts/variants/:variantId",
+  authenticate,
+  dashboardGuard,
+  updateVariantDiscountController,
+);
+
 productRouter.get("/products", authenticate, dashboardGuard, getProductsController);
 productRouter.get(
   "/products/options",

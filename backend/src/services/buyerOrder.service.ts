@@ -17,7 +17,9 @@ export interface BuyerOrderItem {
   image: string | null;
   quantity: number;
   unitPrice: number;
+  actualPrice: number;
   total: number;
+  discountAmount: number;
   returnPeriodDays: number;
   returnDeadline: string | null;
   canReturn: boolean;
@@ -215,6 +217,7 @@ export const getBuyerOrders = async (
               select: {
                 name: true,
                 sku: true,
+                actualPrice: true,
                 productGroup: { select: { id: true, title: true, slug: true } },
                 images: {
                   orderBy: { isCover: "desc" },
@@ -321,7 +324,11 @@ export const getBuyerOrders = async (
           image: item.variant?.images[0]?.url ?? null,
           quantity: item.quantity,
           unitPrice: round2(Number(item.unitPrice)),
+          actualPrice: round2(
+            Number(item.variant?.actualPrice ?? item.unitPrice),
+          ),
           total: round2(Number(item.total)),
+          discountAmount: round2(Number(item.discountAmount)),
           returnPeriodDays: item.returnPeriodDays,
           returnDeadline: itemReturnDeadline(
             order.deliveredAt,
@@ -377,6 +384,7 @@ export interface BuyerOrderRefundDetail {
 }
 
 export interface BuyerOrderDetail extends BuyerOrder {
+  couponCode: string | null;
   payment: BuyerOrderPayment;
   breakdown: {
     subtotal: number;
@@ -540,6 +548,7 @@ export const getBuyerOrderDetail = async (
             select: {
               name: true,
               sku: true,
+              actualPrice: true,
               productGroup: { select: { id: true, title: true, slug: true } },
               images: {
                 orderBy: { isCover: "desc" },
@@ -556,6 +565,12 @@ export const getBuyerOrderDetail = async (
           status: true,
           cashfreeOrderId: true,
           paidAt: true,
+          items: {
+            select: {
+              variantId: true,
+              actualPrice: true,
+            },
+          },
           payments: {
             orderBy: { createdAt: "desc" },
             take: 1,
@@ -607,6 +622,15 @@ export const getBuyerOrderDetail = async (
     (order.status === "PENDING" || order.status === "PROCESSING") &&
     order.paymentStatus === "PAID";
   const now = Date.now();
+  const checkoutActualPrices = new Map<string, number>();
+  for (const item of order.checkout?.items ?? []) {
+    if (item.variantId) {
+      checkoutActualPrices.set(
+        item.variantId,
+        round2(Number(item.actualPrice)),
+      );
+    }
+  }
 
   const payment = order.checkout?.payments[0];
 
@@ -628,6 +652,7 @@ export const getBuyerOrderDetail = async (
     cancelledBy: order.cancelledBy,
     cancelledAt: order.cancelledAt?.toISOString() ?? null,
     notes: order.notes,
+    couponCode: order.couponCode,
     shippingAddress:
       order.shippingAddress && typeof order.shippingAddress === "object"
         ? (order.shippingAddress as Record<string, unknown>)
@@ -689,7 +714,13 @@ export const getBuyerOrderDetail = async (
       image: item.variant?.images[0]?.url ?? null,
       quantity: item.quantity,
       unitPrice: round2(Number(item.unitPrice)),
+      actualPrice:
+        (item.variantId
+          ? checkoutActualPrices.get(item.variantId)
+          : undefined) ??
+        round2(Number(item.variant?.actualPrice ?? item.unitPrice)),
       total: round2(Number(item.total)),
+      discountAmount: round2(Number(item.discountAmount)),
       returnPeriodDays: item.returnPeriodDays,
       returnDeadline: itemReturnDeadline(
         order.deliveredAt,

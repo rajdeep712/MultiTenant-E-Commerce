@@ -398,6 +398,7 @@ const orderDetailSelect = {
     taxAmount: true,
     shippingAmount: true,
     discountAmount: true,
+    couponCode: true,
     totalAmount: true,
     currency: true,
     notes: true,
@@ -448,17 +449,30 @@ const orderDetailSelect = {
             orderItemId: true,
         },
     },
+    checkout: {
+        select: {
+            items: {
+                select: {
+                    variantId: true,
+                    actualPrice: true,
+                },
+            },
+        },
+    },
     items: {
         select: {
             id: true,
+            variantId: true,
             quantity: true,
             unitPrice: true,
             total: true,
+            discountAmount: true,
             returnPeriodDays: true,
             variant: {
                 select: {
                     name: true,
                     sku: true,
+                    actualPrice: true,
                     images: {
                         select: { url: true, isCover: true },
                         orderBy: { isCover: "desc" },
@@ -548,6 +562,12 @@ const serializeOrderDetail = (order) => {
         itemRefund.orderItemId,
         itemRefund,
     ]));
+    const checkoutActualPrices = new Map();
+    for (const item of order.checkout?.items ?? []) {
+        if (item.variantId) {
+            checkoutActualPrices.set(item.variantId, round2(Number(item.actualPrice)));
+        }
+    }
     return ({
         id: order.orderNumber,
         orderNumber: order.orderNumber,
@@ -564,6 +584,7 @@ const serializeOrderDetail = (order) => {
         taxAmount: round2(Number(order.taxAmount)),
         shippingAmount: round2(Number(order.shippingAmount)),
         discountAmount: round2(Number(order.discountAmount)),
+        couponCode: order.couponCode,
         totalAmount: round2(Number(order.totalAmount)),
         currency: order.currency,
         notes: order.notes,
@@ -601,7 +622,12 @@ const serializeOrderDetail = (order) => {
                 image: item.variant?.images[0]?.url ?? null,
                 quantity: item.quantity,
                 unitPrice: round2(Number(item.unitPrice)),
+                actualPrice: (item.variantId
+                    ? checkoutActualPrices.get(item.variantId)
+                    : undefined) ??
+                    round2(Number(item.variant?.actualPrice ?? item.unitPrice)),
                 total: round2(Number(item.total)),
+                discountAmount: round2(Number(item.discountAmount)),
                 returnPeriodDays: item.returnPeriodDays,
                 refund: itemRefund ? serializeRefundDetail(itemRefund) : null,
             };

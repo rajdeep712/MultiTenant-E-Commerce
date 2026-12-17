@@ -50,6 +50,10 @@ import {
   getDesignController,
   saveDesignController,
 } from "../controllers/design.controller.js";
+import {
+  getAnnouncementsController,
+  updateAnnouncementController,
+} from "../controllers/announcement.controller.js";
 
 const dashboardRouter = Router();
 
@@ -61,6 +65,11 @@ dashboardRouter.use(authenticate, dashboardGuard);
 
 dashboardRouter.get("/design", getDesignController);
 dashboardRouter.patch("/design", saveDesignController);
+dashboardRouter.get("/announcements", getAnnouncementsController);
+dashboardRouter.patch(
+  "/announcements/:announcementId",
+  updateAnnouncementController,
+);
 dashboardRouter.get("/settlements", getSettlementsController);
 dashboardRouter.get(
   "/settlements/:settlementId",
