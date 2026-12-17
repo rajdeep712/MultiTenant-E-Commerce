@@ -34,7 +34,7 @@ export interface JSONCombine {
     MANUFACTURER_INFO: Record<string, any> | null;
     WARRANTY: Record<string, any> | null;
     has_variants: boolean;
-    REVIEWS: JSONReview[];
+    REVIEWS?: JSONReview[];
 }
 
 /**
@@ -62,6 +62,7 @@ export interface JSONDetails {
     NAME: string;
     ACTUAL_PRICE: string | number;
     DISCOUNTED_PRICE: string | number;
+    returnPeriodDays?: number | string | null;
     VARIANT_VALUE: string | null;
     SPECIFICATIONS: Record<string, any> | null;
     IMAGES: JSONImage[];

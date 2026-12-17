@@ -14,7 +14,8 @@ const { default: prisma } = await import('../../src/db/prisma.js');
 
 // Constants
 const STORE_ID = 'cmrcfnnk2000bug5qpokmx158';
-const BASE_DATA_DIR = path.join(process.cwd(), 'DATA');
+const BASE_DATA_DIR = path.join(__dirname, 'DATA');
+const CATEGORY_FILTER = process.argv[2]?.trim().toLowerCase();
 
 async function main() {
     const stats: ImportStats = { imported: 0, skipped: 0, failed: 0 };
@@ -40,6 +41,10 @@ async function main() {
 
         // 5. Sequentially parse & import products
         for (const { productPath, categoryName } of folders) {
+            if (CATEGORY_FILTER && categoryName.toLowerCase() !== CATEGORY_FILTER) {
+                continue;
+            }
+
             const loadedProduct = await loadProductFolder(productPath, categoryName);
             if (!loadedProduct) {
                 stats.failed++;

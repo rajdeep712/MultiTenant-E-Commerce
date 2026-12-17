@@ -69,6 +69,12 @@ export class ProductImporter {
                     const sellingPriceParsed = typeof variantData.DISCOUNTED_PRICE === 'string'
                         ? parseFloat(variantData.DISCOUNTED_PRICE.replace(/[^0-9.]/g, ''))
                         : variantData.DISCOUNTED_PRICE;
+                    const returnPeriodCandidate = variantData.returnPeriodDays === null || variantData.returnPeriodDays === undefined || variantData.returnPeriodDays === ''
+                        ? NaN
+                        : Number(variantData.returnPeriodDays);
+                    const returnPeriodDays = [0, 7, 14].includes(returnPeriodCandidate)
+                        ? returnPeriodCandidate
+                        : 7;
                     const createdVariant = await tx.productVariant.create({
                         data: {
                             productGroupId: createdProductGroup.id,
@@ -77,6 +83,7 @@ export class ProductImporter {
                             variantValue: variantData.VARIANT_VALUE,
                             actualPrice: new Prisma.Decimal(isNaN(actualPriceParsed) ? 0 : actualPriceParsed),
                             sellingPrice: new Prisma.Decimal(isNaN(sellingPriceParsed) ? 0 : sellingPriceParsed),
+                            returnPeriodDays,
                             specifications: variantData.SPECIFICATIONS ?? undefined,
                             status: ProductStatus.PUBLISHED,
                             variantStatus: VariantStatus.IN_STOCK // Schema inventory default setting
