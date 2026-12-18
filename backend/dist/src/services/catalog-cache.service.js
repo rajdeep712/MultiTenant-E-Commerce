@@ -1,110 +1,82 @@
-import prisma from "../db/prisma.js";
-import { cacheDel, cacheGetNumber, cacheIncr, cacheKey, cacheSetNumber, } from "../lib/cache.js";
+import { cacheDel, cacheKey, cacheMarkSoftStale, } from "../lib/cache.js";
+import { revalidateCatalogTags } from "./revalidate.service.js";
+import { syncStoreToSearch } from "./search-sync.service.js";
 export const CACHE_TTL = {
-    group: 15 * 60,
-    detail: 15 * 60,
-    store: 15 * 60,
-    list: 15 * 60,
-    page: 10 * 60,
+    entity: 60 * 60 * 24 * 30,
+    aggregate: 60 * 60 * 24,
+    aggregateFresh: 5 * 60,
     home: 5 * 60,
-    search: 5 * 60,
+    store: 60 * 60 * 24 * 30,
 };
 export const catalogKeys = {
-    group: (storeId, groupId) => cacheKey("group", storeId, groupId),
-    storefrontProduct: (storeId, groupId) => cacheKey("sf-product", storeId, groupId),
-    detail: (storeId, groupId) => cacheKey("detail", storeId, groupId),
-    storefrontDetail: (storeId, groupId) => cacheKey("sf-detail", storeId, groupId),
-    groupStore: (groupId) => cacheKey("group-store", groupId),
+    group: (groupId) => cacheKey("group", groupId),
+    detail: (groupId) => cacheKey("detail", groupId),
     groupSlug: (slug) => cacheKey("group-slug", slug),
+    topReviews: (groupId) => cacheKey("reviews-top", groupId),
+    reviewsPage: (groupId, offset, limit) => cacheKey("reviews-page", groupId, offset, limit),
+    storefrontProduct: (storeId, groupId) => cacheKey("sf-product", storeId, groupId),
+    storefrontDetail: (storeId, groupId) => cacheKey("sf-detail", storeId, groupId),
     storeById: (storeId) => cacheKey("store-id", storeId),
     storeBySlug: (slug) => cacheKey("store-slug", slug),
     storefrontHome: (storeId) => cacheKey("sf-home", storeId),
-    storefrontIds: (version, storeId) => cacheKey("list-sf", version, storeId),
-    marketplaceList: (version, userScope, storeId, sort, filterHash) => cacheKey("list-mp", version, userScope, storeId, sort, filterHash),
-    marketplacePage: (version, userScope, storeId, sort, filterHash, cursorHash) => cacheKey("page-mp", version, userScope, storeId, sort, filterHash, cursorHash),
+    storefrontIds: (storeId) => cacheKey("list-sf", storeId),
+    marketplaceFeedPage: (cursorKey) => cacheKey("mp-feed", cursorKey),
     home: () => cacheKey("home"),
     topProducts: () => cacheKey("top-products"),
     sellerStates: () => cacheKey("seller-states"),
-    search: (version, hash) => cacheKey("search", version, hash),
-    globalVersion: () => cacheKey("version-global"),
-    storeVersion: (storeId) => cacheKey("version-store", storeId),
+    categoryNames: () => cacheKey("category-names"),
+    searchResults: (signature) => cacheKey("search-results", signature),
+    searchSuggest: (signature) => cacheKey("search-suggest", signature),
 };
-const initVersion = async (key) => {
-    const current = await cacheGetNumber(key);
-    if (current != null)
-        return current;
-    const value = Date.now();
-    await cacheSetNumber(key, value);
-    return value;
+export const catalogTags = {
+    product: (slug) => `marketplace:product:${slug}`,
+    productReviews: (slug) => `marketplace:product:${slug}:reviews`,
+    products: () => "marketplace:products",
+    home: () => "marketplace:home",
+    store: (slug) => `store:${slug}`,
+    storeProducts: (slug) => `store:${slug}:products`,
 };
-export const getGlobalCatalogVersion = () => initVersion(catalogKeys.globalVersion());
-export const getStoreCatalogVersion = (storeId) => initVersion(catalogKeys.storeVersion(storeId));
-export const bumpGlobalCatalogVersion = async () => {
-    const next = await cacheIncr(catalogKeys.globalVersion());
-    if (next != null) {
-        await cacheSetNumber(catalogKeys.globalVersion(), next);
-    }
-};
-export const bumpStoreCatalogVersion = async (storeId) => {
-    const key = catalogKeys.storeVersion(storeId);
-    const next = await cacheIncr(key);
-    if (next != null) {
-        await cacheSetNumber(key, next);
-    }
-};
-const deleteProductKeys = async (storeId, groupId, slug) => {
-    await cacheDel(catalogKeys.group(storeId, groupId), catalogKeys.storefrontProduct(storeId, groupId), catalogKeys.detail(storeId, groupId), catalogKeys.storefrontDetail(storeId, groupId), catalogKeys.groupStore(groupId), ...(slug ? [catalogKeys.groupSlug(slug)] : []));
-};
-export const invalidateProductGroup = async (input) => {
-    await deleteProductKeys(input.storeId, input.groupId, input.slug);
+export const invalidateStoreCatalog = async (storeId, slug) => {
     await Promise.all([
-        bumpGlobalCatalogVersion(),
-        bumpStoreCatalogVersion(input.storeId),
-        cacheDel(catalogKeys.home(), catalogKeys.topProducts(), catalogKeys.storefrontHome(input.storeId)),
+        cacheDel(catalogKeys.storefrontHome(storeId), catalogKeys.storefrontIds(storeId)),
+        cacheMarkSoftStale(catalogKeys.home()),
+        cacheMarkSoftStale(catalogKeys.topProducts()),
+        cacheDel(catalogKeys.marketplaceFeedPage("first")),
     ]);
-};
-export const invalidateProductGroups = async (storeId, groups) => {
-    if (groups.length === 0)
-        return;
-    await Promise.all(groups.map((group) => deleteProductKeys(storeId, group.groupId, group.slug)));
-    await Promise.all([
-        bumpGlobalCatalogVersion(),
-        bumpStoreCatalogVersion(storeId),
-        cacheDel(catalogKeys.home(), catalogKeys.topProducts(), catalogKeys.storefrontHome(storeId)),
-    ]);
-};
-export const invalidateProductGroupById = async (groupId, slug) => {
-    const group = await prisma.productGroup.findUnique({
-        where: { id: groupId },
-        select: { storeId: true, slug: true },
-    });
-    if (!group) {
-        await cacheDel(catalogKeys.groupStore(groupId));
-        return;
-    }
-    await invalidateProductGroup({
-        storeId: group.storeId,
-        groupId,
-        slug: slug ?? group.slug,
-    });
-};
-export const invalidateStoreCatalog = async (storeId) => {
-    await Promise.all([
-        bumpGlobalCatalogVersion(),
-        bumpStoreCatalogVersion(storeId),
-        cacheDel(catalogKeys.home(), catalogKeys.topProducts(), catalogKeys.storefrontHome(storeId)),
+    revalidateCatalogTags([
+        catalogTags.products(),
+        catalogTags.home(),
+        ...(slug ? [catalogTags.storeProducts(slug)] : []),
     ]);
 };
 export const invalidateStore = async (input) => {
     await Promise.all([
-        cacheDel(catalogKeys.storeById(input.storeId), ...(input.slug ? [catalogKeys.storeBySlug(input.slug)] : []), catalogKeys.storefrontHome(input.storeId), catalogKeys.home(), catalogKeys.topProducts(), catalogKeys.sellerStates()),
-        bumpGlobalCatalogVersion(),
-        bumpStoreCatalogVersion(input.storeId),
+        cacheDel(catalogKeys.storeById(input.storeId), ...(input.slug ? [catalogKeys.storeBySlug(input.slug)] : []), catalogKeys.storefrontHome(input.storeId), catalogKeys.storefrontIds(input.storeId)),
+        cacheMarkSoftStale(catalogKeys.home()),
+        cacheMarkSoftStale(catalogKeys.topProducts()),
+        cacheMarkSoftStale(catalogKeys.sellerStates()),
+        cacheDel(catalogKeys.marketplaceFeedPage("first")),
+    ]);
+    void syncStoreToSearch(input.storeId).catch(() => undefined);
+    revalidateCatalogTags([
+        ...(input.slug
+            ? [catalogTags.store(input.slug), catalogTags.storeProducts(input.slug)]
+            : []),
+        catalogTags.home(),
     ]);
 };
 export const invalidateSellerStates = async () => {
-    await cacheDel(catalogKeys.sellerStates());
+    await Promise.all([
+        cacheMarkSoftStale(catalogKeys.sellerStates()),
+        cacheMarkSoftStale(catalogKeys.home()),
+    ]);
+    revalidateCatalogTags([catalogTags.home()]);
 };
 export const invalidateMarketplaceHome = async () => {
-    await cacheDel(catalogKeys.home(), catalogKeys.topProducts(), catalogKeys.sellerStates());
+    await Promise.all([
+        cacheMarkSoftStale(catalogKeys.home()),
+        cacheMarkSoftStale(catalogKeys.topProducts()),
+        cacheMarkSoftStale(catalogKeys.sellerStates()),
+    ]);
+    revalidateCatalogTags([catalogTags.home()]);
 };

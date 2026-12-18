@@ -1,15 +1,14 @@
-import { cookies } from "next/headers";
 import type {
   MarketplaceGroup,
-  MarketplaceGroupsBatch,
   MarketplaceHome,
   MarketplaceProductDetail,
   MarketplaceProductsPage,
   MarketplaceSellerStates,
   MarketplaceTopProducts,
 } from "@/lib/marketplace-types";
-import type { MarketplaceQuery } from "@/lib/marketplace-query";
-import { serializeQuery } from "@/lib/marketplace-query";
+import type { ProductReviewsPage } from "@/lib/review-types";
+import { searchStateToApiParams } from "@/lib/search-query";
+import type { SearchResponse, SearchState } from "@/lib/search-types";
 import type {
   StorefrontData,
   StorefrontProduct,
@@ -19,7 +18,7 @@ import type {
   StorefrontProductsBatch,
 } from "@/lib/storefront-types";
 
-const REVALIDATE_SECONDS = 60;
+const REVALIDATE_SECONDS = 3600;
 const BATCH_SIZE = 50;
 const API_REQUEST_TIMEOUT_MS = 4000;
 
@@ -54,23 +53,19 @@ const chunk = <T,>(items: T[], size: number): T[][] => {
 
 const uniqueIds = (ids: string[]): string[] => [...new Set(ids.filter(Boolean))];
 
-async function getAuthCookie(): Promise<string | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("accessToken")?.value;
-  return token ? `accessToken=${token}` : null;
-}
-
-async function serverGet<T>(path: string, tags: string[]): Promise<T | null> {
-  const authCookie = await getAuthCookie();
+async function serverGet<T>(
+  path: string,
+  tags: string[],
+  options: { noStore?: boolean } = {},
+): Promise<T | null> {
   const bases = resolvedApiBase ? [resolvedApiBase] : API_BASES;
 
   for (const base of bases) {
     try {
       const response = await fetch(
         `${base}${path}`,
-        authCookie
+        options.noStore
           ? {
-              headers: { Cookie: authCookie },
               cache: "no-store",
               signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS),
             }
@@ -90,35 +85,6 @@ async function serverGet<T>(path: string, tags: string[]): Promise<T | null> {
   }
 
   return null;
-}
-
-async function marketplaceGroupsByIds(
-  ids: string[],
-  tags: string[],
-): Promise<MarketplaceGroup[] | null> {
-  const unique = uniqueIds(ids);
-  if (unique.length === 0) return [];
-
-  const responses = await Promise.all(
-    chunk(unique, BATCH_SIZE).map((batch) =>
-      serverGet<MarketplaceGroupsBatch>(
-        `/marketplace/product-groups/batch?ids=${encodeURIComponent(batch.join(","))}`,
-        tags,
-      ),
-    ),
-  );
-  if (responses.some((response) => response === null)) return null;
-
-  const byId = new Map<string, MarketplaceGroup>();
-  for (const response of responses) {
-    for (const group of response?.groups ?? []) {
-      byId.set(group.groupId, group);
-    }
-  }
-
-  return unique
-    .map((id) => byId.get(id))
-    .filter((group): group is MarketplaceGroup => Boolean(group));
 }
 
 async function storefrontProductsByIds(
@@ -151,25 +117,29 @@ async function storefrontProductsByIds(
     .filter((product): product is StorefrontProduct => Boolean(product));
 }
 
-export async function fetchMarketplaceProducts(
-  query: MarketplaceQuery,
-): Promise<{
+export async function fetchMarketplaceProducts(): Promise<{
   page: MarketplaceProductsPage;
   groups: MarketplaceGroup[];
 } | null> {
-  const qs = serializeQuery(query);
   const page = await serverGet<MarketplaceProductsPage>(
-    `/marketplace/products${qs ? `?${qs}` : ""}`,
+    "/marketplace/products?limit=16",
     ["marketplace:products"],
   );
   if (!page) return null;
 
-  const groups = await marketplaceGroupsByIds(page.groupIds, [
-    "marketplace:products",
-  ]);
-  if (!groups) return null;
+  return { page, groups: page.groups ?? [] };
+}
 
-  return { page, groups };
+export function fetchSearchResults(
+  state: SearchState,
+  cursor: string | null = null,
+): Promise<SearchResponse | null> {
+  const params = new URLSearchParams(searchStateToApiParams(state, cursor));
+  return serverGet<SearchResponse>(
+    `/marketplace/search-results?${params.toString()}`,
+    ["marketplace:products"],
+    { noStore: true },
+  );
 }
 
 export function fetchMarketplaceHome(): Promise<MarketplaceHome | null> {
@@ -198,6 +168,15 @@ export function fetchMarketplaceProduct(
   return serverGet<MarketplaceProductDetail>(
     `/marketplace/products/${encodeURIComponent(slug)}`,
     [`marketplace:product:${slug}`],
+  );
+}
+
+export function fetchMarketplaceProductReviews(
+  slug: string,
+): Promise<ProductReviewsPage | null> {
+  return serverGet<ProductReviewsPage>(
+    `/marketplace/products/${encodeURIComponent(slug)}/reviews?offset=0&limit=3`,
+    [`marketplace:product:${slug}:reviews`],
   );
 }
 

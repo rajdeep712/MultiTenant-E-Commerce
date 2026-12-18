@@ -5,7 +5,10 @@ import Link from "next/link";
 import { Star, Heart, ShoppingBag, PackageOpen, RefreshCw, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StoreHoverCard } from "./store-hover-card";
-import { ProductGridSkeleton } from "./marketplace-skeleton";
+import {
+  ProductCardSkeleton,
+  ProductGridSkeleton,
+} from "./marketplace-skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { useCartStore } from "@/stores/cart-store";
 import { trackEvent } from "@/lib/analytics";
@@ -19,18 +22,20 @@ import type {
 export function ProductGrid({
   groups,
   loading,
+  refreshing,
   loadingMore,
   hasMore,
   error,
   loadMore,
   retry,
-}: MarketplaceProductsState) {
+  emptyMessage,
+}: MarketplaceProductsState & { emptyMessage?: string }) {
   const sentinelRef = useInfiniteScroll<HTMLDivElement>(loadMore, {
-    enabled: hasMore && !loading && !loadingMore && !error,
+    enabled: hasMore && !loading && !loadingMore && !refreshing && !error,
   });
 
-  if (loading) {
-    return <ProductGridSkeleton count={9} />;
+  if (loading || (refreshing && groups.length === 0)) {
+    return <ProductGridSkeleton count={12} />;
   }
 
   if (error && groups.length === 0) {
@@ -55,33 +60,27 @@ export function ProductGrid({
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
         <PackageOpen className="w-8 h-8 text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">
-          No products are available yet. Check back soon.
+        <p className="text-sm text-muted-foreground max-w-md">
+          {emptyMessage ?? "No products are available yet. Check back soon."}
         </p>
       </div>
     );
   }
 
   return (
-    <div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+    <div aria-busy={refreshing || loadingMore}>
+      <div
+        className={cn(
+          "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 transition-opacity duration-200",
+          refreshing && "opacity-60",
+        )}
+      >
         {groups.map((group, index) => (
           <ProductCard key={group.groupId} group={group} index={index} />
         ))}
         {loadingMore &&
-          Array.from({ length: 3 }).map((_, index) => (
-            <div
-              key={`skeleton-${index}`}
-              className="flex flex-col border border-foreground/10 rounded-2xl overflow-hidden bg-card"
-            >
-              <div className="aspect-square shimmer bg-accent" />
-              <div className="p-5 space-y-3">
-                <div className="h-5 w-5 rounded-md shimmer bg-accent" />
-                <div className="h-4 w-full rounded shimmer bg-accent" />
-                <div className="h-4 w-2/3 rounded shimmer bg-accent" />
-                <div className="h-5 w-20 rounded shimmer bg-accent" />
-              </div>
-            </div>
+          Array.from({ length: 4 }).map((_, index) => (
+            <ProductCardSkeleton key={`skeleton-${index}`} />
           ))}
       </div>
 
@@ -100,9 +99,24 @@ export function ProductGrid({
         </div>
       )}
 
+      {hasMore && !error && (
+        <div className="flex justify-center pt-10">
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-full border-foreground/15 gap-2"
+            onClick={loadMore}
+            disabled={loadingMore || refreshing}
+          >
+            {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {loadingMore ? "Loading more..." : "Load more"}
+          </Button>
+        </div>
+      )}
+
       <div ref={sentinelRef} className="h-px w-full" aria-hidden />
 
-      {!hasMore && !loadingMore && (
+      {!hasMore && !loadingMore && !refreshing && !error && (
         <p className="text-center text-xs text-muted-foreground pt-10">
           You&apos;ve reached the end.
         </p>

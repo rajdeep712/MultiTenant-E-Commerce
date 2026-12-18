@@ -2,10 +2,12 @@
 
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Search, Menu, X } from "lucide-react";
 import { SmoothInput } from "@/components/ui/smooth-input";
 import { cn } from "@/lib/utils";
+import { SEARCH_QUERY_EVENT } from "@/lib/search-query";
 import { CartButton } from "@/components/cart/cart-button";
 import { SearchResults } from "./search-results";
 import {
@@ -14,6 +16,8 @@ import {
 } from "./marketplace-auth-buttons";
 
 export function MarketplaceNavigation() {
+  const router = useRouter();
+  const pathname = usePathname();
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -22,6 +26,29 @@ export function MarketplaceNavigation() {
   const closeSearch = () => {
     setSearchFocused(false);
     setIsMobileMenuOpen(false);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
+  const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setQuery(trimmed);
+    closeSearch();
+
+    if (window.location.pathname === "/search") {
+      const next = `/search?q=${encodeURIComponent(trimmed)}`;
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (current !== next) {
+        window.history.pushState(window.history.state, "", next);
+      }
+      window.dispatchEvent(new Event(SEARCH_QUERY_EVENT));
+      return;
+    }
+
+    router.push(`/search?q=${encodeURIComponent(trimmed)}`);
   };
 
   useEffect(() => {
@@ -29,6 +56,23 @@ export function MarketplaceNavigation() {
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
+
+  useEffect(() => {
+    const syncQueryFromLocation = () => {
+      if (window.location.pathname !== "/search") return;
+      const nextQuery =
+        new URLSearchParams(window.location.search).get("q")?.trim() ?? "";
+      setQuery((prev) => (prev === nextQuery ? prev : nextQuery));
+    };
+
+    syncQueryFromLocation();
+    window.addEventListener("popstate", syncQueryFromLocation);
+    window.addEventListener(SEARCH_QUERY_EVENT, syncQueryFromLocation);
+    return () => {
+      window.removeEventListener("popstate", syncQueryFromLocation);
+      window.removeEventListener(SEARCH_QUERY_EVENT, syncQueryFromLocation);
+    };
+  }, [pathname]);
 
   return (
     <header
@@ -68,7 +112,8 @@ export function MarketplaceNavigation() {
 
           {/* Search Bar (Desktop) */}
           <div className="hidden md:flex flex-1 max-w-xl mx-auto">
-            <div
+            <form
+              onSubmit={submitSearch}
               className={`relative w-full group transition-all duration-300 ${
                 searchFocused ? "scale-[1.02]" : ""
               }`}
@@ -89,7 +134,7 @@ export function MarketplaceNavigation() {
               {searchFocused && (
                 <SearchResults term={query} onNavigate={closeSearch} />
               )}
-            </div>
+            </form>
           </div>
 
           {/* Right Side */}
@@ -133,20 +178,20 @@ export function MarketplaceNavigation() {
       >
         <div className="flex flex-col h-full px-8 pt-28 pb-8">
           {/* Mobile Search */}
-          <div className="relative mb-8">
+          <form onSubmit={submitSearch} className="relative mb-8">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search products, stores, brands..."
+              enterKeyHint="search"
               className="w-full h-12 pl-11 pr-4 rounded-full border border-foreground/15 bg-card text-sm outline-none focus:border-foreground/30"
             />
-            <SearchResults
-              term={query}
-              onNavigate={() => setIsMobileMenuOpen(false)}
-            />
-          </div>
+            {isMobileMenuOpen && (
+              <SearchResults term={query} onNavigate={closeSearch} />
+            )}
+          </form>
 
           <div className="flex-1" />
 

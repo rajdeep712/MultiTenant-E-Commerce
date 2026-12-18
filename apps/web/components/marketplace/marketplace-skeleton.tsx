@@ -20,11 +20,54 @@ export function ProductCardSkeleton() {
   );
 }
 
-export function ProductGridSkeleton({ count = 9 }: { count?: number }) {
+export function ProductGridSkeleton({ count = 12 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
       {Array.from({ length: count }).map((_, index) => (
         <ProductCardSkeleton key={index} />
+      ))}
+    </div>
+  );
+}
+
+export function FilterSidebarSkeleton() {
+  return (
+    <div>
+      <Skeleton className="h-4 w-20 mb-5 shimmer" />
+      {Array.from({ length: 5 }).map((_, group) => (
+        <div
+          key={group}
+          className="border-b border-foreground/10 pb-5 mb-5 last:border-0 last:mb-0 last:pb-0"
+        >
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-4 w-24 shimmer" />
+            <Skeleton className="h-4 w-4 rounded shimmer" />
+          </div>
+          <div className="mt-4 space-y-3">
+            {Array.from({ length: group === 0 ? 2 : 4 }).map((_, row) => (
+              <div key={row} className="flex items-center gap-2">
+                <Skeleton className="h-4 w-4 rounded shimmer" />
+                <Skeleton className="h-3 w-28 shimmer" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SearchSuggestionsSkeleton({ count = 5 }: { count?: number }) {
+  return (
+    <div className="divide-y divide-foreground/5 p-2">
+      {Array.from({ length: count }).map((_, index) => (
+        <div key={index} className="flex items-center gap-3 p-3">
+          <Skeleton className="h-9 w-9 rounded-full shrink-0 shimmer" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-3.5 w-3/4 rounded shimmer" />
+            <Skeleton className="h-3 w-1/3 rounded shimmer" />
+          </div>
+        </div>
       ))}
     </div>
   );

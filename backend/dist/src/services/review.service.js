@@ -1,6 +1,9 @@
 import prisma from "../db/prisma.js";
+import { cacheGetJson, cacheSetJson, cacheSoftGetOrRevalidate, } from "../lib/cache.js";
 import { AppError } from "../utils/appError.js";
-import { invalidateProductGroup, invalidateProductGroupById, } from "./catalog-cache.service.js";
+import { CACHE_TTL, catalogKeys, catalogTags, } from "./catalog-cache.service.js";
+import { syncProductCacheAndSearch } from "./product-cache.service.js";
+import { revalidateCatalogTags } from "./revalidate.service.js";
 const round2 = (n) => Math.round(n * 100) / 100;
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 20;
@@ -26,13 +29,18 @@ const reviewSelect = {
     createdAt: true,
 };
 const findGroupId = async (slug) => {
+    const key = catalogKeys.groupSlug(slug);
+    const cached = await cacheGetJson(key);
+    if (cached?.groupId)
+        return cached.groupId;
     const group = await prisma.productGroup.findFirst({
         where: { slug, status: "PUBLISHED" },
-        select: { id: true },
+        select: { id: true, storeId: true, slug: true },
     });
     if (!group) {
         throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
     }
+    await cacheSetJson(key, { storeId: group.storeId, groupId: group.id, slug: group.slug }, CACHE_TTL.entity);
     return group.id;
 };
 const buildSummary = async (productGroupId) => {
@@ -69,26 +77,19 @@ const findVotedReviewIds = async (userId, reviewIds) => {
     });
     return new Set(rows.map((row) => row.reviewId));
 };
-/**
- * Reviews for a product group. Only reviews that carry a title or a comment,
- * best rated first. The caller asks for a small first page and can load more.
- */
-export const listProductReviews = async (slug, options = {}) => {
-    const productGroupId = await findGroupId(slug);
-    const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
-    const rawLimit = Math.floor(Number(options.limit) || DEFAULT_LIMIT);
-    const limit = Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
+const computeReviewsPage = async (productGroupId, offset, limit, userId) => {
     const where = {
         productGroupId,
-        OR: [
-            { title: { not: null } },
-            { comment: { not: null } },
-        ],
+        OR: [{ title: { not: null } }, { comment: { not: null } }],
     };
     const [rows, total, summary] = await Promise.all([
         prisma.productReview.findMany({
             where,
-            orderBy: [{ rating: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+            orderBy: [
+                { helpfulCount: "desc" },
+                { createdAt: "desc" },
+                { id: "desc" },
+            ],
             skip: offset,
             take: limit,
             select: reviewSelect,
@@ -98,15 +99,54 @@ export const listProductReviews = async (slug, options = {}) => {
     ]);
     const kept = rows.filter((review) => (review.title?.trim().length ?? 0) > 0 ||
         (review.comment?.trim().length ?? 0) > 0);
-    const voted = await findVotedReviewIds(options.userId ?? null, kept.map((review) => review.id));
-    const reviews = kept.map((review) => mapReview(review, voted.has(review.id)));
+    const voted = await findVotedReviewIds(userId, kept.map((review) => review.id));
     return {
-        reviews,
+        reviews: kept.map((review) => mapReview(review, voted.has(review.id))),
         total,
         hasMore: offset + limit < total,
         nextOffset: offset + limit,
         summary,
     };
+};
+const refreshTopReviewsCache = async (productGroupId) => {
+    const data = await computeReviewsPage(productGroupId, 0, DEFAULT_LIMIT, null);
+    await cacheSetJson(catalogKeys.topReviews(productGroupId), data, CACHE_TTL.entity);
+    return data;
+};
+export const listProductReviews = async (slug, options = {}) => {
+    const productGroupId = await findGroupId(slug);
+    const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
+    const rawLimit = Math.floor(Number(options.limit) || DEFAULT_LIMIT);
+    const limit = Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
+    const userId = options.userId ?? null;
+    if (offset === 0 && limit === DEFAULT_LIMIT) {
+        const key = catalogKeys.topReviews(productGroupId);
+        let data = await cacheGetJson(key);
+        if (!data) {
+            data = await refreshTopReviewsCache(productGroupId);
+        }
+        if (userId) {
+            const voted = await findVotedReviewIds(userId, data.reviews.map((review) => review.id));
+            return {
+                ...data,
+                reviews: data.reviews.map((review) => ({
+                    ...review,
+                    helpfulVoted: voted.has(review.id),
+                })),
+            };
+        }
+        return data;
+    }
+    if (!userId) {
+        const key = catalogKeys.reviewsPage(productGroupId, offset, limit);
+        return cacheSoftGetOrRevalidate(key, () => computeReviewsPage(productGroupId, offset, limit, null), { freshSeconds: 120, physicalTtlSeconds: CACHE_TTL.aggregate });
+    }
+    return computeReviewsPage(productGroupId, offset, limit, userId);
+};
+export const getMyHelpfulVotes = async (userId, ids) => {
+    const reviewIds = [...new Set(ids.filter(Boolean))].slice(0, 100);
+    const rows = await findVotedReviewIds(userId, reviewIds);
+    return { votedIds: [...rows] };
 };
 const hasPurchasedGroup = async (userId, productGroupId) => {
     const item = await prisma.orderItem.findFirst({
@@ -214,7 +254,9 @@ export const createProductReview = async (userId, slug, input) => {
             totalRatings: summary.totalReviews,
         },
     });
-    await invalidateProductGroupById(productGroupId, slug);
+    await refreshTopReviewsCache(productGroupId);
+    await syncProductCacheAndSearch(productGroupId, { oldSlug: slug });
+    revalidateCatalogTags([catalogTags.productReviews(slug)]);
     return { review: mapReview(created), summary };
 };
 /**
@@ -228,7 +270,7 @@ export const markReviewHelpful = async (reviewId, userId) => {
             id: true,
             helpfulCount: true,
             productGroupId: true,
-            productGroup: { select: { storeId: true, slug: true } },
+            productGroup: { select: { slug: true } },
         },
     });
     if (!review) {
@@ -267,11 +309,11 @@ export const markReviewHelpful = async (reviewId, userId) => {
         data: { helpfulCount: { increment: 1 } },
         select: { id: true, helpfulCount: true },
     });
-    await invalidateProductGroup({
-        storeId: review.productGroup.storeId,
-        groupId: review.productGroupId,
-        slug: review.productGroup.slug,
-    });
+    await refreshTopReviewsCache(review.productGroupId);
+    revalidateCatalogTags([
+        catalogTags.product(review.productGroup.slug),
+        catalogTags.productReviews(review.productGroup.slug),
+    ]);
     return {
         id: updated.id,
         helpfulCount: updated.helpfulCount,

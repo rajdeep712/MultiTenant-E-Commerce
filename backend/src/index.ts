@@ -43,6 +43,19 @@ app.use(
 
 app.use(express.json());
 
+if (process.env.TRACE_REQUESTS === "true") {
+  app.use((req: Request, res: Response, next) => {
+    const started = Date.now();
+    console.log(`[REQ] ${new Date().toISOString()} ${req.method} ${req.originalUrl}`);
+    res.on("finish", () => {
+      console.log(
+        `[RES] ${new Date().toISOString()} ${res.statusCode} ${Date.now() - started}ms ${req.method} ${req.originalUrl}`,
+      );
+    });
+    next();
+  });
+}
+
 app.get("/", (req: Request, res: Response) => {
   res.send("Hello World 123");
 });
@@ -70,6 +83,7 @@ app.use("/admin/queues", serverAdapter.getRouter());
 // The product import runs off the request path. Start the worker here as well,
 // so a bulk upload is processed even when only the API process is running.
 void import("./workers/productImport.worker.js");
+void import("./workers/searchSync.worker.js");
 
 app.use(errorHandler);
 

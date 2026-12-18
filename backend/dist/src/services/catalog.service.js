@@ -1,7 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
-import { invalidateProductGroup } from "./catalog-cache.service.js";
+import { syncProductCacheAndSearch } from "./product-cache.service.js";
 const searchFilter = (search, column) => Prisma.sql `${Prisma.raw(column)} ILIKE ${`%${search}%`}`;
 export const getCategoryOverview = async (storeId, options) => {
     const { page, limit, search, sort } = options;
@@ -374,10 +374,8 @@ export const updateVariantInventory = async (storeId, variantId, data) => {
             updatedAt: inventory.updatedAt.toISOString(),
         };
     });
-    await invalidateProductGroup({
-        storeId,
-        groupId: variant.productGroupId,
-        slug: variant.productGroup.slug,
+    await syncProductCacheAndSearch(variant.productGroupId, {
+        oldSlug: variant.productGroup.slug,
     });
     return result;
 };

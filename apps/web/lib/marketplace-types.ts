@@ -34,11 +34,10 @@ export interface MarketplaceGroup {
 }
 
 export interface MarketplaceProductsPage {
-  groupIds: string[];
+  groups: MarketplaceGroup[];
   nextCursor: string | null;
   hasMore: boolean;
   total: number;
-  sort: string;
 }
 
 export interface MarketplaceGroupsBatch {

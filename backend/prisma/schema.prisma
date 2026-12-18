@@ -335,6 +335,7 @@ model ProductReview {
   @@index([productGroupId])
   @@index([userId])
   @@index([rating])
+  @@index([productGroupId, helpfulCount(sort: Desc), createdAt(sort: Desc), id(sort: Desc)])
 }
 
 // One row per helpful vote. It keeps a user from voting twice on a review.

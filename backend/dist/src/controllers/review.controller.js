@@ -1,4 +1,4 @@
-import { createProductReview, getReviewStatus, listProductReviews, markReviewHelpful, } from "../services/review.service.js";
+import { createProductReview, getMyHelpfulVotes, getReviewStatus, listProductReviews, markReviewHelpful, } from "../services/review.service.js";
 import { AppError } from "../utils/appError.js";
 import { successResponse } from "../utils/apiResponse.js";
 const first = (value) => typeof value === "string" ? value : undefined;
@@ -10,7 +10,6 @@ export const listProductReviewsController = async (req, res) => {
     const data = await listProductReviews(slug, {
         offset: Number(req.query.offset) || 0,
         limit: Number(req.query.limit) || undefined,
-        userId: req.user?.userId ?? null,
     });
     return res.status(200).json(successResponse("Reviews fetched.", data));
 };
@@ -37,6 +36,21 @@ export const createProductReviewController = async (req, res) => {
         comment: req.body?.comment,
     });
     return res.status(201).json(successResponse("Review saved.", data));
+};
+export const getMyHelpfulVotesController = async (req, res) => {
+    const userId = req.user?.userId;
+    if (!userId) {
+        throw new AppError("Unauthorized.", "UNAUTHORIZED", 401);
+    }
+    const idsRaw = first(req.query.ids) ?? "";
+    const ids = idsRaw
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+    const data = await getMyHelpfulVotes(userId, ids);
+    return res
+        .status(200)
+        .json(successResponse("Helpful votes fetched.", data));
 };
 export const markReviewHelpfulController = async (req, res) => {
     const userId = req.user?.userId;

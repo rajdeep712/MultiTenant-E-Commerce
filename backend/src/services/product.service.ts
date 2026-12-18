@@ -6,9 +6,9 @@ import { deleteImages } from "../utils/cloudinary/deleteImages.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { AppError } from "../utils/appError.js";
 import {
-  invalidateProductGroup,
-  invalidateProductGroups,
-} from "./catalog-cache.service.js";
+  syncProductCacheAndSearch,
+  syncProductCacheBatch,
+} from "./product-cache.service.js";
 
 const generateSku = () => `MKT-${randomUUID().slice(0, 8).toUpperCase()}`;
 
@@ -214,12 +214,12 @@ export const createProduct = async (
     });
   });
 
-  if (product && !options.skipCacheInvalidation) {
-    await invalidateProductGroup({
-      storeId,
-      groupId: product.id,
-      slug: product.slug,
-    });
+  if (
+    product &&
+    !options.skipCacheInvalidation &&
+    product.status === "PUBLISHED"
+  ) {
+    await syncProductCacheAndSearch(product.id);
   }
 
   return successResponse("Product created successfully.", product, 201);
@@ -644,10 +644,7 @@ export const archiveProductVariants = async (
     return { updated: variants.length, groupIds };
   });
 
-  await invalidateProductGroups(
-    storeId,
-    result.groupIds.map((groupId) => ({ groupId })),
-  );
+  await syncProductCacheBatch(result.groupIds);
   return { updated: result.updated };
 };
 
@@ -693,10 +690,7 @@ export const updateProductVariantsStatus = async (
     return { updated: variants.length, groupIds };
   });
 
-  await invalidateProductGroups(
-    storeId,
-    result.groupIds.map((groupId) => ({ groupId })),
-  );
+  await syncProductCacheBatch(result.groupIds);
   return { updated: result.updated };
 };
 
@@ -726,10 +720,7 @@ export const updateProductVariantsCategory = async (
     return { updated: variants.length, groupIds };
   });
 
-  await invalidateProductGroups(
-    storeId,
-    result.groupIds.map((groupId) => ({ groupId })),
-  );
+  await syncProductCacheBatch(result.groupIds);
   return { updated: result.updated };
 };
 
@@ -774,13 +765,7 @@ export const deleteProductVariants = async (storeId: string, ids: string[]) => {
     return { deleted: variants.length, groupRefs };
   });
 
-  await invalidateProductGroups(
-    storeId,
-    result.groupRefs.map((group) => ({
-      groupId: group.id,
-      slug: group.slug,
-    })),
-  );
+  await syncProductCacheBatch(result.groupRefs.map((group) => group.id));
   return { deleted: result.deleted };
 };
 
@@ -1163,10 +1148,8 @@ export const updateVariant = async (
     await deleteImages(removed.map((image) => image.publicId));
   }
 
-  await invalidateProductGroup({
-    storeId,
-    groupId: existing.productGroupId,
-    slug: existing.productGroup.slug,
+  await syncProductCacheAndSearch(existing.productGroupId, {
+    oldSlug: existing.productGroup.slug,
   });
 
   return successResponse("Product updated successfully.", result);

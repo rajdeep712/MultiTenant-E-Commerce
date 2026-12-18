@@ -127,3 +127,168 @@ export const cacheSetNumber = async (
 
 export const cacheTtl = (seconds: number): number =>
   Math.max(1, seconds + Math.floor(Math.random() * 30));
+
+export interface CachePipelineSetEntry<T = unknown> {
+  key: string;
+  value: T;
+  ttlSeconds: number;
+}
+
+export const cachePipelineSet = async (
+  entries: CachePipelineSetEntry[],
+): Promise<void> => {
+  if (!cacheRedis || entries.length === 0) return;
+  try {
+    const pipeline = cacheRedis.pipeline();
+    for (const entry of entries) {
+      pipeline.set(
+        entry.key,
+        JSON.stringify(entry.value),
+        "EX",
+        Math.max(1, entry.ttlSeconds),
+      );
+    }
+    await pipeline.exec();
+  } catch {
+    return;
+  }
+};
+
+export const cachePipelineDel = async (keys: string[]): Promise<void> => {
+  if (!cacheRedis || keys.length === 0) return;
+  try {
+    await cacheRedis.del(...keys);
+  } catch {
+    return;
+  }
+};
+
+interface SoftCacheRecord<T> {
+  payload: T;
+  freshUntil: number;
+}
+
+const softFreshKey = (key: string): string => `${key}:fresh`;
+
+const writeSoftCache = async <T>(
+  key: string,
+  payload: T,
+  freshSeconds: number,
+  physicalTtlSeconds: number,
+): Promise<void> => {
+  if (!cacheRedis) return;
+
+  const record: SoftCacheRecord<T> = {
+    payload,
+    freshUntil: Date.now() + freshSeconds * 1000,
+  };
+
+  try {
+    const pipeline = cacheRedis.pipeline();
+    pipeline.set(
+      key,
+      JSON.stringify(record),
+      "EX",
+      Math.max(1, Math.ceil(physicalTtlSeconds)),
+    );
+    pipeline.set(
+      softFreshKey(key),
+      "1",
+      "EX",
+      Math.max(1, Math.ceil(freshSeconds)),
+    );
+    await pipeline.exec();
+  } catch {
+    return;
+  }
+};
+
+export const cacheSoftGetOrRevalidate = async <T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  options: { freshSeconds?: number; physicalTtlSeconds?: number } = {},
+): Promise<T> => {
+  const freshSeconds = options.freshSeconds ?? 300;
+  const physicalTtlSeconds = options.physicalTtlSeconds ?? 60 * 60 * 24;
+  const [raw, freshMarker] = await cacheMGet([key, softFreshKey(key)]);
+  let cached: SoftCacheRecord<T> | null = null;
+
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as SoftCacheRecord<T>;
+      if (
+        parsed &&
+        typeof parsed.freshUntil === "number" &&
+        Object.prototype.hasOwnProperty.call(parsed, "payload")
+      ) {
+        cached = parsed;
+      }
+    } catch {
+      cached = null;
+    }
+  }
+
+  if (cached) {
+    if (freshMarker !== null) return cached.payload;
+
+    if (cacheRedis) {
+      try {
+        const lock = await cacheRedis.set(
+          `${key}:lock`,
+          "1",
+          "EX",
+          15,
+          "NX",
+        );
+        if (lock === "OK") {
+          void fetcher()
+            .then(async (payload) => {
+              await writeSoftCache(
+                key,
+                payload,
+                freshSeconds,
+                physicalTtlSeconds,
+              );
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              void cacheRedis?.del(`${key}:lock`).catch(() => undefined);
+            });
+        }
+      } catch {
+        return cached.payload;
+      }
+    }
+
+    return cached.payload;
+  }
+
+  if (cacheRedis) {
+    let lock: string | null = null;
+    try {
+      lock = await cacheRedis.set(`${key}:lock`, "1", "EX", 15, "NX");
+    } catch {
+      const payload = await fetcher();
+      await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
+      return payload;
+    }
+
+    if (lock === "OK") {
+      try {
+        const payload = await fetcher();
+        await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
+        return payload;
+      } finally {
+        await cacheRedis.del(`${key}:lock`).catch(() => undefined);
+      }
+    }
+  }
+
+  const payload = await fetcher();
+  await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
+  return payload;
+};
+
+export const cacheMarkSoftStale = async (key: string): Promise<void> => {
+  await cacheDel(softFreshKey(key));
+};

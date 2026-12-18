@@ -1,6 +1,6 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
-import { invalidateProductGroup } from "./catalog-cache.service.js";
+import { syncProductCacheAndSearch } from "./product-cache.service.js";
 const variantSelect = {
     id: true,
     name: true,
@@ -173,10 +173,8 @@ export const updateVariantDiscount = async (storeId, variantId, input) => {
         data: { actualPrice, sellingPrice },
         select: variantSelect,
     });
-    await invalidateProductGroup({
-        storeId,
-        groupId: existing.productGroupId,
-        slug: existing.productGroup.slug,
+    await syncProductCacheAndSearch(existing.productGroupId, {
+        oldSlug: existing.productGroup.slug,
     });
     return serializeVariant(updated);
 };

@@ -17,6 +17,7 @@ import crypto from "crypto";
 import { googleClient } from "../configs/google.js";
 import { createSession } from "../utils/googleSession.js";
 import { getCart } from "./cart.service.js";
+import { syncOwnerStoresVerification } from "./product-cache.service.js";
 
 const REFRESH_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 30);
 
@@ -187,6 +188,10 @@ export const verifyOTP = async (
         verificationTokenExpireDate: null,
         wrongOTPCounts: 0,
       },
+    });
+
+    void syncOwnerStoresVerification(user.id).catch((error) => {
+      console.error("Failed to sync store verification:", error);
     });
 
     return successResponse(

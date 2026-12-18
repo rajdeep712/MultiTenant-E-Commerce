@@ -31,6 +31,7 @@ import { ReviewDialog } from "./review-dialog";
 import { ReviewsSection } from "./reviews-section";
 import { cn } from "@/lib/utils";
 import { formatINR, toHttps } from "@/lib/format";
+import type { ProductReviewsPage } from "@/lib/review-types";
 import type {
   MarketplaceProductDetail,
   MarketplaceProductVariant,
@@ -65,9 +66,11 @@ function Stars({ value, size = 14 }: { value: number; size?: number }) {
 export function ProductDetailPage({
   slug,
   initialProduct = null,
+  initialReviews = null,
 }: {
   slug: string;
   initialProduct?: MarketplaceProductDetail | null;
+  initialReviews?: ProductReviewsPage | null;
 }) {
   const { data, loading, notFound, error, reload } = useMarketplaceProduct(
     slug,
@@ -93,7 +96,7 @@ export function ProductDetailPage({
       )}
 
       {!loading && !notFound && !error && data && (
-        <ProductView detail={data} />
+        <ProductView detail={data} initialReviews={initialReviews} />
       )}
 
       <Footer />
@@ -137,18 +140,28 @@ function StateMessage({
   );
 }
 
-function ProductView({ detail }: { detail: MarketplaceProductDetail }) {
+function ProductView({
+  detail,
+  initialReviews,
+}: {
+  detail: MarketplaceProductDetail;
+  initialReviews: ProductReviewsPage | null;
+}) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const variant = detail.variants[selectedIndex] ?? detail.variants[0];
   const hasChoices = detail.variants.length > 1;
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
-  const reviews = useProductReviews(detail.slug, {
-    rating: detail.rating,
-    totalReviews: detail.totalReviews,
-    breakdown: detail.ratingBreakdown,
-  });
+  const reviews = useProductReviews(
+    detail.slug,
+    {
+      rating: detail.rating,
+      totalReviews: detail.totalReviews,
+      breakdown: detail.ratingBreakdown,
+    },
+    initialReviews,
+  );
 
   useEffect(() => {
     trackEvent({

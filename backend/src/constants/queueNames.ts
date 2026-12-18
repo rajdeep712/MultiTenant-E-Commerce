@@ -4,4 +4,5 @@ export const QUEUES = {
   CASHFREE_WEBHOOK: "cashfree-webhook",
   SETTLEMENT_SWEEP: "settlement-sweep",
   PRODUCT_IMPORT: "product-import",
+  SEARCH_SYNC: "search-sync",
 } as const;

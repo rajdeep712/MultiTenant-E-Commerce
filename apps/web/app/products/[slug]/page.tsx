@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ProductDetailPage } from "@/components/marketplace/product-detail-page";
-import { fetchMarketplaceProduct } from "@/lib/server-catalog";
+import {
+  fetchMarketplaceProduct,
+  fetchMarketplaceProductReviews,
+} from "@/lib/server-catalog";
 import { truncateDescription } from "@/lib/storefront-server";
 
 export async function generateMetadata({
@@ -43,11 +46,19 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const initialProduct = await fetchMarketplaceProduct(slug);
+  const [initialProduct, initialReviews] = await Promise.all([
+    fetchMarketplaceProduct(slug),
+    fetchMarketplaceProductReviews(slug),
+  ]);
 
   return (
     <Suspense fallback={null}>
-      <ProductDetailPage slug={slug} initialProduct={initialProduct} />
+      <ProductDetailPage
+        key={slug}
+        slug={slug}
+        initialProduct={initialProduct}
+        initialReviews={initialReviews}
+      />
     </Suspense>
   );
 }

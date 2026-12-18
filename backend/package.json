@@ -13,7 +13,8 @@
     "start": "node dist/index.js",
     "worker": "tsx src/workers/index.ts",
     "seed:stores": "tsx scripts/seed-dummy-stores.ts",
-    "publish:products": "tsx scripts/publish-products.ts"
+    "publish:products": "tsx scripts/publish-products.ts",
+    "sync:typesense": "tsx scripts/sync-typesense.ts"
   },
   "dependencies": {
     "@bull-board/api": "^8.0.1",
@@ -46,6 +47,7 @@
     "sharp": "^0.35.1",
     "string-similarity": "^4.0.4",
     "tesseract.js": "^7.0.0",
+    "typesense": "^3.3.0",
     "ua-parser-js": "^2.0.10",
     "zod": "^4.4.3"
   },

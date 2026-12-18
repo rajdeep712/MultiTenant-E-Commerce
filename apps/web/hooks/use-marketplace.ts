@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { fetchMarketplaceGroupsByIds } from "@/lib/catalog-client";
 import type {
   MarketplaceGroup,
   MarketplaceHome,
@@ -11,80 +10,64 @@ import type {
   MarketplaceProductsPage,
   MarketplaceProductsState,
 } from "@/lib/marketplace-types";
-import type { MarketplaceQuery } from "@/lib/marketplace-query";
-import { matchesQuery, queryKey, sortGroups } from "@/lib/marketplace-query";
 
 interface ApiEnvelope<T> {
   success: boolean;
   data: T;
 }
 
+const PAGE_LIMIT = 16;
+
+const isValidInitialData = (
+  value: MarketplaceProductsInitialData | null | undefined,
+): value is MarketplaceProductsInitialData =>
+  Boolean(
+    value &&
+      Array.isArray(value.groups) &&
+      typeof value.total === "number" &&
+      typeof value.hasMore === "boolean" &&
+      (value.nextCursor === null || typeof value.nextCursor === "string"),
+  );
+
 export function useMarketplaceProducts(
-  query: MarketplaceQuery,
   initialData: MarketplaceProductsInitialData | null = null,
 ): MarketplaceProductsState {
-  const [pool, setPool] = useState<MarketplaceGroup[]>(
-    initialData?.groups ?? [],
+  const seed = isValidInitialData(initialData) ? initialData : null;
+  const [groups, setGroups] = useState<MarketplaceGroup[]>(
+    seed?.groups ?? [],
   );
-  const [total, setTotal] = useState(initialData?.total ?? 0);
-  const [hasMore, setHasMore] = useState(initialData?.hasMore ?? true);
-  const [loading, setLoading] = useState(!initialData);
+  const [total, setTotal] = useState(seed?.total ?? 0);
+  const [hasMore, setHasMore] = useState(seed?.hasMore ?? true);
+  const [loading, setLoading] = useState(!seed);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
-  const cursorRef = useRef<string | null>(initialData?.nextCursor ?? null);
-  const hasMoreRef = useRef(initialData?.hasMore ?? true);
+  const cursorRef = useRef<string | null>(seed?.nextCursor ?? null);
+  const hasMoreRef = useRef(seed?.hasMore ?? true);
   const inFlight = useRef(false);
   const seenRef = useRef<Set<string>>(
-    new Set(initialData?.groups.map((group) => group.groupId) ?? []),
+    new Set(seed?.groups.map((group) => group.groupId) ?? []),
   );
-  const initializedRef = useRef(Boolean(initialData));
-  const initialConsumedRef = useRef(Boolean(initialData));
-  const queryRef = useRef(query);
-  queryRef.current = query;
+  const initializedRef = useRef(Boolean(seed));
+  const skipInitialFetchRef = useRef(Boolean(seed));
 
-  const key = queryKey(query);
-
-  const fetchPage = useCallback(async (current: MarketplaceQuery, cursor: string | null) => {
-    const params: Record<string, string> = { sort: current.sort };
+  const fetchPage = useCallback(async (cursor: string | null) => {
+    const params: Record<string, string> = { limit: String(PAGE_LIMIT) };
     if (cursor) params.cursor = cursor;
-    if (current.category) params.category = current.category;
-    if (current.brands.length > 0) params.brands = current.brands.join(",");
-    if (current.minPrice != null)
-      params.minPrice = String(current.minPrice);
-    if (current.maxPrice != null)
-      params.maxPrice = String(current.maxPrice);
-    if (current.rating != null) params.rating = String(current.rating);
-    if (current.sale) params.sale = "true";
-    if (current.verified) params.verified = "true";
 
     const res = await api.get<ApiEnvelope<MarketplaceProductsPage>>(
       "/marketplace/products",
       { params },
     );
-    const data = res.data.data;
-    const groups = await fetchMarketplaceGroupsByIds(data.groupIds);
-    return { groups, ...data };
-  }, []);
-
-  const merge = useCallback((incoming: MarketplaceGroup[]): number => {
-    const added = incoming.filter(
-      (group) => !seenRef.current.has(group.groupId),
-    );
-    if (added.length > 0) {
-      for (const group of added) seenRef.current.add(group.groupId);
-      setPool((prev) => [...prev, ...added]);
-    }
-    return added.length;
+    return res.data.data;
   }, []);
 
   useEffect(() => {
     let cancelled = false;
 
-    if (initialConsumedRef.current) {
-      initialConsumedRef.current = false;
+    if (skipInitialFetchRef.current && reloadToken === 0) {
       return () => {
         cancelled = true;
       };
@@ -101,10 +84,13 @@ export function useMarketplaceProducts(
       hasMoreRef.current = true;
 
       try {
-        const data = await fetchPage(query, null);
+        const data = await fetchPage(null);
         if (cancelled) return;
-        if (!initializedRef.current) seenRef.current.clear();
-        merge(data.groups);
+
+        seenRef.current = new Set(
+          data.groups.map((group) => group.groupId),
+        );
+        setGroups(data.groups);
         initializedRef.current = true;
         cursorRef.current = data.nextCursor;
         hasMoreRef.current = data.hasMore;
@@ -126,8 +112,7 @@ export function useMarketplaceProducts(
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, reloadToken]);
+  }, [fetchPage, reloadToken]);
 
   const loadMore = useCallback(async () => {
     if (inFlight.current || loading || refreshing || loadingMore) return;
@@ -141,12 +126,18 @@ export function useMarketplaceProducts(
       let guard = 0;
 
       do {
-        const data = await fetchPage(queryRef.current, cursor);
+        const data = await fetchPage(cursor);
         cursor = data.nextCursor;
         more = data.hasMore;
-        const added = merge(data.groups);
+        const added = data.groups.filter(
+          (group) => !seenRef.current.has(group.groupId),
+        );
+        if (added.length > 0) {
+          for (const group of added) seenRef.current.add(group.groupId);
+          setGroups((prev) => [...prev, ...added]);
+        }
         guard += 1;
-        if (added > 0 || !more) break;
+        if (added.length > 0 || !more) break;
       } while (guard < 6);
 
       cursorRef.current = cursor;
@@ -159,22 +150,17 @@ export function useMarketplaceProducts(
       inFlight.current = false;
       setLoadingMore(false);
     }
-  }, [fetchPage, merge, loading, refreshing, loadingMore]);
+  }, [fetchPage, loading, refreshing, loadingMore]);
 
   const retry = useCallback(() => {
     setReloadToken((token) => token + 1);
   }, []);
 
-  const groups = useMemo(() => {
-    if (loading && pool.length === 0) return pool;
-    return sortGroups(pool.filter((group) => matchesQuery(group, query)), query.sort);
-  }, [pool, loading, query]);
-
   return {
     groups,
     total,
     hasMore,
-    loading: loading && pool.length === 0,
+    loading: loading && groups.length === 0,
     refreshing,
     loadingMore,
     error,
@@ -203,13 +189,10 @@ export function useMarketplaceHome(initialData: MarketplaceHome | null = null) {
     }
   }, []);
 
-  const initialConsumedRef = useRef(Boolean(initialData));
+  const hasInitialDataRef = useRef(Boolean(initialData));
 
   useEffect(() => {
-    if (initialConsumedRef.current) {
-      initialConsumedRef.current = false;
-      return;
-    }
+    if (hasInitialDataRef.current) return;
     void load();
   }, [load]);
 
@@ -248,13 +231,10 @@ export function useMarketplaceProduct(
     }
   }, [slug]);
 
-  const initialConsumedRef = useRef(Boolean(initialData));
+  const hasInitialDataRef = useRef(Boolean(initialData));
 
   useEffect(() => {
-    if (initialConsumedRef.current) {
-      initialConsumedRef.current = false;
-      return;
-    }
+    if (hasInitialDataRef.current) return;
     void load();
   }, [load]);
 

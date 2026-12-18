@@ -4,7 +4,7 @@ import {
   getMarketplaceHome,
   getMarketplaceProductBySlug,
   getMarketplaceProducts,
-  getMarketplaceSearch,
+  getMarketplaceSearchSuggestions,
   getMarketplaceSellerStates,
   getMarketplaceTopProducts,
   getStorefrontBySlug,
@@ -13,8 +13,9 @@ import {
   getStorefrontStoreById,
   getStorefrontStoreBySlug,
   listStorefrontProducts,
-  MARKETPLACE_SORTS,
-  type MarketplaceSort,
+  MARKETPLACE_SEARCH_SORTS,
+  searchMarketplaceProducts,
+  type MarketplaceSearchSort,
 } from "../services/marketplace.service.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
@@ -31,10 +32,11 @@ const parseNumber = (value: unknown): number | undefined => {
 const parseBool = (value: unknown): boolean =>
   first(value) === "true" || first(value) === "1";
 
-const parseSort = (value: unknown): MarketplaceSort | undefined => {
+const parseSort = (value: unknown): MarketplaceSearchSort | undefined => {
   const text = first(value);
-  return text && MARKETPLACE_SORTS.includes(text as MarketplaceSort)
-    ? (text as MarketplaceSort)
+  return text &&
+    MARKETPLACE_SEARCH_SORTS.includes(text as MarketplaceSearchSort)
+    ? (text as MarketplaceSearchSort)
     : undefined;
 };
 
@@ -44,29 +46,21 @@ const parseIds = (value: unknown): string[] => {
   return [...new Set(text.split(",").map((id) => id.trim()).filter(Boolean))];
 };
 
+const parseBrands = (value: unknown): string[] => {
+  const values = Array.isArray(value) ? value : [value];
+  const brands = values.flatMap((item) =>
+    typeof item === "string" ? item.split(",") : [],
+  );
+  return [...new Set(brands.map((brand) => brand.trim()).filter(Boolean))];
+};
+
 export const getMarketplaceProductsController = async (
   req: Request,
   res: Response,
 ) => {
-  const brandsRaw = first(req.query.brands);
   const data = await getMarketplaceProducts({
     cursor: first(req.query.cursor),
     limit: first(req.query.limit),
-    category: first(req.query.category) || undefined,
-    brands: brandsRaw
-      ? brandsRaw
-          .split(",")
-          .map((brand) => brand.trim())
-          .filter(Boolean)
-      : undefined,
-    minPrice: parseNumber(req.query.minPrice ?? req.query.min),
-    maxPrice: parseNumber(req.query.maxPrice ?? req.query.max),
-    rating: parseNumber(req.query.rating),
-    sale: parseBool(req.query.sale),
-    verified: parseBool(req.query.verified),
-    sort: parseSort(req.query.sort),
-    storeId: first(req.query.storeId),
-    userId: req.user?.userId,
   });
   return res.status(200).json(successResponse("Products fetched.", data));
 };
@@ -99,19 +93,35 @@ export const getMarketplaceGroupsBatchController = async (
     .json(successResponse("Products fetched.", { groups: data }));
 };
 
-export const getMarketplaceSearchController = async (
+export const getMarketplaceSearchSuggestController = async (
   req: Request,
   res: Response,
 ) => {
   const query = first(req.query.q)?.trim() ?? "";
+  const data = await getMarketplaceSearchSuggestions(query, first(req.query.limit));
+  return res
+    .status(200)
+    .json(successResponse("Search suggestions fetched.", data));
+};
 
-  if (!query) {
-    return res
-      .status(400)
-      .json(errorResponse("Search query is required.", "INVALID_QUERY", 400));
-  }
-
-  const data = await getMarketplaceSearch(query, first(req.query.limit));
+export const getMarketplaceSearchResultsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const data = await searchMarketplaceProducts({
+    q: first(req.query.q)?.trim() ?? "",
+    exact: parseBool(req.query.exact),
+    cursor: first(req.query.cursor),
+    limit: first(req.query.limit),
+    category: first(req.query.category) || undefined,
+    brands: parseBrands(req.query.brands),
+    minPrice: parseNumber(req.query.minPrice),
+    maxPrice: parseNumber(req.query.maxPrice),
+    rating: parseNumber(req.query.rating),
+    sale: parseBool(req.query.sale),
+    verified: parseBool(req.query.verified),
+    sort: parseSort(req.query.sort),
+  });
   return res.status(200).json(successResponse("Search results fetched.", data));
 };
 

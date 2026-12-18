@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 
 import {
   createProductReview,
+  getMyHelpfulVotes,
   getReviewStatus,
   listProductReviews,
   markReviewHelpful,
@@ -25,7 +26,6 @@ export const listProductReviewsController = async (
   const data = await listProductReviews(slug, {
     offset: Number(req.query.offset) || 0,
     limit: Number(req.query.limit) || undefined,
-    userId: req.user?.userId ?? null,
   });
 
   return res.status(200).json(successResponse("Reviews fetched.", data));
@@ -66,6 +66,26 @@ export const createProductReviewController = async (
   });
 
   return res.status(201).json(successResponse("Review saved.", data));
+};
+
+export const getMyHelpfulVotesController = async (
+  req: Request,
+  res: Response,
+) => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError("Unauthorized.", "UNAUTHORIZED", 401);
+  }
+
+  const idsRaw = first(req.query.ids) ?? "";
+  const ids = idsRaw
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const data = await getMyHelpfulVotes(userId, ids);
+  return res
+    .status(200)
+    .json(successResponse("Helpful votes fetched.", data));
 };
 
 export const markReviewHelpfulController = async (

@@ -1,4 +1,4 @@
-import { getMarketplaceGroupsByIds, getMarketplaceHome, getMarketplaceProductBySlug, getMarketplaceProducts, getMarketplaceSearch, getMarketplaceSellerStates, getMarketplaceTopProducts, getStorefrontBySlug, getStorefrontProduct, getStorefrontProductsByIds, getStorefrontStoreById, getStorefrontStoreBySlug, listStorefrontProducts, MARKETPLACE_SORTS, } from "../services/marketplace.service.js";
+import { getMarketplaceGroupsByIds, getMarketplaceHome, getMarketplaceProductBySlug, getMarketplaceProducts, getMarketplaceSearchSuggestions, getMarketplaceSellerStates, getMarketplaceTopProducts, getStorefrontBySlug, getStorefrontProduct, getStorefrontProductsByIds, getStorefrontStoreById, getStorefrontStoreBySlug, listStorefrontProducts, MARKETPLACE_SEARCH_SORTS, searchMarketplaceProducts, } from "../services/marketplace.service.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 const first = (value) => typeof value === "string" ? value : undefined;
 const parseNumber = (value) => {
@@ -11,7 +11,8 @@ const parseNumber = (value) => {
 const parseBool = (value) => first(value) === "true" || first(value) === "1";
 const parseSort = (value) => {
     const text = first(value);
-    return text && MARKETPLACE_SORTS.includes(text)
+    return text &&
+        MARKETPLACE_SEARCH_SORTS.includes(text)
         ? text
         : undefined;
 };
@@ -21,26 +22,15 @@ const parseIds = (value) => {
         return [];
     return [...new Set(text.split(",").map((id) => id.trim()).filter(Boolean))];
 };
+const parseBrands = (value) => {
+    const values = Array.isArray(value) ? value : [value];
+    const brands = values.flatMap((item) => typeof item === "string" ? item.split(",") : []);
+    return [...new Set(brands.map((brand) => brand.trim()).filter(Boolean))];
+};
 export const getMarketplaceProductsController = async (req, res) => {
-    const brandsRaw = first(req.query.brands);
     const data = await getMarketplaceProducts({
         cursor: first(req.query.cursor),
         limit: first(req.query.limit),
-        category: first(req.query.category) || undefined,
-        brands: brandsRaw
-            ? brandsRaw
-                .split(",")
-                .map((brand) => brand.trim())
-                .filter(Boolean)
-            : undefined,
-        minPrice: parseNumber(req.query.minPrice ?? req.query.min),
-        maxPrice: parseNumber(req.query.maxPrice ?? req.query.max),
-        rating: parseNumber(req.query.rating),
-        sale: parseBool(req.query.sale),
-        verified: parseBool(req.query.verified),
-        sort: parseSort(req.query.sort),
-        storeId: first(req.query.storeId),
-        userId: req.user?.userId,
     });
     return res.status(200).json(successResponse("Products fetched.", data));
 };
@@ -60,14 +50,28 @@ export const getMarketplaceGroupsBatchController = async (req, res) => {
         .status(200)
         .json(successResponse("Products fetched.", { groups: data }));
 };
-export const getMarketplaceSearchController = async (req, res) => {
+export const getMarketplaceSearchSuggestController = async (req, res) => {
     const query = first(req.query.q)?.trim() ?? "";
-    if (!query) {
-        return res
-            .status(400)
-            .json(errorResponse("Search query is required.", "INVALID_QUERY", 400));
-    }
-    const data = await getMarketplaceSearch(query, first(req.query.limit));
+    const data = await getMarketplaceSearchSuggestions(query, first(req.query.limit));
+    return res
+        .status(200)
+        .json(successResponse("Search suggestions fetched.", data));
+};
+export const getMarketplaceSearchResultsController = async (req, res) => {
+    const data = await searchMarketplaceProducts({
+        q: first(req.query.q)?.trim() ?? "",
+        exact: parseBool(req.query.exact),
+        cursor: first(req.query.cursor),
+        limit: first(req.query.limit),
+        category: first(req.query.category) || undefined,
+        brands: parseBrands(req.query.brands),
+        minPrice: parseNumber(req.query.minPrice),
+        maxPrice: parseNumber(req.query.maxPrice),
+        rating: parseNumber(req.query.rating),
+        sale: parseBool(req.query.sale),
+        verified: parseBool(req.query.verified),
+        sort: parseSort(req.query.sort),
+    });
     return res.status(200).json(successResponse("Search results fetched.", data));
 };
 export const getMarketplaceHomeController = async (_req, res) => {

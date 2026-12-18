@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import type { MarketplaceSearchResults } from "@/lib/marketplace-types";
+import type { SearchSuggestions } from "@/lib/search-types";
 
 interface ApiEnvelope<T> {
   success: boolean;
@@ -10,8 +10,8 @@ interface ApiEnvelope<T> {
 }
 
 interface InstantSearchState {
-  groups: MarketplaceSearchResults["groups"];
-  stores: MarketplaceSearchResults["stores"];
+  suggestions: SearchSuggestions["suggestions"];
+  stores: SearchSuggestions["stores"];
   loading: boolean;
   error: string | null;
 }
@@ -22,7 +22,7 @@ interface InstantSearchResult extends InstantSearchState {
 
 const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_DELAY = 300;
-const SEARCH_LIMIT = 6;
+const SUGGEST_LIMIT = 8;
 
 export function useDebouncedValue<T>(value: T, delay = DEBOUNCE_DELAY): T {
   const [debounced, setDebounced] = useState(value);
@@ -38,7 +38,7 @@ export function useDebouncedValue<T>(value: T, delay = DEBOUNCE_DELAY): T {
 export function useInstantSearch(term: string): InstantSearchResult {
   const debouncedTerm = useDebouncedValue(term.trim());
   const [state, setState] = useState<InstantSearchState>({
-    groups: [],
+    suggestions: [],
     stores: [],
     loading: false,
     error: null,
@@ -53,7 +53,7 @@ export function useInstantSearch(term: string): InstantSearchResult {
     if (trimmed.length < MIN_QUERY_LENGTH) {
       requestIdRef.current += 1;
       activeRef.current = false;
-      setState({ groups: [], stores: [], loading: false, error: null });
+      setState({ suggestions: [], stores: [], loading: false, error: null });
       return;
     }
 
@@ -63,14 +63,14 @@ export function useInstantSearch(term: string): InstantSearchResult {
 
     const run = async () => {
       try {
-        const res = await api.get<ApiEnvelope<MarketplaceSearchResults>>(
-          "/marketplace/search",
-          { params: { q: trimmed, limit: SEARCH_LIMIT } },
+        const res = await api.get<ApiEnvelope<SearchSuggestions>>(
+          "/marketplace/search/suggest",
+          { params: { q: trimmed, limit: SUGGEST_LIMIT } },
         );
         if (requestId !== requestIdRef.current) return;
         const data = res.data.data;
         setState({
-          groups: data.groups,
+          suggestions: data.suggestions,
           stores: data.stores,
           loading: false,
           error: null,
@@ -94,7 +94,7 @@ export function useInstantSearch(term: string): InstantSearchResult {
   }, [trimmed, nonce]);
 
   return {
-    groups: activeRef.current ? state.groups : [],
+    suggestions: activeRef.current ? state.suggestions : [],
     stores: activeRef.current ? state.stores : [],
     loading: activeRef.current && state.loading,
     error: activeRef.current ? state.error : null,

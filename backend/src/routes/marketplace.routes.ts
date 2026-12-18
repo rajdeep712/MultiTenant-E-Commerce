@@ -4,7 +4,8 @@ import {
   getMarketplaceHomeController,
   getMarketplaceProductController,
   getMarketplaceProductsController,
-  getMarketplaceSearchController,
+  getMarketplaceSearchResultsController,
+  getMarketplaceSearchSuggestController,
   getMarketplaceSellerStatesController,
   getMarketplaceStoreByIdController,
   getMarketplaceTopProductsController,
@@ -13,16 +14,12 @@ import {
   getStorefrontProductsBatchController,
   getStorefrontProductsController,
 } from "../controllers/marketplace.controller.js";
-import { optionalAuthenticate } from "../middleware/auth.middleware.js";
 import {
   detailCacheHeaders,
   listCacheHeaders,
 } from "../middleware/cacheHeaders.middleware.js";
 
 const marketplaceRouter = Router();
-
-// Public routes - authentication is optional.
-marketplaceRouter.use(optionalAuthenticate);
 
 marketplaceRouter.get(
   "/products",
@@ -40,9 +37,14 @@ marketplaceRouter.get(
   getMarketplaceProductController,
 );
 marketplaceRouter.get(
-  "/search",
+  "/search/suggest",
   listCacheHeaders,
-  getMarketplaceSearchController,
+  getMarketplaceSearchSuggestController,
+);
+marketplaceRouter.get(
+  "/search-results",
+  listCacheHeaders,
+  getMarketplaceSearchResultsController,
 );
 marketplaceRouter.get("/home", listCacheHeaders, getMarketplaceHomeController);
 marketplaceRouter.get(

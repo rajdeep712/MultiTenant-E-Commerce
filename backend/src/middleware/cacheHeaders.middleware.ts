@@ -6,17 +6,11 @@ const buildCacheHeaders =
     sMaxAge: number,
     staleWhileRevalidate: number,
   ): RequestHandler =>
-  (req, res, next) => {
-    res.setHeader("Vary", "Cookie, Authorization");
-
-    if (req.user) {
-      res.setHeader("Cache-Control", "private, max-age=0, must-revalidate");
-    } else {
-      res.setHeader(
-        "Cache-Control",
-        `public, max-age=${maxAge}, s-maxage=${sMaxAge}, stale-while-revalidate=${staleWhileRevalidate}`,
-      );
-    }
+  (_req, res, next) => {
+    res.setHeader(
+      "Cache-Control",
+      `public, max-age=${maxAge}, s-maxage=${sMaxAge}, stale-while-revalidate=${staleWhileRevalidate}`,
+    );
 
     const json = res.json.bind(res);
     res.json = ((body: unknown) => {

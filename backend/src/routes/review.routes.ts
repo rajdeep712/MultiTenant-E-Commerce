@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import {
   createProductReviewController,
+  getMyHelpfulVotesController,
   getReviewStatusController,
   listProductReviewsController,
   markReviewHelpfulController,
@@ -10,12 +11,13 @@ import {
   authenticate,
   optionalAuthenticate,
 } from "../middleware/auth.middleware.js";
+import { listCacheHeaders } from "../middleware/cacheHeaders.middleware.js";
 
 const reviewRouter = Router();
 
 reviewRouter.get(
   "/products/:slug/reviews",
-  optionalAuthenticate,
+  listCacheHeaders,
   listProductReviewsController,
 );
 reviewRouter.get(
@@ -27,6 +29,11 @@ reviewRouter.post(
   "/products/:slug/reviews",
   authenticate,
   createProductReviewController,
+);
+reviewRouter.get(
+  "/reviews/my-votes",
+  authenticate,
+  getMyHelpfulVotesController,
 );
 reviewRouter.post(
   "/reviews/:reviewId/helpful",

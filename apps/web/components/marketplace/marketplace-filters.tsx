@@ -6,11 +6,14 @@ import { Slider } from "@/components/ui/slider";
 import type { MarketplaceQuery } from "@/lib/marketplace-query";
 import { formatINR } from "@/lib/format";
 
+export type MarketplaceFilterQuery = Omit<MarketplaceQuery, "sort">;
+
 interface Props {
-  query: MarketplaceQuery;
+  query: MarketplaceFilterQuery;
+  categories: { slug: string; name: string; count: number }[];
   brands: { name: string; count: number }[];
   priceBounds: { min: number; max: number };
-  onChange: (patch: Partial<MarketplaceQuery>) => void;
+  onChange: (patch: Partial<MarketplaceFilterQuery>) => void;
 }
 
 const ratingOptions = [4, 3, 2, 1];
@@ -52,11 +55,21 @@ function FilterSection({
 
 export function MarketplaceFilters({
   query,
+  categories,
   brands,
   priceBounds,
   onChange,
 }: Props) {
   const hasProducts = priceBounds.max > priceBounds.min;
+  const hasActiveFilters = Boolean(
+    query.category ||
+      query.brands.length > 0 ||
+      query.minPrice != null ||
+      query.maxPrice != null ||
+      query.rating != null ||
+      query.sale ||
+      query.verified,
+  );
 
   const [price, setPrice] = useState<[number, number]>([
     query.minPrice ?? priceBounds.min,
@@ -99,8 +112,152 @@ export function MarketplaceFilters({
     });
   };
 
+  const clearAllFilters = () => {
+    onChange({
+      category: null,
+      brands: [],
+      minPrice: null,
+      maxPrice: null,
+      rating: null,
+      sale: false,
+      verified: false,
+    });
+  };
+
+  const activeFilters: {
+    key: string;
+    label: string;
+    onRemove: () => void;
+  }[] = [];
+
+  if (query.category) {
+    const categoryName =
+      categories.find((category) => category.slug === query.category)?.name ??
+      query.category;
+    activeFilters.push({
+      key: `category:${query.category}`,
+      label: categoryName,
+      onRemove: () => onChange({ category: null }),
+    });
+  }
+
+  for (const brand of query.brands) {
+    activeFilters.push({
+      key: `brand:${brand}`,
+      label: brand,
+      onRemove: () =>
+        onChange({
+          brands: query.brands.filter((item) => item !== brand),
+        }),
+    });
+  }
+
+  if (query.rating != null) {
+    activeFilters.push({
+      key: `rating:${query.rating}`,
+      label: `${query.rating}+ Stars`,
+      onRemove: () => onChange({ rating: null }),
+    });
+  }
+
+  if (query.verified) {
+    activeFilters.push({
+      key: "verified",
+      label: "Verified sellers",
+      onRemove: () => onChange({ verified: false }),
+    });
+  }
+
+  if (query.sale) {
+    activeFilters.push({
+      key: "sale",
+      label: "On sale",
+      onRemove: () => onChange({ sale: false }),
+    });
+  }
+
   return (
     <div>
+      {hasActiveFilters && (
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {activeFilters.map((filter) => (
+              <button
+                key={filter.key}
+                type="button"
+                onClick={filter.onRemove}
+                aria-label={`Remove ${filter.label} filter`}
+                title={`Remove ${filter.label} filter`}
+                className="group relative inline-flex cursor-pointer items-center overflow-hidden rounded-md border border-white/50 bg-white/35 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-[0_2px_10px_rgba(0,0,0,0.06)] backdrop-blur-md transition-all hover:border-foreground/25 hover:bg-white/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/75 via-white/40 to-white/10 backdrop-blur-md"
+                />
+                <span className="relative">
+                  {filter.label}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-foreground/55"
+                  />
+                </span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="shrink-0 text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+          >
+            Clear all
+          </button>
+        </div>
+      )}
+
+      {/* Category */}
+      <FilterSection title="Category">
+        {categories.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No categories available.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            {categories.map((category) => {
+              const isSelected = query.category === category.slug;
+              return (
+                <label
+                  key={category.slug}
+                  className="flex items-center gap-3 cursor-pointer group"
+                  onClick={() =>
+                    onChange({
+                      category: isSelected ? null : category.slug,
+                    })
+                  }
+                >
+                  <div
+                    className={`w-4 h-4 rounded border flex items-center justify-center transition-all shrink-0 ${
+                      isSelected
+                        ? "bg-foreground border-foreground"
+                        : "border-foreground/20 group-hover:border-foreground/40"
+                    }`}
+                  >
+                    {isSelected && (
+                      <Check className="w-3 h-3 text-background" />
+                    )}
+                  </div>
+                  <span className="text-sm text-muted-foreground group-hover:text-foreground transition-colors truncate">
+                    {category.name}
+                    <span className="text-xs text-foreground/30 ml-1.5">
+                      {category.count}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </FilterSection>
+
       {/* Price Range */}
       <FilterSection title="Price Range">
         <div className="space-y-3">
@@ -129,6 +286,7 @@ export function MarketplaceFilters({
             <label
               key={rating}
               className="flex items-center gap-3 cursor-pointer group"
+              onClick={() => toggleRating(rating)}
             >
               <div
                 className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${
@@ -136,7 +294,6 @@ export function MarketplaceFilters({
                     ? "bg-foreground border-foreground"
                     : "border-foreground/20 group-hover:border-foreground/40"
                 }`}
-                onClick={() => toggleRating(rating)}
               >
                 {query.rating === rating && (
                   <Check className="w-3 h-3 text-background" />
@@ -162,6 +319,7 @@ export function MarketplaceFilters({
                 <label
                   key={brand.name}
                   className="flex items-center gap-3 cursor-pointer group"
+                  onClick={() => toggleBrand(brand.name)}
                 >
                   <div
                     className={`w-4 h-4 rounded border flex items-center justify-center transition-all shrink-0 ${
@@ -169,7 +327,6 @@ export function MarketplaceFilters({
                         ? "bg-foreground border-foreground"
                         : "border-foreground/20 group-hover:border-foreground/40"
                     }`}
-                    onClick={() => toggleBrand(brand.name)}
                   >
                     {isSelected && (
                       <Check className="w-3 h-3 text-background" />
@@ -190,14 +347,16 @@ export function MarketplaceFilters({
 
       {/* Verified Sellers */}
       <FilterSection title="Verified Sellers" defaultOpen={false}>
-        <label className="flex items-center gap-3 cursor-pointer group">
+        <label
+          className="flex items-center gap-3 cursor-pointer group"
+          onClick={() => onChange({ verified: !query.verified })}
+        >
           <div
             className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${
               query.verified
                 ? "bg-foreground border-foreground"
                 : "border-foreground/20 group-hover:border-foreground/40"
             }`}
-            onClick={() => onChange({ verified: !query.verified })}
           >
             {query.verified && <Check className="w-3 h-3 text-background" />}
           </div>
@@ -209,14 +368,16 @@ export function MarketplaceFilters({
 
       {/* Discount */}
       <FilterSection title="Discount" defaultOpen={false}>
-        <label className="flex items-center gap-3 cursor-pointer group">
+        <label
+          className="flex items-center gap-3 cursor-pointer group"
+          onClick={() => onChange({ sale: !query.sale })}
+        >
           <div
             className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${
               query.sale
                 ? "bg-foreground border-foreground"
                 : "border-foreground/20 group-hover:border-foreground/40"
             }`}
-            onClick={() => onChange({ sale: !query.sale })}
           >
             {query.sale && <Check className="w-3 h-3 text-background" />}
           </div>

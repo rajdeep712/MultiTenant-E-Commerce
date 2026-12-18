@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MarketplaceContent } from "@/components/marketplace/marketplace-content";
-import { parseQuery } from "@/lib/marketplace-query";
 import {
   fetchMarketplaceHome,
   fetchMarketplaceProducts,
@@ -16,24 +15,9 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function MarketplacePage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const params = await searchParams;
-  const urlParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (Array.isArray(value)) {
-      for (const item of value) urlParams.append(key, item);
-    } else if (value !== undefined) {
-      urlParams.set(key, value);
-    }
-  }
-
-  const query = parseQuery(urlParams);
+export default async function MarketplacePage() {
   const [products, home] = await Promise.all([
-    fetchMarketplaceProducts(query),
+    fetchMarketplaceProducts(),
     fetchMarketplaceHome(),
   ]);
 

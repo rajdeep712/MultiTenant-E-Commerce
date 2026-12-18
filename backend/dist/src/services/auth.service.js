@@ -10,6 +10,7 @@ import crypto from "crypto";
 import { googleClient } from "../configs/google.js";
 import { createSession } from "../utils/googleSession.js";
 import { getCart } from "./cart.service.js";
+import { syncOwnerStoresVerification } from "./product-cache.service.js";
 const REFRESH_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 30);
 // ==========================================REGISTER===========================================
 export const registerUser = async (name, email, password, userAgent, ipAddress) => {
@@ -124,6 +125,9 @@ export const verifyOTP = async (otp, email) => {
                 verificationTokenExpireDate: null,
                 wrongOTPCounts: 0,
             },
+        });
+        void syncOwnerStoresVerification(user.id).catch((error) => {
+            console.error("Failed to sync store verification:", error);
         });
         return successResponse("Account Verified Successfully", "VERIFY_SUCCESS", 201);
     }

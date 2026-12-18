@@ -4,7 +4,7 @@ import path from "path";
 import prisma from "../db/prisma.js";
 import { productImportQueue } from "../queues/productImport.queue.js";
 import { createProduct } from "./product.service.js";
-import { invalidateStoreCatalog } from "./catalog-cache.service.js";
+import { syncProductCacheBatch } from "./product-cache.service.js";
 import { parseProductCsv } from "../utils/productImportCsv.js";
 import { createProductSchema } from "../utils/productSchema.js";
 import { readImageZip } from "../utils/zip.js";
@@ -139,6 +139,7 @@ export const processBulkImport = async (importId) => {
     let failedCount = 0;
     let imageCount = 0;
     let processedRows = 0;
+    const createdGroupIds = [];
     try {
         await prisma.bulkProductImport.update({
             where: { id: importId },
@@ -191,6 +192,9 @@ export const processBulkImport = async (importId) => {
                     continue;
                 }
                 createdCount += 1;
+                const createdId = result.data?.id;
+                if (createdId)
+                    createdGroupIds.push(createdId);
             }
             catch (error) {
                 failedCount += 1;
@@ -247,9 +251,13 @@ export const processBulkImport = async (importId) => {
         throw error;
     }
     finally {
-        if (createdCount > 0) {
-            await invalidateStoreCatalog(record.storeId);
+        try {
+            if (createdGroupIds.length > 0) {
+                await syncProductCacheBatch(createdGroupIds);
+            }
         }
-        await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        finally {
+            await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        }
     }
 };
