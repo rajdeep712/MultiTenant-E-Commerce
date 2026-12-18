@@ -24,10 +24,11 @@ const API_REQUEST_TIMEOUT_MS = 4000;
 
 const normalizeApiBase = (value: string | undefined): string | null => {
   const base = value?.trim().replace(/\/+$/, "");
-  return base ? base : null;
+  return base && /^https?:\/\//i.test(base) ? base : null;
 };
 
 const apiBases = [
+  normalizeApiBase(process.env.INTERNAL_API_URL),
   normalizeApiBase(process.env.PUBLIC_API_URL),
   normalizeApiBase(process.env.NEXT_PUBLIC_API_URL),
   "http://127.0.0.1:5000/api",

@@ -46,9 +46,9 @@ const DEDUPE_MS = 1500;
 const FLUSH_DELAY_MS = 1200;
 const MAX_BATCH_SIZE = 20;
 
-const API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL || "https://marketly.local/api"
-).replace(/\/$/, "");
+const API_BASE =
+  (process.env.NEXT_PUBLIC_API_URL || "/api").trim().replace(/\/+$/, "") ||
+  "/api";
 
 const queue: Array<{ storeId: string; event: QueuedEvent }> = [];
 const recentEvents = new Map<string, number>();

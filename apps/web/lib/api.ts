@@ -1,11 +1,12 @@
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth-store";
 
+const publicApiBase =
+  (process.env.NEXT_PUBLIC_API_URL || "/api").trim().replace(/\/+$/, "") ||
+  "/api";
+
 export const api = axios.create({
-  baseURL:
-    process.env.NEXT_PUBLIC_API_URL ||
-    process.env.PUBLIC_API_URL ||
-    "https://marketly.local/api",
+  baseURL: publicApiBase,
   withCredentials: true,
 });
 

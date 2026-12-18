@@ -52,10 +52,6 @@ app.use("/api/addresses", addressRouter);
 app.use("/api/location", locationRouter);
 app.use("/api/admin", adminRouter);
 app.use("/admin/queues", serverAdapter.getRouter());
-// The product import runs off the request path. Start the worker here as well,
-// so a bulk upload is processed even when only the API process is running.
-void import("./workers/productImport.worker.js");
-void import("./workers/searchSync.worker.js");
 app.use(errorHandler);
 app.listen(PORT, () => {
     console.log(`Server running url : http://localhost:${PORT}`);

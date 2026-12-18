@@ -19,6 +19,8 @@ if (cacheRedis) {
 export const cacheKey = (...parts: Array<string | number>): string =>
   `${CACHE_PREFIX}${parts.join(":")}`;
 
+export const SEARCH_CACHE_EPOCH_KEY = cacheKey("search-epoch");
+
 export const cacheGet = async (key: string): Promise<string | null> => {
   if (!cacheRedis) return null;
   try {
@@ -116,6 +118,10 @@ export const cacheGetNumber = async (key: string): Promise<number | null> => {
   if (!raw) return null;
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;
+};
+
+export const bumpSearchCacheEpoch = async (): Promise<void> => {
+  await cacheIncr(SEARCH_CACHE_EPOCH_KEY);
 };
 
 export const cacheSetNumber = async (

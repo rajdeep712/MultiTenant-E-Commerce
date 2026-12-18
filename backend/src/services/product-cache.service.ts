@@ -1,6 +1,5 @@
 import prisma from "../db/prisma.js";
 import { cacheDel, cachePipelineDel, cachePipelineSet, cacheMarkSoftStale } from "../lib/cache.js";
-import { searchSyncQueue, type SearchSyncJobData } from "../queues/searchSync.queue.js";
 import {
   CACHE_TTL,
   catalogKeys,
@@ -12,11 +11,8 @@ import {
   loadMarketplaceGroupDtoById,
 } from "./marketplace.service.js";
 import { revalidateCatalogTags } from "./revalidate.service.js";
-import {
-  deleteProductFromSearch,
-  syncProductToSearch,
-  syncProductsBatchToSearch,
-} from "./search-sync.service.js";
+import { syncProductLexicalToSearch } from "./search-sync.service.js";
+import { scheduleSearchSync } from "./search/searchTask.service.js";
 
 interface ProductCacheContext {
   groupId: string;
@@ -190,17 +186,6 @@ const markAggregatesStale = async (
   ]);
 };
 
-const enqueueSearchSync = async (
-  name: string,
-  data: SearchSyncJobData,
-): Promise<void> => {
-  try {
-    await searchSyncQueue.add(name, data);
-  } catch (error) {
-    console.error("Failed to enqueue search sync job:", error);
-  }
-};
-
 const finalizeSingleProduct = async (
   context: ProductCacheContext,
   options: { oldSlug?: string; syncSearch?: boolean },
@@ -209,15 +194,16 @@ const finalizeSingleProduct = async (
 
   if (options.syncSearch !== false) {
     try {
-      if (context.published) await syncProductToSearch(context.groupId);
-      else await deleteProductFromSearch(context.groupId);
+      await scheduleSearchSync([context.groupId]);
     } catch (error) {
-      console.error("Search sync failed, queueing retry:", error);
-      await enqueueSearchSync(
-        context.published ? "SYNC_PRODUCT" : "DELETE_PRODUCT",
-        context.published
-          ? { type: "SYNC_PRODUCT", groupId: context.groupId }
-          : { type: "DELETE_PRODUCT", groupId: context.groupId },
+      console.error("Failed to record search sync task:", error);
+    }
+    try {
+      await syncProductLexicalToSearch(context.groupId);
+    } catch (error) {
+      console.error(
+        "Immediate lexical search sync failed; worker will retry:",
+        error,
       );
     }
   }
@@ -258,15 +244,11 @@ const loadProductCacheContexts = async (
   return contexts;
 };
 
-const syncProductSearchBatch = async (uniqueIds: string[]): Promise<void> => {
+const scheduleProductSearchBatch = async (uniqueIds: string[]): Promise<void> => {
   try {
-    await syncProductsBatchToSearch(uniqueIds);
+    await scheduleSearchSync(uniqueIds);
   } catch (error) {
-    console.error("Batch search sync failed, queueing retry:", error);
-    await enqueueSearchSync("SYNC_PRODUCTS_BATCH", {
-      type: "SYNC_PRODUCTS_BATCH",
-      groupIds: uniqueIds,
-    });
+    console.error("Batch search sync scheduling failed:", error);
   }
 };
 
@@ -274,7 +256,7 @@ const finalizeProductBatch = async (
   contexts: ProductCacheContext[],
   uniqueIds: string[],
 ): Promise<void> => {
-  await syncProductSearchBatch(uniqueIds);
+  await scheduleProductSearchBatch(uniqueIds);
   await markAggregatesStale(contexts.map((context) => context.storeId));
 
   const tags: string[] = [catalogTags.products(), catalogTags.home()];

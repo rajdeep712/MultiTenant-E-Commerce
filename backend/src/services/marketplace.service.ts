@@ -2,7 +2,9 @@ import type { DocumentSchema, SearchResponse, SearchResponseHit } from "typesens
 import { Prisma } from "../../generated/prisma/index.js";
 import prisma from "../db/prisma.js";
 import {
+  SEARCH_CACHE_EPOCH_KEY,
   cacheGetJson,
+  cacheGetNumber,
   cacheMGetJson,
   cachePipelineSet,
   cacheSetJson,
@@ -14,6 +16,12 @@ import {
   typesenseClient,
 } from "../lib/typesense.js";
 import { CACHE_TTL, catalogKeys } from "./catalog-cache.service.js";
+import {
+  buildFallbackSearchTokens,
+  expandSearchTerms,
+  normalizeSearchText,
+} from "./search/searchContent.js";
+import { embedQueryText } from "./search/embedding.service.js";
 
 const DEFAULT_LIMIT = 16;
 const MAX_LIMIT = 48;
@@ -51,6 +59,33 @@ const SEARCH_SORT_MAP: Record<MarketplaceSearchSort, string> = {
   "price-asc": "minPrice:asc",
   "price-desc": "maxPrice:desc",
   newest: "createdAt:desc",
+};
+
+const PRODUCT_QUERY_FIELDS =
+  "title,brand,categoryName,tags,searchKeywords,variantText,variantValues,skus";
+const PRODUCT_QUERY_WEIGHTS = "6,3,3,3,4,3,2,1";
+const SUGGEST_QUERY_FIELDS =
+  "title,brand,categoryName,tags,searchKeywords,variantText,variantValues";
+const SUGGEST_QUERY_WEIGHTS = "6,3,3,3,4,2,2";
+
+const getSearchEpoch = async (): Promise<number> =>
+  (await cacheGetNumber(SEARCH_CACHE_EPOCH_KEY)) ?? 0;
+
+const getHybridAlpha = (): number => {
+  const parsed = Number(process.env.EMBEDDING_VECTOR_ALPHA ?? 0.35);
+  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 1) : 0.35;
+};
+
+const getHybridDistanceThreshold = (): number => {
+  const parsed = Number(process.env.EMBEDDING_DISTANCE_THRESHOLD ?? 0.34);
+  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 2) : 0.34;
+};
+
+const buildHybridVectorQuery = (vector: number[], k: number): string => {
+  const serialized = vector
+    .map((value) => Number(value.toFixed(6)))
+    .join(",");
+  return `embedding:([${serialized}], k: ${k}, alpha: ${getHybridAlpha()}, distance_threshold: ${getHybridDistanceThreshold()})`;
 };
 
 interface FeedCursor {
@@ -571,17 +606,32 @@ const computeMarketplaceSearchSuggestionsFromPostgres = async (
   query: string,
   limit: number,
 ) => {
+  const tokens = buildFallbackSearchTokens(query).slice(0, 8);
+  const productConditions: Prisma.ProductGroupWhereInput[] =
+    tokens.length > 0
+      ? tokens.flatMap((token) => [
+          { title: { contains: token, mode: "insensitive" as const } },
+          { brand: { contains: token, mode: "insensitive" as const } },
+          {
+            category: {
+              name: { contains: token, mode: "insensitive" as const },
+            },
+          },
+          { searchKeywords: { has: token } },
+        ])
+      : [
+          { title: { contains: query, mode: "insensitive" } },
+          { brand: { contains: query, mode: "insensitive" } },
+          { category: { name: { contains: query, mode: "insensitive" } } },
+        ];
+
   const [products, stores] = await Promise.all([
     prisma.productGroup.findMany({
       where: {
         status: "PUBLISHED",
         variants: { some: { status: "PUBLISHED" } },
         store: { isActive: true },
-        OR: [
-          { title: { contains: query, mode: "insensitive" } },
-          { brand: { contains: query, mode: "insensitive" } },
-          { category: { name: { contains: query, mode: "insensitive" } } },
-        ],
+        OR: productConditions,
       },
       orderBy: [{ totalReviews: "desc" }, { createdAt: "desc" }],
       take: Math.max(12, limit * 2),
@@ -624,7 +674,8 @@ const computeMarketplaceSearchSuggestions = async (
         {
           collection: PRODUCTS_COLLECTION,
           q: query,
-          query_by: "title,brand,categoryName,tags",
+          query_by: SUGGEST_QUERY_FIELDS,
+          query_by_weights: SUGGEST_QUERY_WEIGHTS,
           num_typos: 2,
           prefix: true,
           per_page: Math.max(12, limit * 2),
@@ -684,8 +735,9 @@ export const getMarketplaceSearchSuggestions = async (
   );
   if (query.length < 2) return { suggestions: [], stores: [] };
 
+  const epoch = await getSearchEpoch();
   const key = catalogKeys.searchSuggest(
-    `${query.toLowerCase()}:${limit}`,
+    `${epoch}:${query.toLowerCase()}:${limit}`,
   );
   return cacheSoftGetOrRevalidate(
     key,
@@ -773,17 +825,56 @@ const computeSearchMarketplaceProductsFromPostgres = async (
   const sale = toBoolean(rawParams.sale);
   const verified = toBoolean(rawParams.verified);
 
+  const fallbackTokens = buildFallbackSearchTokens(originalQuery);
   const and: Prisma.ProductGroupWhereInput[] = [];
   if (originalQuery) {
-    const tokens = originalQuery.split(/\s+/).filter(Boolean);
-    for (const token of tokens) {
+    if (fallbackTokens.length > 0) {
       and.push({
-        OR: [
+        OR: fallbackTokens.slice(0, 12).flatMap((token) => [
           { title: { contains: token, mode: "insensitive" as const } },
           { brand: { contains: token, mode: "insensitive" as const } },
           {
             category: {
               name: { contains: token, mode: "insensitive" as const },
+            },
+          },
+          { searchKeywords: { has: token } },
+          {
+            description: { contains: token, mode: "insensitive" as const },
+          },
+          {
+            variants: {
+              some: {
+                status: "PUBLISHED" as const,
+                OR: [
+                  { name: { contains: token, mode: "insensitive" as const } },
+                  {
+                    variantType: {
+                      contains: token,
+                      mode: "insensitive" as const,
+                    },
+                  },
+                  {
+                    variantValue: {
+                      contains: token,
+                      mode: "insensitive" as const,
+                    },
+                  },
+                  { sku: { contains: token, mode: "insensitive" as const } },
+                ],
+              },
+            },
+          },
+        ]),
+      });
+    } else {
+      and.push({
+        OR: [
+          { title: { contains: originalQuery, mode: "insensitive" } },
+          { brand: { contains: originalQuery, mode: "insensitive" } },
+          {
+            category: {
+              name: { contains: originalQuery, mode: "insensitive" },
             },
           },
         ],
@@ -832,13 +923,22 @@ const computeSearchMarketplaceProductsFromPostgres = async (
       id: true,
       title: true,
       brand: true,
+      description: true,
+      searchKeywords: true,
       averageRating: true,
       totalReviews: true,
       createdAt: true,
       category: { select: { name: true, slug: true } },
       variants: {
         where: { status: "PUBLISHED" },
-        select: { actualPrice: true, sellingPrice: true },
+        select: {
+          name: true,
+          variantType: true,
+          variantValue: true,
+          sku: true,
+          actualPrice: true,
+          sellingPrice: true,
+        },
       },
     },
   });
@@ -888,13 +988,33 @@ const computeSearchMarketplaceProductsFromPostgres = async (
     const title = item.row.title.toLowerCase();
     const brand = item.row.brand.toLowerCase();
     const categoryName = item.row.category.name.toLowerCase();
-    const tokens = originalQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const keywords = item.row.searchKeywords.join(" ").toLowerCase();
+    const variantText = item.row.variants
+      .map((variant) =>
+        [
+          variant.name,
+          variant.variantType,
+          variant.variantValue,
+          variant.sku,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      )
+      .join(" ")
+      .toLowerCase();
+    const description = (item.row.description ?? "").toLowerCase();
+    const tokens = fallbackTokens.slice(0, 16);
     let score = 0;
     for (const token of tokens) {
-      if (title.includes(token)) score += 4;
-      if (brand.includes(token)) score += 2;
+      if (title.includes(token)) score += 5;
+      if (brand.includes(token)) score += 3;
       if (categoryName.includes(token)) score += 1;
+      if (keywords.includes(token)) score += 2;
+      if (variantText.includes(token)) score += 2;
+      if (description.includes(token)) score += 0.5;
     }
+    const normalizedQuery = normalizeSearchText(originalQuery);
+    if (normalizedQuery && title.includes(normalizedQuery)) score += 4;
     if (exact && title.includes(originalQuery.toLowerCase())) score += 2;
     return score;
   };
@@ -969,7 +1089,10 @@ const computeSearchMarketplaceProductsFromPostgres = async (
 export const searchMarketplaceProducts = async (
   rawParams: MarketplaceSearchParams,
 ): Promise<MarketplaceSearchResponse> => {
-  const key = catalogKeys.searchResults(searchResultSignature(rawParams));
+  const epoch = await getSearchEpoch();
+  const key = catalogKeys.searchResults(
+    `${epoch}:${searchResultSignature(rawParams)}`,
+  );
   return cacheSoftGetOrRevalidate(
     key,
     () => computeSearchMarketplaceProducts(rawParams),
@@ -1003,6 +1126,15 @@ const computeSearchMarketplaceProducts = async (
     effectiveSort,
   };
 
+  const hybridEligible =
+    !exact && Boolean(originalQuery) && effectiveSort === "relevance";
+  const expandedQuery = Boolean(originalQuery) && !exact
+    ? expandSearchTerms(originalQuery).slice(0, 24).join(" ") || originalQuery
+    : originalQuery;
+  const queryVector = hybridEligible
+    ? await embedQueryText(originalQuery)
+    : null;
+
   try {
     const filterBy = buildSearchFilter(rawParams);
 
@@ -1013,56 +1145,87 @@ const computeSearchMarketplaceProducts = async (
       page: number;
       includeFacets: boolean;
       sortBy?: string;
-    }) => ({
-      collection: PRODUCTS_COLLECTION,
-      q: overrides.q,
-      query_by: "title,brand,categoryName,tags",
-      prefix: true,
-      num_typos: overrides.num_typos,
-      per_page: overrides.per_page,
-      page: overrides.page,
-      sort_by: overrides.sortBy ?? SEARCH_SORT_MAP[effectiveSort],
-      highlight_full_fields: "title,brand,categoryName",
-      include_fields:
-        "id,slug,title,brand,categoryName,categorySlug,storeId,minPrice,maxPrice,rating,totalReviews,orderCount,createdAt",
-      ...(filterBy ? { filter_by: filterBy } : {}),
-      ...(overrides.includeFacets
-        ? {
-            facet_by: "brand,categorySlug,storeVerified,minPrice,maxPrice",
-            max_facet_values: 100,
-          }
-        : {}),
-    });
+      useVector?: boolean;
+    }) => {
+      const useVector = Boolean(overrides.useVector && queryVector);
+      const vectorK = Math.min(Math.max(100, page * limit * 4), 250);
+      return {
+        collection: PRODUCTS_COLLECTION,
+        q: overrides.q,
+        query_by: PRODUCT_QUERY_FIELDS,
+        query_by_weights: PRODUCT_QUERY_WEIGHTS,
+        prefix: true,
+        num_typos: overrides.num_typos,
+        per_page: overrides.per_page,
+        page: overrides.page,
+        sort_by: overrides.sortBy ?? SEARCH_SORT_MAP[effectiveSort],
+        highlight_full_fields: "title,brand,categoryName",
+        include_fields:
+          "id,slug,title,brand,categoryName,categorySlug,storeId,minPrice,maxPrice,rating,totalReviews,orderCount,createdAt",
+        exclude_fields: "embedding",
+        ...(useVector && queryVector
+          ? {
+              vector_query: buildHybridVectorQuery(queryVector, vectorK),
+              drop_tokens_threshold: 0,
+            }
+          : {}),
+        ...(filterBy ? { filter_by: filterBy } : {}),
+        ...(overrides.includeFacets
+          ? {
+              facet_by: "brand,categorySlug,storeVerified,minPrice,maxPrice",
+              max_facet_values: 100,
+            }
+          : {}),
+      };
+    };
 
-    const hasExactSearch = !exact && Boolean(originalQuery);
-    const searches = [
-      buildParams({
-        q: originalQuery || "*",
-        num_typos: exact ? 0 : 2,
-        per_page: limit,
-        page,
-        includeFacets: true,
-      }),
-      ...(hasExactSearch
-        ? [
-            buildParams({
-              q: originalQuery,
-              num_typos: 0,
-              per_page: 1,
-              page: 1,
-              includeFacets: false,
-            }),
-          ]
-        : []),
-    ];
+    const executeSearch = async (allowVector: boolean) => {
+      const isHybrid = Boolean(allowVector && hybridEligible && queryVector);
+      const hasExactSearch = !exact && Boolean(originalQuery) && !isHybrid;
+      const searches = [
+        buildParams({
+          q: expandedQuery || "*",
+          num_typos: isHybrid ? 1 : exact ? 0 : 2,
+          per_page: limit,
+          page,
+          includeFacets: true,
+          useVector: isHybrid,
+        }),
+        ...(hasExactSearch
+          ? [
+              buildParams({
+                q: originalQuery,
+                num_typos: 0,
+                per_page: 1,
+                page: 1,
+                includeFacets: false,
+              }),
+            ]
+          : []),
+      ];
 
-    const searchResponse = (await typesenseClient.multiSearch.perform({
-      searches,
-    })) as { results: SearchResponse<ProductSearchDocument>[] };
-    const mainResult = assertTypesenseResult(searchResponse.results[0]);
-    const exactResult = hasExactSearch
-      ? assertTypesenseResult(searchResponse.results[1])
-      : undefined;
+      const searchResponse = (await typesenseClient.multiSearch.perform({
+        searches,
+      })) as { results: SearchResponse<ProductSearchDocument>[] };
+      const mainResult = assertTypesenseResult(searchResponse.results[0]);
+      const exactResult = hasExactSearch
+        ? assertTypesenseResult(searchResponse.results[1])
+        : undefined;
+      return { mainResult, exactResult };
+    };
+
+    let searchOutcome: Awaited<ReturnType<typeof executeSearch>>;
+    try {
+      searchOutcome = await executeSearch(true);
+    } catch (error) {
+      if (!hybridEligible || !queryVector) throw error;
+      console.warn(
+        "Typesense hybrid search failed; retrying lexical search:",
+        error instanceof Error ? error.message : error,
+      );
+      searchOutcome = await executeSearch(false);
+    }
+    const { mainResult, exactResult } = searchOutcome;
 
     const topHit = mainResult.hits?.[0];
     const correctedQuery = extractCorrectedQuery(topHit);
