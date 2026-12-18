@@ -1812,6 +1812,32 @@ export interface AnalyticsProductSummary {
   categories: ProductCategoryRow[];
 }
 
+export interface ProductChannelEngagement {
+  views: number;
+  clicks: number;
+}
+
+export interface ProductClicksViewsRow {
+  productGroupId: string;
+  title: string;
+  brand: string;
+  category: string;
+  image: string | null;
+  skus: string[];
+  variantCount: number;
+  marketly: ProductChannelEngagement;
+  direct: ProductChannelEngagement;
+}
+
+export interface AnalyticsProductClicksViews {
+  range: RangeMeta;
+  products: ProductClicksViewsRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface CustomerValueBand {
   label: string;
   customers: number;
@@ -2940,6 +2966,153 @@ export const getAnalyticsProductSummary = async (
     viewToClickRate: metric("viewToClickRate"),
     products,
     categories,
+  };
+};
+
+export const getAnalyticsProductClicksViews = async (
+  storeId: string,
+  options: {
+    page: number;
+    limit: number;
+    search?: string;
+    start?: Date | null;
+    endExclusive?: Date | null;
+  },
+): Promise<AnalyticsProductClicksViews> => {
+  const { page, limit, search } = options;
+  const range = await resolveAnalyticsRange(
+    storeId,
+    options.start,
+    options.endExclusive,
+  );
+
+  const where: Prisma.ProductGroupWhereInput = {
+    storeId,
+    ...(search
+      ? {
+          OR: [
+            { title: { contains: search, mode: "insensitive" } },
+            { brand: { contains: search, mode: "insensitive" } },
+            {
+              category: {
+                name: { contains: search, mode: "insensitive" },
+              },
+            },
+            {
+              variants: {
+                some: {
+                  OR: [
+                    { sku: { contains: search, mode: "insensitive" } },
+                    { name: { contains: search, mode: "insensitive" } },
+                    {
+                      variantValue: {
+                        contains: search,
+                        mode: "insensitive",
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const skip = (page - 1) * limit;
+  const [groups, total] = await Promise.all([
+    prisma.productGroup.findMany({
+      where,
+      orderBy: [{ title: "asc" }, { id: "asc" }],
+      skip,
+      take: limit,
+      select: {
+        id: true,
+        title: true,
+        brand: true,
+        category: { select: { name: true } },
+        variants: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            sku: true,
+            images: { select: { url: true, isCover: true } },
+          },
+        },
+      },
+    }),
+    prisma.productGroup.count({ where }),
+  ]);
+
+  const productIds = groups.map((group) => group.id);
+  const groupedEvents = productIds.length
+    ? await prisma.storeAnalyticsEvent.groupBy({
+        by: ["productGroupId", "channel", "type"],
+        where: {
+          storeId,
+          productGroupId: { in: productIds },
+          type: { in: ["PRODUCT_VIEW", "PRODUCT_CLICK"] },
+          createdAt: { gte: range.start, lt: range.endExclusive },
+        },
+        _count: { _all: true },
+      })
+    : [];
+
+  const engagement = new Map<
+    string,
+    { marketly: ProductChannelEngagement; direct: ProductChannelEngagement }
+  >();
+
+  for (const row of groupedEvents) {
+    if (!row.productGroupId) continue;
+    const entry = engagement.get(row.productGroupId) ?? {
+      marketly: { views: 0, clicks: 0 },
+      direct: { views: 0, clicks: 0 },
+    };
+    const target =
+      row.channel === "MARKETPLACE" ? entry.marketly : entry.direct;
+    const count = row._count._all;
+
+    if (row.type === "PRODUCT_VIEW") {
+      target.views += count;
+    } else if (row.type === "PRODUCT_CLICK") {
+      target.clicks += count;
+    }
+
+    engagement.set(row.productGroupId, entry);
+  }
+
+  const products: ProductClicksViewsRow[] = groups.map((group) => {
+    const counts = engagement.get(group.id);
+    const images = group.variants.flatMap((variant) => variant.images);
+    const cover = images.find((image) => image.isCover) ?? images[0];
+    const skus = [
+      ...new Set(
+        group.variants
+          .map((variant) => variant.sku)
+          .filter((sku) => sku.length > 0),
+      ),
+    ];
+
+    return {
+      productGroupId: group.id,
+      title: group.title,
+      brand: group.brand,
+      category: group.category.name,
+      image: cover?.url ?? null,
+      skus,
+      variantCount: group.variants.length,
+      marketly: counts?.marketly ?? { views: 0, clicks: 0 },
+      direct: counts?.direct ?? { views: 0, clicks: 0 },
+    };
+  });
+
+  return {
+    range: serializeRange(range),
+    products,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
   };
 };
 

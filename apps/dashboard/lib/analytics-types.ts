@@ -381,3 +381,29 @@ export interface AnalyticsRefunds {
   points: RefundTrendPoint[];
   reasons: RefundReasonRow[];
 }
+
+export interface ProductChannelEngagement {
+  views: number;
+  clicks: number;
+}
+
+export interface ProductClicksViewsRow {
+  productGroupId: string;
+  title: string;
+  brand: string;
+  category: string;
+  image: string | null;
+  skus: string[];
+  variantCount: number;
+  marketly: ProductChannelEngagement;
+  direct: ProductChannelEngagement;
+}
+
+export interface AnalyticsProductClicksViews {
+  range: RangeMeta;
+  products: ProductClicksViewsRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}

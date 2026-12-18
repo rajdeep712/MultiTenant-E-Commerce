@@ -29,6 +29,7 @@ import {
   getAnalyticsBreakdown,
   getAnalyticsTopProducts,
   getAnalyticsProductSummary,
+  getAnalyticsProductClicksViews,
   getAnalyticsWeekday,
   getAnalyticsOrderValue,
   getAnalyticsCustomerGrowth,
@@ -762,6 +763,38 @@ export const getAnalyticsProductSummaryController = async (
   return res
     .status(200)
     .json(successResponse("Product analytics fetched.", data));
+};
+
+export const getAnalyticsProductClicksViewsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const limit = Math.min(
+    Math.max(Math.floor(Number(req.query.limit)) || 10, 1),
+    20,
+  );
+  const search =
+    typeof req.query.search === "string"
+      ? req.query.search.trim().slice(0, 120) || undefined
+      : undefined;
+
+  const data = await getAnalyticsProductClicksViews(storeId, {
+    page,
+    limit,
+    search,
+    start: range.start,
+    endExclusive: range.endExclusive,
+  });
+  return res
+    .status(200)
+    .json(successResponse("Product clicks and views fetched.", data));
 };
 
 export const getAnalyticsWeekdayController = async (

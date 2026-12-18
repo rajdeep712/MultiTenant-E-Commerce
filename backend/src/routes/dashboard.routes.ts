@@ -37,6 +37,7 @@ import {
   getAnalyticsBreakdownController,
   getAnalyticsTopProductsController,
   getAnalyticsProductSummaryController,
+  getAnalyticsProductClicksViewsController,
   getAnalyticsWeekdayController,
   getAnalyticsOrderValueController,
   getAnalyticsCustomerGrowthController,
@@ -129,6 +130,10 @@ dashboardRouter.get(
 dashboardRouter.get(
   "/analytics/product-summary",
   getAnalyticsProductSummaryController,
+);
+dashboardRouter.get(
+  "/analytics/clicks-and-views",
+  getAnalyticsProductClicksViewsController,
 );
 dashboardRouter.get("/analytics/weekday", getAnalyticsWeekdayController);
 dashboardRouter.get("/analytics/order-value", getAnalyticsOrderValueController);
