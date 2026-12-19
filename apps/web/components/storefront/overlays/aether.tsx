@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Search, Heart, X, ShoppingBag, Eye, ArrowRight } from "lucide-react";
 
@@ -181,6 +182,14 @@ export default function AetherStoreOverlays() {
               </div>
 
               <div className="pt-6 border-t border-[#ECE8E3]">
+                <Link
+                  href="/account/wishlist"
+                  onClick={ctx.closeWishlist}
+                  className="w-full py-4 mb-3 bg-teal-700 text-white rounded-[14px] text-xs font-semibold uppercase tracking-widest hover:bg-teal-800 transition-colors flex items-center justify-center gap-2"
+                >
+                  View all wishlist
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
                 <button
                   onClick={ctx.closeWishlist}
                   className="w-full py-4 bg-white border border-[#ECE8E3] rounded-[14px] text-xs font-semibold uppercase tracking-widest text-[#0B0805]"

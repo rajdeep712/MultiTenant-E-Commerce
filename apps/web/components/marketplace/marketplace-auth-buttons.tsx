@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   ClipboardList,
   CreditCardIcon,
+  Heart,
   LogOutIcon,
   SettingsIcon,
   UserIcon,
@@ -113,6 +114,12 @@ export function MarketplaceAuthButtons({
           </DropdownMenuTrigger>
           <DropdownMenuContent className="rounded-xl">
             <DropdownMenuItem asChild>
+              <Link href="/account/wishlist" onClick={onNavigate}>
+                <Heart />
+                Wishlist
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
               <Link href="/account/orders" onClick={onNavigate}>
                 <ClipboardList />
                 My orders
@@ -208,6 +215,16 @@ export function MarketplaceAuthButtonsMobile({ onNavigate }: AuthButtonsProps) {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            asChild
+          >
+            <Link href="/account/wishlist" onClick={onNavigate}>
+              Wishlist
+            </Link>
+          </Button>
           <Button
             variant="outline"
             size="sm"

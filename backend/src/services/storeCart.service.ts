@@ -1,11 +1,27 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
 import {
+  CartCacheUnavailableError,
+  MAX_CART_QUANTITY,
+  addCartItemToCache,
+  availableStockForMetadata,
+  buildCartResult,
+  clearCartInCache,
+  getVariantMetadata,
+  isMetadataPublished,
+  markCartCacheDirty,
+  readCartState,
+  removeCartItemsFromCache,
+  updateCartItemInCache,
+  type CartCacheState,
+  type CartScope,
+  type CartVariantMetadata,
+} from "./cart-cache.service.js";
+import { scheduleCartSync } from "./cartSync.service.js";
+import {
   getStorefrontStoreById,
   type StorefrontStoreSummary,
 } from "./marketplace.service.js";
-
-const MAX_CART_QUANTITY = 99;
 
 const toHttps = (url: string | null | undefined): string | null =>
   url ? url.replace(/^http:\/\//, "https://") : null;
@@ -177,12 +193,35 @@ const requireAvailableVariant = async (storeId: string, variantId: string) => {
   return { variant, available };
 };
 
-export const getStoreCart = async (
+const requireAvailableMetadata = (
+  storeId: string,
+  metadata: CartVariantMetadata | undefined,
+): { metadata: CartVariantMetadata; available: number } => {
+  if (!metadata || !isMetadataPublished(metadata) || metadata.group.storeId !== storeId) {
+    throw new AppError(
+      "This product is not available in this store.",
+      "VARIANT_NOT_FOUND",
+      404,
+    );
+  }
+
+  const available = availableStockForMetadata(metadata);
+  if (metadata.variantStatus === "OUT_OF_STOCK" || available <= 0) {
+    throw new AppError(
+      "This variant is currently out of stock.",
+      "VARIANT_OUT_OF_STOCK",
+      409,
+    );
+  }
+
+  return { metadata, available };
+};
+
+const getStoreCartFromPostgres = async (
   userId: string,
   storeId: string,
 ): Promise<StoreCartDTO> => {
   const store = await requireStore(storeId);
-
   const rows = await prisma.storeCartItem.findMany({
     where: { userId, storeId },
     orderBy: { createdAt: "asc" },
@@ -195,14 +234,14 @@ export const getStoreCart = async (
   };
 };
 
-export const addStoreCartItem = async (
+const addStoreCartItemFromPostgres = async (
   userId: string,
   storeId: string,
   variantId: string,
-  quantity?: unknown,
+  qty: number,
 ): Promise<StoreCartDTO> => {
-  const qty = normalizeQty(quantity);
   const { available } = await requireAvailableVariant(storeId, variantId);
+  await requireStore(storeId);
 
   const existing = await prisma.storeCartItem.findUnique({
     where: { userId_storeId_variantId: { userId, storeId, variantId } },
@@ -215,8 +254,145 @@ export const addStoreCartItem = async (
     create: { userId, storeId, variantId, quantity: Math.min(qty, available) },
     update: { quantity: nextQuantity },
   });
+  markCartCacheDirty({ type: "store", storeId, userId });
 
-  return getStoreCart(userId, storeId);
+  return getStoreCartFromPostgres(userId, storeId);
+};
+
+const updateStoreCartItemFromPostgres = async (
+  userId: string,
+  storeId: string,
+  variantId: string,
+  qty: number,
+): Promise<StoreCartDTO> => {
+  const item = await prisma.storeCartItem.findUnique({
+    where: { userId_storeId_variantId: { userId, storeId, variantId } },
+  });
+  if (!item) {
+    throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
+  }
+
+  if (qty <= 0) {
+    await requireStore(storeId);
+    await prisma.storeCartItem.delete({ where: { id: item.id } });
+    markCartCacheDirty({ type: "store", storeId, userId });
+    return getStoreCartFromPostgres(userId, storeId);
+  }
+
+  const { available } = await requireAvailableVariant(storeId, variantId);
+  await requireStore(storeId);
+  const clamped = Math.min(qty, available);
+
+  await prisma.storeCartItem.update({
+    where: { id: item.id },
+    data: { quantity: clamped },
+  });
+  markCartCacheDirty({ type: "store", storeId, userId });
+  return getStoreCartFromPostgres(userId, storeId);
+};
+
+const removeStoreCartItemFromPostgres = async (
+  userId: string,
+  storeId: string,
+  variantId: string,
+): Promise<StoreCartDTO> => {
+  await requireStore(storeId);
+  await prisma.storeCartItem.deleteMany({
+    where: { userId, storeId, variantId },
+  });
+  markCartCacheDirty({ type: "store", storeId, userId });
+  return getStoreCartFromPostgres(userId, storeId);
+};
+
+const clearStoreCartFromPostgres = async (
+  userId: string,
+  storeId: string,
+): Promise<StoreCartDTO> => {
+  await requireStore(storeId);
+  await prisma.storeCartItem.deleteMany({ where: { userId, storeId } });
+  markCartCacheDirty({ type: "store", storeId, userId });
+  return getStoreCartFromPostgres(userId, storeId);
+};
+
+const emptyStoreCart = (store: StorefrontStoreSummary): StoreCartDTO => ({
+  store,
+  items: [],
+  count: 0,
+  subtotal: 0,
+});
+
+const buildStoreCartDTO = (
+  store: StorefrontStoreSummary,
+  state: CartCacheState,
+  metadata: Map<string, CartVariantMetadata>,
+): StoreCartDTO => ({
+  store,
+  ...buildCartResult(state.items, metadata),
+});
+
+export const getStoreCart = async (
+  userId: string,
+  storeId: string,
+): Promise<StoreCartDTO> => {
+  const store = await requireStore(storeId);
+  const scope: CartScope = { type: "store", storeId, userId };
+
+  try {
+    const state = await readCartState(scope);
+    if (state.items.length === 0) return emptyStoreCart(store);
+
+    const metadata = await getVariantMetadata(
+      state.items.map((item) => item.variantId),
+    );
+    return buildStoreCartDTO(store, state, metadata);
+  } catch (error) {
+    if (error instanceof CartCacheUnavailableError) {
+      return getStoreCartFromPostgres(userId, storeId);
+    }
+    throw error;
+  }
+};
+
+export const addStoreCartItem = async (
+  userId: string,
+  storeId: string,
+  variantId: string,
+  quantity?: unknown,
+): Promise<StoreCartDTO> => {
+  const qty = normalizeQty(quantity);
+  const scope: CartScope = { type: "store", storeId, userId };
+  let mutationStarted = false;
+
+  try {
+    const [state, initialMetadata] = await Promise.all([
+      readCartState(scope),
+      getVariantMetadata([variantId]),
+    ]);
+    const { available } = requireAvailableMetadata(
+      storeId,
+      initialMetadata.get(variantId),
+    );
+
+    const metadata =
+      state.items.length > 0
+        ? await getVariantMetadata([
+            ...state.items.map((item) => item.variantId),
+            variantId,
+          ])
+        : initialMetadata;
+
+    const store = await requireStore(storeId);
+
+    mutationStarted = true;
+    const nextState = await addCartItemToCache(scope, variantId, qty, available);
+    scheduleCartSync(scope);
+    return buildStoreCartDTO(store, nextState, metadata);
+  } catch (error) {
+    if (!mutationStarted && error instanceof CartCacheUnavailableError) {
+      return addStoreCartItemFromPostgres(userId, storeId, variantId, qty);
+    }
+    throw error;
+  }
 };
 
 export const updateStoreCartItem = async (
@@ -230,26 +406,41 @@ export const updateStoreCartItem = async (
     throw new AppError("Quantity must be a number.", "INVALID_QUANTITY", 400);
   }
 
-  const item = await prisma.storeCartItem.findUnique({
-    where: { userId_storeId_variantId: { userId, storeId, variantId } },
-  });
-  if (!item) {
-    throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
+  const scope: CartScope = { type: "store", storeId, userId };
+  let mutationStarted = false;
+
+  try {
+    const state = await readCartState(scope);
+    const existing = state.items.find((item) => item.variantId === variantId);
+    if (!existing) {
+      throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
+    }
+
+    const metadata = await getVariantMetadata(
+      state.items.map((item) => item.variantId),
+    );
+    const available =
+      qty > 0
+        ? requireAvailableMetadata(storeId, metadata.get(variantId)).available
+        : 0;
+
+    const store = await requireStore(storeId);
+
+    mutationStarted = true;
+    const result = await updateCartItemInCache(scope, variantId, qty, available);
+    if (result.status !== "OK") {
+      throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
+    }
+    if (result.changed) {
+      scheduleCartSync(scope);
+    }
+    return buildStoreCartDTO(store, result.state, metadata);
+  } catch (error) {
+    if (!mutationStarted && error instanceof CartCacheUnavailableError) {
+      return updateStoreCartItemFromPostgres(userId, storeId, variantId, qty);
+    }
+    throw error;
   }
-
-  if (qty <= 0) {
-    await prisma.storeCartItem.delete({ where: { id: item.id } });
-    return getStoreCart(userId, storeId);
-  }
-
-  const { available } = await requireAvailableVariant(storeId, variantId);
-  const clamped = Math.min(qty, available);
-
-  await prisma.storeCartItem.update({
-    where: { id: item.id },
-    data: { quantity: clamped },
-  });
-  return getStoreCart(userId, storeId);
 };
 
 export const removeStoreCartItem = async (
@@ -257,17 +448,56 @@ export const removeStoreCartItem = async (
   storeId: string,
   variantId: string,
 ): Promise<StoreCartDTO> => {
-  await prisma.storeCartItem.deleteMany({
-    where: { userId, storeId, variantId },
-  });
-  return getStoreCart(userId, storeId);
+  const store = await requireStore(storeId);
+  const scope: CartScope = { type: "store", storeId, userId };
+  let mutationStarted = false;
+
+  try {
+    const state = await readCartState(scope);
+    if (state.items.length === 0) return emptyStoreCart(store);
+
+    const metadata = await getVariantMetadata(
+      state.items.map((item) => item.variantId),
+    );
+
+    mutationStarted = true;
+    const result = await removeCartItemsFromCache(scope, [variantId]);
+    if (result.status === "OK" && result.changed) {
+      scheduleCartSync(scope);
+    }
+    return buildStoreCartDTO(
+      store,
+      result.status === "OK" ? result.state : { exists: false, version: 0, items: [] },
+      metadata,
+    );
+  } catch (error) {
+    if (!mutationStarted && error instanceof CartCacheUnavailableError) {
+      return removeStoreCartItemFromPostgres(userId, storeId, variantId);
+    }
+    throw error;
+  }
 };
 
 export const clearStoreCart = async (
   userId: string,
   storeId: string,
 ): Promise<StoreCartDTO> => {
-  await requireStore(storeId);
-  await prisma.storeCartItem.deleteMany({ where: { userId, storeId } });
-  return getStoreCart(userId, storeId);
+  const store = await requireStore(storeId);
+  const scope: CartScope = { type: "store", storeId, userId };
+  let mutationStarted = false;
+
+  try {
+    const state = await readCartState(scope);
+    if (!state.exists || state.items.length === 0) return emptyStoreCart(store);
+
+    mutationStarted = true;
+    await clearCartInCache(scope);
+    scheduleCartSync(scope);
+    return emptyStoreCart(store);
+  } catch (error) {
+    if (!mutationStarted && error instanceof CartCacheUnavailableError) {
+      return clearStoreCartFromPostgres(userId, storeId);
+    }
+    throw error;
+  }
 };

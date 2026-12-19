@@ -10,6 +10,7 @@ import {
   ProductGridSkeleton,
 } from "./marketplace-skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { useWishlistToggle } from "@/hooks/use-wishlist-toggle";
 import { useCartStore } from "@/stores/cart-store";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
@@ -130,6 +131,9 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
   const addItem = useCartStore((s) => s.addItem);
+  const { isWishlisted, isBusy, toggleWishlist } = useWishlistToggle(
+    group.groupId,
+  );
   const variant = group.variants[selected] ?? group.variants[0];
   const hasChoices = group.variants.length > 1;
   const outOfStock =
@@ -208,13 +212,25 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
         {/* Wishlist */}
         <button
           type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-card/80 backdrop-blur-sm border border-foreground/10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 hover:bg-card"
+          onClick={(event) => void toggleWishlist(event)}
+          disabled={isBusy}
+          aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={isWishlisted}
+          className={cn(
+            "absolute top-3 right-3 w-8 h-8 rounded-full bg-card/80 backdrop-blur-sm border border-foreground/10 flex items-center justify-center transition-all duration-300 hover:bg-card disabled:cursor-wait",
+            isWishlisted || isBusy
+              ? "opacity-100"
+              : "opacity-100 md:opacity-0 md:group-hover:opacity-100",
+          )}
         >
-          <Heart className="w-4 h-4 text-muted-foreground" />
+          <Heart
+            className={cn(
+              "w-4 h-4",
+              isWishlisted
+                ? "fill-red-500 text-red-500"
+                : "text-muted-foreground",
+            )}
+          />
         </button>
 
         {/* Quick Add */}

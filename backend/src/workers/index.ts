@@ -5,6 +5,7 @@ import "./cashfreeWebhook.worker.js";
 import "./settlement.worker.js";
 import "./productImport.worker.js";
 import "./searchSync.worker.js";
+import "./cartSync.worker.js";
 import { scheduleSettlementSweep } from "../jobs/settlement.job.js";
 
 void scheduleSettlementSweep().catch((error) => {
@@ -12,5 +13,5 @@ void scheduleSettlementSweep().catch((error) => {
 });
 
 console.log(
-  "Document verification, vendor creation, Cashfree webhook, settlement, product import and search sync workers started",
+  "Document verification, vendor creation, Cashfree webhook, settlement, product import, search sync and cart sync workers started",
 );

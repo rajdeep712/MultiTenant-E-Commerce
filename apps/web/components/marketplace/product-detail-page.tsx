@@ -24,6 +24,7 @@ import { StoreBanner } from "./store-banner";
 import { Button } from "@/components/ui/button";
 import { useMarketplaceProduct } from "@/hooks/use-marketplace";
 import { useProductReviews } from "@/hooks/use-product-reviews";
+import { useWishlistToggle } from "@/hooks/use-wishlist-toggle";
 import { useCartStore } from "@/stores/cart-store";
 import { useAuthStore } from "@/stores/auth-store";
 import { trackEvent } from "@/lib/analytics";
@@ -334,7 +335,9 @@ function PurchasePanel({
   totalReviews: number;
 }) {
   const [quantity, setQuantity] = useState(1);
-  const [wishlisted, setWishlisted] = useState(false);
+  const { isWishlisted, isBusy, toggleWishlist } = useWishlistToggle(
+    detail.groupId,
+  );
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
   const addItem = useCartStore((s) => s.addItem);
@@ -533,14 +536,16 @@ function PurchasePanel({
           type="button"
           variant="outline"
           size="icon"
-          onClick={() => setWishlisted((w) => !w)}
+          onClick={(event) => void toggleWishlist(event)}
+          disabled={isBusy}
           className="h-11 w-11 rounded-full border-foreground/15 shrink-0"
-          aria-label="Add to wishlist"
+          aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={isWishlisted}
         >
           <Heart
             className={cn(
               "w-4 h-4",
-              wishlisted && "fill-red-500 text-red-500",
+              isWishlisted && "fill-red-500 text-red-500",
             )}
           />
         </Button>

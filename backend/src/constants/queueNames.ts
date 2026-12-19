@@ -5,4 +5,5 @@ export const QUEUES = {
   SETTLEMENT_SWEEP: "settlement-sweep",
   PRODUCT_IMPORT: "product-import",
   SEARCH_SYNC: "search-sync",
+  CART_SYNC: "cart-sync",
 } as const;

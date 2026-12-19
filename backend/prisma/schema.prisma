@@ -37,6 +37,7 @@ model User {
   memberships                  StoreMember[]
   cart                         Cart?
   storeCartItems               StoreCartItem[]
+  wishlistItems                WishlistItem[]
   addresses                    Address[]
   checkouts                    Checkout[]
   reviewHelpfulVotes           ProductReviewHelpful[]
@@ -182,6 +183,26 @@ model StoreCartItem {
   @@index([variantId])
 }
 
+model WishlistItem {
+  id             String       @id @default(cuid())
+  userId         String
+  productGroupId String
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productGroup   ProductGroup @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productGroupId])
+  @@index([userId, createdAt])
+  @@index([productGroupId])
+}
+
+model CartSyncState {
+  scope     String   @id
+  version   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model Order {
   id                 String            @id @default(cuid())
   orderNumber        String            @unique
@@ -280,6 +301,7 @@ model ProductGroup {
   store          Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
   reviews        ProductReview[]
   variants       ProductVariant[]
+  wishlistItems  WishlistItem[]
   searchState    ProductSearchState?
 
   @@index([storeId])

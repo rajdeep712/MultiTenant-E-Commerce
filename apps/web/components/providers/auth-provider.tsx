@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useAuthStore } from "@/stores/auth-store";
 import { useCartStore } from "@/stores/cart-store";
+import { useWishlistStore } from "@/stores/wishlist-store";
 import { api } from "@/lib/api";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -20,6 +21,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Must run before setUser so the cart is ready before isLoading flips.
         if (data && "cart" in data) {
           useCartStore.getState().seedFromServer(data.cart);
+        }
+
+        if (data && "wishlistIds" in data) {
+          useWishlistStore.getState().seedFromServer(data.wishlistIds);
         }
 
         // The interceptor returns the /auth/refresh response directly for /auth/me

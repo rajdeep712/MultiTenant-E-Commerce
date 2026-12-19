@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, ShoppingBag, Menu, X } from 'lucide-react';
+import { Search, ShoppingBag, Heart, Menu, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface NavbarProps {
@@ -21,7 +21,9 @@ export default function Navbar({
   activePage,
   setActivePage,
   cartCount,
+  wishlistCount,
   onOpenCart,
+  onOpenWishlist,
   onOpenSearch,
   announcementVisible = true,
   logo,
@@ -86,6 +88,19 @@ export default function Navbar({
             <div className="flex items-center gap-2 sm:gap-4">
               <button onClick={onOpenSearch} className="p-2 hover:bg-gray-100 rounded-full transition-colors hidden sm:block text-gray-700">
                 <Search className="w-5 h-5" />
+              </button>
+
+              <button
+                onClick={onOpenWishlist}
+                className="p-2 hover:bg-gray-100 rounded-full transition-colors relative text-gray-700"
+                aria-label="Open wishlist"
+              >
+                <Heart className="w-5 h-5" />
+                {wishlistCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-blue-600 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full shadow-sm">
+                    {wishlistCount}
+                  </span>
+                )}
               </button>
 
               <button

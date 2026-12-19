@@ -27,6 +27,7 @@ import type {
 import type { CartLine } from "@/lib/cart-types";
 import { useAuthStore } from "@/stores/auth-store";
 import { useStoreCartStore } from "@/stores/store-cart-store";
+import { useWishlistStore } from "@/stores/wishlist-store";
 import {
   toAetherProduct,
   toPulseProduct,
@@ -279,10 +280,12 @@ export function StorefrontProvider({
   const updateStoreItem = useStoreCartStore((state) => state.updateQuantity);
   const removeStoreItem = useStoreCartStore((state) => state.removeItem);
   const resetStoreCart = useStoreCartStore((state) => state.reset);
+  const globalWishlistIds = useWishlistStore((state) => state.ids);
+  const wishlistStatus = useWishlistStore((state) => state.status);
+  const toggleWishlistItem = useWishlistStore((state) => state.toggle);
   const pendingAddHandled = useRef(false);
   const addInFlight = useRef<Set<string>>(new Set());
 
-  const [wishlist, setWishlist] = useState<RenderProduct[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -354,8 +357,21 @@ export function StorefrontProvider({
       });
   }, [cartLines, products, store, toRenderProduct]);
 
+  const wishlist = useMemo<RenderProduct[]>(() => {
+    if (!store) return [];
+    const productsById = new Map(products.map((product) => [product.id, product]));
+
+    return globalWishlistIds.flatMap((id) => {
+      const product = productsById.get(id);
+      return product ? [toRenderProduct(product)] : [];
+    });
+  }, [globalWishlistIds, products, store, toRenderProduct]);
+
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
-  const wishlistIds = wishlist.map((item) => item.id);
+  const wishlistIds = useMemo(
+    () => wishlist.map((item) => item.id),
+    [wishlist],
+  );
 
   useEffect(() => {
     if (!store) return;
@@ -566,18 +582,57 @@ export function StorefrontProvider({
   const toggleWishlist = useCallback(
     (product: RenderProduct, event?: { stopPropagation?: () => void }) => {
       event?.stopPropagation?.();
-      setWishlist((prev) =>
-        prev.some((item) => item.id === product.id)
-          ? prev.filter((item) => item.id !== product.id)
-          : [...prev, product],
-      );
+
+      if (authLoading) return;
+
+      if (!isAuthenticated) {
+        const search =
+          typeof window !== "undefined" ? window.location.search : "";
+        const target = `${pathname}${search}`;
+        router.push(
+          `/login?redirect_url=${encodeURIComponent(target)}&reason=wishlist`,
+        );
+        return;
+      }
+
+      if (
+        wishlistStatus === "loading" ||
+        useWishlistStore.getState().busy[product.id]
+      ) {
+        return;
+      }
+
+      void toggleWishlistItem(product.id).catch(() => {
+        toast.error("Couldn't update your wishlist.");
+      });
     },
-    [],
+    [
+      authLoading,
+      isAuthenticated,
+      pathname,
+      router,
+      toggleWishlistItem,
+      wishlistStatus,
+    ],
   );
 
   const openCart = useCallback(() => setCartOpen(true), []);
   const closeCart = useCallback(() => setCartOpen(false), []);
-  const openWishlist = useCallback(() => setWishlistOpen(true), []);
+  const openWishlist = useCallback(() => {
+    if (authLoading) return;
+
+    if (!isAuthenticated) {
+      const search =
+        typeof window !== "undefined" ? window.location.search : "";
+      const target = `${pathname}${search}`;
+      router.push(
+        `/login?redirect_url=${encodeURIComponent(target)}&reason=wishlist`,
+      );
+      return;
+    }
+
+    setWishlistOpen(true);
+  }, [authLoading, isAuthenticated, pathname, router]);
   const closeWishlist = useCallback(() => setWishlistOpen(false), []);
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);

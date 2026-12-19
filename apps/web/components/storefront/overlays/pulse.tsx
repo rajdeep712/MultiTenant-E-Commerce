@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, Heart, X, ShoppingBag, Eye, ArrowRight } from "lucide-react";
 
@@ -154,6 +155,14 @@ export default function PulseStoreOverlays() {
               </div>
 
               <div className="pt-6 border-t border-gray-200">
+                <Link
+                  href="/account/wishlist"
+                  onClick={ctx.closeWishlist}
+                  className="w-full py-4 mb-3 bg-blue-600 text-white rounded-[14px] text-xs font-semibold uppercase tracking-widest hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
+                >
+                  View all wishlist
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
                 <button
                   onClick={ctx.closeWishlist}
                   className="w-full py-4 bg-white border border-gray-200 rounded-[14px] text-xs font-semibold uppercase tracking-widest text-gray-700 hover:bg-gray-50 transition-colors"

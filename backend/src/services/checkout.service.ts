@@ -18,6 +18,14 @@ import { createOrderNotification } from "./notification.service.js";
 import { refreshStoreDailyStatsForOrdersSafely } from "./storeDailyStat.service.js";
 import { searchSyncQueue } from "../queues/searchSync.queue.js";
 import { refreshProductStockCaches } from "./product-cache.service.js";
+import {
+  CartCacheUnavailableError,
+  cartScopeDbKey,
+  readCachedCartState,
+  removeCartItemsFromCache,
+  type CartScope,
+} from "./cart-cache.service.js";
+import { scheduleCartSync } from "./cartSync.service.js";
 
 const CURRENCY = "INR";
 const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
@@ -308,6 +316,47 @@ export const getCheckoutSummary = async (
   return serializeCheckout(checkout);
 };
 
+const loadCachedCheckoutItems = async (
+  scope: CartScope,
+  emptyMessage: string,
+): Promise<CheckoutSourceItem[]> => {
+  const state = await readCachedCartState(scope);
+  if (!state) {
+    throw new CartCacheUnavailableError("Cart snapshot is not cached.");
+  }
+
+  if (state.items.length === 0) {
+    throw new AppError(emptyMessage, "CART_EMPTY", 409);
+  }
+
+  const variantIds = [...new Set(state.items.map((item) => item.variantId))];
+  const variants = await prisma.productVariant.findMany({
+    where: { id: { in: variantIds } },
+    include: checkoutVariantInclude,
+  });
+  const variantsById = new Map<string, CheckoutVariant>(
+    variants.map((variant) => [variant.id, variant]),
+  );
+
+  const items = state.items.flatMap<CheckoutSourceItem>((entry) => {
+    const variant = variantsById.get(entry.variantId);
+    if (!variant) return [];
+    return [
+      {
+        variantId: entry.variantId,
+        quantity: entry.quantity,
+        variant,
+      },
+    ];
+  });
+
+  if (items.length === 0) {
+    throw new AppError(emptyMessage, "CART_EMPTY", 409);
+  }
+
+  return items;
+};
+
 const loadCheckoutSourceItems = async (
   userId: string,
   storeId?: string,
@@ -320,6 +369,15 @@ const loadCheckoutSourceItems = async (
 
     if (!store) {
       throw new AppError("Store not found.", "STORE_NOT_FOUND", 404);
+    }
+
+    try {
+      return await loadCachedCheckoutItems(
+        { type: "store", storeId, userId },
+        "Your cart for this store is empty.",
+      );
+    } catch (error) {
+      if (!(error instanceof CartCacheUnavailableError)) throw error;
     }
 
     const items = await prisma.storeCartItem.findMany({
@@ -337,6 +395,15 @@ const loadCheckoutSourceItems = async (
     }
 
     return items;
+  }
+
+  try {
+    return await loadCachedCheckoutItems(
+      { type: "market", userId },
+      "Your cart is empty.",
+    );
+  } catch (error) {
+    if (!(error instanceof CartCacheUnavailableError)) throw error;
   }
 
   const cart = await prisma.cart.findUnique({
@@ -994,6 +1061,44 @@ interface FinalizePaymentDetails {
   cashfreeOrder?: CashfreeOrderResponse | null;
 }
 
+interface FinalizedCartCleanup {
+  buyerId: string;
+  origin: string;
+  storeIds: string[];
+  variantIds: string[];
+}
+
+const cleanupFinalizedCarts = async (
+  cleanup: FinalizedCartCleanup,
+): Promise<void> => {
+  if (cleanup.variantIds.length === 0) return;
+
+  const scopes: CartScope[] =
+    cleanup.origin === "TENANT"
+      ? cleanup.storeIds.map((storeId) => ({
+          type: "store",
+          storeId,
+          userId: cleanup.buyerId,
+        }))
+      : [{ type: "market", userId: cleanup.buyerId }];
+
+  for (const scope of scopes) {
+    try {
+      const result = await removeCartItemsFromCache(scope, cleanup.variantIds, {
+        forceBump: true,
+      });
+      if (result.status === "OK" && result.changed) {
+        scheduleCartSync(scope);
+      }
+    } catch (error) {
+      console.error(
+        `Failed to clean finalized cart cache for ${cartScopeDbKey(scope)}:`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+};
+
 /**
  * Finalizes a paid checkout exactly once. Must be called with an authoritative
  * Cashfree PAID status (server verification or a verified webhook).
@@ -1091,7 +1196,7 @@ export const finalizeCheckout = async (
   const createdOrdersForStats: { storeId: string; createdAt: Date }[] = [];
   const affectedGroupIds = new Set<string>();
 
-  await prisma.$transaction(async (tx) => {
+  const finalizedCleanup = await prisma.$transaction<FinalizedCartCleanup | null>(async (tx) => {
     const current = await tx.checkout.findUnique({
       where: { id: checkoutId },
       include: { stores: true, items: true, orders: true },
@@ -1102,7 +1207,7 @@ export const finalizeCheckout = async (
     }
 
     if (current.status === "PAID" && current.orders.length > 0) {
-      return;
+      return null;
     }
 
     // Verify every stored amount before creating orders. These values were
@@ -1501,7 +1606,18 @@ export const finalizeCheckout = async (
       where: { id: current.id },
       data: { status: "PAID", paidAt },
     });
+
+    return {
+      buyerId: current.buyerId,
+      origin: current.origin,
+      storeIds: current.stores.map((store) => store.storeId),
+      variantIds,
+    };
   });
+
+  if (finalizedCleanup) {
+    await cleanupFinalizedCarts(finalizedCleanup);
+  }
 
   await refreshStoreDailyStatsForOrdersSafely(createdOrdersForStats);
 

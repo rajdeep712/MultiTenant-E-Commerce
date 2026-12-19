@@ -32,6 +32,7 @@ import { googleClient } from "../configs/google.js";
 import prisma from "../db/prisma.js";
 import { getNextOnboardingPage } from "../utils/helper_funs.js";
 import { getCart } from "../services/cart.service.js";
+import { getWishlistIds } from "../services/wishlist.service.js";
 
 //=============================================registerController===========================================================
 export const registerController = async (req: Request, res: Response) => {
@@ -514,7 +515,10 @@ export const meController = async (req: Request, res: Response) => {
   const ownDashboard =
     user.ownedStores.length >= 1 || user.memberships.length >= 1;
 
-  const cart = await getCart(userId);
+  const [cart, wishlistIds] = await Promise.all([
+    getCart(userId),
+    getWishlistIds(userId),
+  ]);
 
   return res.status(200).json(
     successResponse("User found successfully.", {
@@ -530,6 +534,7 @@ export const meController = async (req: Request, res: Response) => {
         ? getNextOnboardingPage(user.sellerOnboarding)
         : null,
       cart,
+      wishlistIds,
     }),
   );
 };

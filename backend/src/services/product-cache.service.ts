@@ -13,6 +13,7 @@ import {
 import { revalidateCatalogTags } from "./revalidate.service.js";
 import { syncProductLexicalToSearch } from "./search-sync.service.js";
 import { scheduleSearchSync } from "./search/searchTask.service.js";
+import { invalidateVariantMetadataForGroups } from "./cart-cache.service.js";
 
 interface ProductCacheContext {
   groupId: string;
@@ -190,7 +191,10 @@ const finalizeSingleProduct = async (
   context: ProductCacheContext,
   options: { oldSlug?: string; syncSearch?: boolean },
 ): Promise<void> => {
-  await markAggregatesStale([context.storeId]);
+  await Promise.all([
+    markAggregatesStale([context.storeId]),
+    invalidateVariantMetadataForGroups([context.groupId]),
+  ]);
 
   if (options.syncSearch !== false) {
     try {
@@ -257,7 +261,12 @@ const finalizeProductBatch = async (
   uniqueIds: string[],
 ): Promise<void> => {
   await scheduleProductSearchBatch(uniqueIds);
-  await markAggregatesStale(contexts.map((context) => context.storeId));
+  await Promise.all([
+    markAggregatesStale(contexts.map((context) => context.storeId)),
+    invalidateVariantMetadataForGroups(
+      contexts.map((context) => context.groupId),
+    ),
+  ]);
 
   const tags: string[] = [catalogTags.products(), catalogTags.home()];
   for (const context of contexts) {
