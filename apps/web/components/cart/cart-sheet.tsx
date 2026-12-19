@@ -75,9 +75,11 @@ export function CartSheet() {
     >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
+          data-lenis-prevent
           className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
         />
         <DialogPrimitive.Content
+          data-lenis-prevent
           className={cn(
             "fixed z-[60] flex flex-col bg-background shadow-2xl outline-none",
             "transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
@@ -159,7 +161,10 @@ export function CartSheet() {
               </Button>
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto px-4 py-2">
+            <div
+              data-lenis-prevent
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2"
+            >
               {items.map((line) => (
                 <CartRow key={line.variantId} line={line} onNavigate={closeCart} />
               ))}

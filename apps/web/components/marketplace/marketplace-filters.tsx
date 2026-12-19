@@ -43,8 +43,10 @@ function FilterSection({
         />
       </button>
       <div
-        className={`overflow-hidden transition-all duration-300 ${
-          open ? "max-h-96 opacity-100 mt-4" : "max-h-0 opacity-0 mt-0"
+        className={`transition-all duration-300 ${
+          open
+            ? "max-h-96 opacity-100 mt-4 overflow-visible"
+            : "max-h-0 opacity-0 mt-0 overflow-hidden pointer-events-none"
         }`}
       >
         {children}

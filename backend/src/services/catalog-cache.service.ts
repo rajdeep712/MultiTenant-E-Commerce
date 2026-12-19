@@ -16,7 +16,7 @@ export const CACHE_TTL = {
 
 export const catalogKeys = {
   group: (groupId: string) => cacheKey("group", groupId),
-  detail: (groupId: string) => cacheKey("detail", groupId),
+  detail: (groupId: string) => cacheKey("detail", "v2", groupId),
   groupSlug: (slug: string) => cacheKey("group-slug", slug),
   topReviews: (groupId: string) => cacheKey("reviews-top", groupId),
   reviewsPage: (groupId: string, offset: number, limit: number) =>

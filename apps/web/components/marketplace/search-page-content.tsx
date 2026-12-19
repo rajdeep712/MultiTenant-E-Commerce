@@ -7,6 +7,13 @@ import { MarketplaceFilters } from "./marketplace-filters";
 import { ProductGrid } from "./product-grid";
 import { Button } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -15,11 +22,7 @@ import {
 } from "@/components/ui/sheet";
 import { useSearchResults } from "@/hooks/use-search-results";
 import { SEARCH_SORT_OPTIONS } from "@/lib/search-query";
-import type {
-  SearchResponse,
-  SearchSort,
-  SearchState,
-} from "@/lib/search-types";
+import type { SearchResponse, SearchState } from "@/lib/search-types";
 
 export function SearchPageContent({
   initialState,
@@ -113,25 +116,29 @@ export function SearchPageContent({
               </SheetContent>
             </Sheet>
 
-            <label className="flex items-center gap-2 text-sm">
+            <div className="flex items-center gap-2 text-sm">
               <ArrowUpDown className="w-4 h-4 text-muted-foreground" />
-              <select
+              <Select
                 value={search.state.sort}
-                onChange={(event) =>
-                  search.updateState({
-                    sort: event.target.value as SearchSort,
-                  })
+                onValueChange={(value) =>
+                  search.updateState({ sort: value as SearchState["sort"] })
                 }
-                aria-label="Sort search results"
-                className="h-9 rounded-full border border-foreground/15 bg-transparent px-4 text-sm text-foreground focus:outline-none focus:border-foreground/40"
               >
-                {SEARCH_SORT_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger
+                  aria-label="Sort search results"
+                  className="h-9 rounded-full border-foreground/15 px-4 text-sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {SEARCH_SORT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </div>
 

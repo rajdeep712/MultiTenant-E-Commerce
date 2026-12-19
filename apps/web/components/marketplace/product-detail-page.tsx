@@ -46,6 +46,27 @@ const renderValue = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
+const groupVariantsByType = (variants: MarketplaceProductVariant[]) => {
+  const groups: Array<{
+    type: string;
+    options: Array<{ option: MarketplaceProductVariant; index: number }>;
+  }> = [];
+  const groupIndexByType = new Map<string, number>();
+
+  variants.forEach((option, index) => {
+    const type = option.variantType?.trim() || "Option";
+    const groupIndex = groupIndexByType.get(type);
+    if (groupIndex === undefined) {
+      groupIndexByType.set(type, groups.length);
+      groups.push({ type, options: [{ option, index }] });
+      return;
+    }
+    groups[groupIndex].options.push({ option, index });
+  });
+
+  return groups;
+};
+
 function Stars({ value, size = 14 }: { value: number; size?: number }) {
   return (
     <span className="inline-flex items-center gap-0.5">
@@ -346,6 +367,7 @@ function PurchasePanel({
     variant != null &&
     variant.variantStatus !== "OUT_OF_STOCK" &&
     variant.quantity > 0;
+  const variantGroups = hasChoices ? groupVariantsByType(detail.variants) : [];
 
   useEffect(() => {
     setQuantity(1);
@@ -441,24 +463,32 @@ function PurchasePanel({
         Inclusive of all taxes
       </p>
 
-      {/* Variants — value chips only */}
       {hasChoices && (
-        <div className="flex flex-wrap gap-2">
-          {detail.variants.map((option, index) => (
-            <button
-              key={option.variantId}
-              type="button"
-              onClick={() => onSelect(index)}
-              aria-pressed={index === selectedIndex}
-              className={cn(
-                "px-3.5 py-1.5 rounded-full border text-sm transition-colors",
-                index === selectedIndex
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-foreground/15 text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-              )}
-            >
-              {option.variantValue ?? `Option ${index + 1}`}
-            </button>
+        <div className="flex flex-col gap-4">
+          {variantGroups.map((group) => (
+            <div key={group.type}>
+              <p className="text-xs font-mono uppercase tracking-[0.15em] text-muted-foreground mb-2">
+                {group.type}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {group.options.map(({ option, index }) => (
+                  <button
+                    key={option.variantId}
+                    type="button"
+                    onClick={() => onSelect(index)}
+                    aria-pressed={index === selectedIndex}
+                    className={cn(
+                      "px-3.5 py-1.5 rounded-full border text-sm transition-colors",
+                      index === selectedIndex
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-foreground/15 text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                    )}
+                  >
+                    {option.variantValue ?? `Option ${index + 1}`}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       )}

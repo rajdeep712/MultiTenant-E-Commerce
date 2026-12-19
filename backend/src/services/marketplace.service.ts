@@ -539,6 +539,41 @@ const assertTypesenseResult = <T extends DocumentSchema>(
   return result;
 };
 
+const MIN_PREFIX_COMPLETION_LENGTH = 5;
+const MAX_PREFIX_COMPLETION_GAP = 2;
+
+const tokenizeWords = (value: string): string[] =>
+  value.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+const expandMatchedToken = (
+  token: string,
+  documentWords: string[],
+): string => {
+  const normalizedToken = token.toLowerCase();
+  if (!normalizedToken) return token;
+
+  const exactWord = documentWords.find(
+    (word) => word.toLowerCase() === normalizedToken,
+  );
+  if (exactWord) return exactWord;
+
+  if (normalizedToken.length < MIN_PREFIX_COMPLETION_LENGTH) return token;
+
+  const completions = documentWords
+    .filter((word) => {
+      const normalizedWord = word.toLowerCase();
+      const gap = normalizedWord.length - normalizedToken.length;
+      return (
+        gap > 0 &&
+        gap <= MAX_PREFIX_COMPLETION_GAP &&
+        normalizedWord.startsWith(normalizedToken)
+      );
+    })
+    .sort((left, right) => left.length - right.length);
+
+  return completions[0] ?? token;
+};
+
 const extractCorrectedQuery = (
   hit: SearchResponseHit<ProductSearchDocument> | undefined,
 ): string | null => {
@@ -551,11 +586,16 @@ const extractCorrectedQuery = (
 
   for (const field of ["title", "brand", "categoryName", "tags"]) {
     const tokens = flattenTokens(highlight?.[field]?.matched_tokens);
+    if (tokens.length === 0) continue;
+
+    const documentWords = flattenTokens(hit.document?.[field]).flatMap(
+      tokenizeWords,
+    );
     for (const token of tokens) {
       const key = token.toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      merged.push(token);
+      merged.push(expandMatchedToken(token, documentWords));
     }
   }
 
@@ -758,7 +798,7 @@ const normalizeSearchBrands = (
   return [...new Set(brands.map((brand) => brand.trim()).filter(Boolean))];
 };
 
-const getCategoryNameMap = async (): Promise<Map<string, string>> => {
+export const getCategoryNameMap = async (): Promise<Map<string, string>> => {
   const names = await cacheSoftGetOrRevalidate<Record<string, string>>(
     catalogKeys.categoryNames(),
     async () => {
@@ -1144,6 +1184,7 @@ const computeSearchMarketplaceProducts = async (
       per_page: number;
       page: number;
       includeFacets: boolean;
+      prefix?: boolean;
       sortBy?: string;
       useVector?: boolean;
     }) => {
@@ -1154,7 +1195,7 @@ const computeSearchMarketplaceProducts = async (
         q: overrides.q,
         query_by: PRODUCT_QUERY_FIELDS,
         query_by_weights: PRODUCT_QUERY_WEIGHTS,
-        prefix: true,
+        prefix: overrides.prefix ?? true,
         num_typos: overrides.num_typos,
         per_page: overrides.per_page,
         page: overrides.page,
@@ -1181,7 +1222,7 @@ const computeSearchMarketplaceProducts = async (
 
     const executeSearch = async (allowVector: boolean) => {
       const isHybrid = Boolean(allowVector && hybridEligible && queryVector);
-      const hasExactSearch = !exact && Boolean(originalQuery) && !isHybrid;
+      const hasExactSearch = !exact && Boolean(originalQuery);
       const searches = [
         buildParams({
           q: expandedQuery || "*",
@@ -1189,6 +1230,7 @@ const computeSearchMarketplaceProducts = async (
           per_page: limit,
           page,
           includeFacets: true,
+          prefix: !exact,
           useVector: isHybrid,
         }),
         ...(hasExactSearch
@@ -1199,6 +1241,7 @@ const computeSearchMarketplaceProducts = async (
                 per_page: 1,
                 page: 1,
                 includeFacets: false,
+                prefix: false,
               }),
             ]
           : []),
@@ -1249,6 +1292,7 @@ const computeSearchMarketplaceProducts = async (
             per_page: limit,
             page,
             includeFacets: true,
+            prefix: false,
             sortBy: "_text_match:desc",
           }),
         ],
@@ -1791,6 +1835,7 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
       variantId: variant.id,
       sku: variant.sku,
       name: variant.name,
+      variantType: variant.variantType,
       variantValue: variant.variantValue,
       sellingPrice: round2(selling),
       actualPrice: round2(actual),

@@ -107,17 +107,25 @@ export function NavAuthButtons() {
   // Auth loading state
   if (isLoading) {
     return (
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <CartButton />
         <NavAuthSkeleton />
       </div>
     );
   }
 
-  // Not authenticated — show Sign in + Open your store
+  // Not authenticated — show Marketplace, Cart, Sign in + Open your store
   if (!isAuthenticated || !user) {
     return (
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="rounded-full text-sm"
+          asChild
+        >
+          <Link href="/marketplace">Marketplace</Link>
+        </Button>
         <CartButton />
         <Button
           variant="ghost"
@@ -138,14 +146,14 @@ export function NavAuthButtons() {
     );
   }
 
-  // Authenticated — show Marketplace, Cart, Dashboard (if applicable), Profile
+  // Authenticated — Marketplace, store CTA, Cart, Dashboard (if applicable), Profile
   return (
     <>
       {/* Full-screen blur overlay while logging out */}
       {isLoggingOut && <LogoutOverlay />}
 
       <div
-        className="flex items-center gap-2"
+        className="flex flex-wrap items-center gap-2"
         style={isLoggingOut ? { pointerEvents: "none" } : undefined}
       >
         <Button
@@ -156,6 +164,16 @@ export function NavAuthButtons() {
         >
           <Link href="/marketplace">Marketplace</Link>
         </Button>
+
+        {!user.own_dashboard && (
+          <Button
+            size="sm"
+            className="bg-foreground text-background rounded-full text-sm hover:bg-foreground/90"
+            asChild
+          >
+            <Link href="/seller/onboarding">Open your store</Link>
+          </Button>
+        )}
 
         <CartButton />
 

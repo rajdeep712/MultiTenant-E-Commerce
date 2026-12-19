@@ -170,6 +170,7 @@ export interface MarketplaceProductVariant {
   variantId: string;
   sku: string;
   name: string;
+  variantType: string | null;
   variantValue: string | null;
   sellingPrice: number;
   actualPrice: number;
