@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { z } from "zod";
 import {
@@ -63,10 +63,24 @@ function GoogleIcon({ className }: { className?: string }) {
     <svg
       viewBox="0 0 24 24"
       className={className}
-      fill="currentColor"
       aria-hidden="true"
     >
-      <path d="M12 11v3.6h5.1c-.2 1.3-1.5 3.9-5.1 3.9-3.1 0-5.6-2.5-5.6-5.7S8.9 7.1 12 7.1c1.8 0 2.9.8 3.6 1.4l2.5-2.4C16.5 4.6 14.5 3.7 12 3.7 6.9 3.7 2.8 7.8 2.8 12.9S6.9 22 12 22c5.9 0 9.8-4.1 9.8-9.9 0-.7-.1-1.2-.2-1.7H12z" />
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
     </svg>
   );
 }
@@ -118,7 +132,7 @@ const activities = [
 
 function ActivityRow({ a }: { a: (typeof activities)[number] }) {
   return (
-    <AnimatePresence mode="wait">
+    <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={`${a.store}-${a.action}`}
         initial={{ opacity: 0, y: 6 }}
@@ -198,7 +212,7 @@ function ActivityCard({ slot }: { slot: (typeof activitySlots)[number] }) {
   return (
     <motion.div
       className={`absolute ${slot.pos} z-10 hidden xl:block`}
-      initial={{ opacity: 0, scale: 0.95 }}
+      initial={false}
       animate={{ opacity: 1, scale: 1, y: [0, -3, 0] }}
       transition={{
         opacity: { duration: 0.6, delay: 0.5 + slot.delay },
@@ -570,10 +584,12 @@ function LoginForm({
   onSwitch,
   setGlobalLoading,
   redirectTo,
+  authLoading,
 }: {
   onSwitch: () => void;
   setGlobalLoading: (loading: boolean) => void;
   redirectTo: string;
+  authLoading: boolean;
 }) {
   const { setUser } = useAuthStore();
 
@@ -581,6 +597,7 @@ function LoginForm({
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const googleLoading = loading || authLoading;
 
   useEffect(() => {
     setGlobalLoading(loading);
@@ -657,6 +674,7 @@ function LoginForm({
   };
 
   const handleGoogleLogin = () => {
+    if (googleLoading) return;
     setLoading(true);
     window.location.href = getGoogleAuthUrl(redirectTo);
   };
@@ -802,11 +820,15 @@ function LoginForm({
           type="button"
           variant="outline"
           onClick={handleGoogleLogin}
-          disabled={loading}
+          disabled={googleLoading}
+          aria-busy={googleLoading}
           className="w-full h-10 rounded-full border-foreground/15 bg-card hover:bg-foreground/[0.03]"
         >
-          {loading ? (
-            <Spinner />
+          {googleLoading ? (
+            <>
+              <Spinner />
+              <span>Continue with Google</span>
+            </>
           ) : (
             <>
               <GoogleIcon className="w-4 h-4" />
@@ -840,14 +862,17 @@ function SignupForm({
   onSignupSuccess,
   setGlobalLoading,
   redirectTo,
+  authLoading,
 }: {
   onSwitch: () => void;
   onSignupSuccess: (email: string) => void;
   setGlobalLoading: (loading: boolean) => void;
   redirectTo: string;
+  authLoading: boolean;
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const googleLoading = loading || authLoading;
 
   useEffect(() => {
     setGlobalLoading(loading);
@@ -932,6 +957,7 @@ function SignupForm({
   };
 
   const handleGoogleLogin = () => {
+    if (googleLoading) return;
     setLoading(true);
     window.location.href = getGoogleAuthUrl(redirectTo);
   };
@@ -1094,11 +1120,15 @@ function SignupForm({
           type="button"
           variant="outline"
           onClick={handleGoogleLogin}
-          disabled={loading}
+          disabled={googleLoading}
+          aria-busy={googleLoading}
           className="w-full h-10 rounded-full border-foreground/15 bg-card hover:bg-foreground/[0.03]"
         >
-          {loading ? (
-            <Spinner />
+          {googleLoading ? (
+            <>
+              <Spinner />
+              <span>Continue with Google</span>
+            </>
           ) : (
             <>
               <GoogleIcon className="w-4 h-4" />
@@ -1147,25 +1177,57 @@ function getGoogleAuthUrl(redirectTo: string): string {
     : `${baseUrl}?redirect_url=${encodeURIComponent(redirectTo)}`;
 }
 
-export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
-  const [mode, setMode] = useState<Mode>(initialMode);
+export interface AuthFormInitialParams {
+  redirectUrl?: string;
+  reason?: string;
+  error?: string;
+  errorCode?: string;
+  message?: string;
+  email?: string;
+  mergeToken?: string;
+  name?: string;
+  avatar?: string;
+}
+
+export function AuthForm({
+  initialMode = "login",
+  initialParams = {},
+}: {
+  initialMode?: Mode;
+  initialParams?: AuthFormInitialParams;
+}) {
+  const {
+    redirectUrl,
+    reason,
+    error,
+    errorCode,
+    message,
+    email = "",
+    mergeToken = "",
+    name = "",
+    avatar = "",
+  } = initialParams;
+  const isMergeRequired =
+    Boolean(error) && errorCode === "ACCOUNT_MERGE_REQUIRED";
+  const [mode, setMode] = useState<Mode>(
+    isMergeRequired ? "merge" : initialMode,
+  );
   const [signupEmail, setSignupEmail] = useState("");
   const [mounted, setMounted] = useState(false);
   const [globalLoading, setGlobalLoading] = useState(false);
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuthStore();
 
-  const searchParams = useSearchParams();
-  const redirectTo = getSafeRedirect(
-    searchParams.get("redirect_url") || searchParams.get("redirect"),
-  );
+  const redirectTo = getSafeRedirect(redirectUrl || null);
   const loginNoticeShown = useRef(false);
   const [mergeData, setMergeData] = useState<{
     email: string;
     mergeToken: string;
     name: string;
     avatar: string;
-  } | null>(null);
+  } | null>(() =>
+    isMergeRequired ? { email, mergeToken, name, avatar } : null,
+  );
 
   useEffect(() => {
     setMounted(true);
@@ -1181,7 +1243,6 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
       return;
     }
 
-    const reason = searchParams.get("reason");
     if (reason === "checkout") {
       toast.info("Please login to continue to checkout.");
       loginNoticeShown.current = true;
@@ -1192,36 +1253,36 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
       toast.info("Please login to view your orders.");
       loginNoticeShown.current = true;
     }
-  }, [mounted, searchParams, isLoading, isAuthenticated]);
+  }, [mounted, reason, isLoading, isAuthenticated]);
 
   useEffect(() => {
-    if (mounted) {
-      const error = searchParams.get("error");
-      const errorCode = searchParams.get("errorCode");
-      const message = searchParams.get("message");
+    if (!mounted || !error) return;
 
-      if (error) {
-        if (errorCode === "ACCOUNT_MERGE_REQUIRED") {
-          const email = searchParams.get("email") || "";
-          const mergeToken = searchParams.get("mergeToken") || "";
-          const name = searchParams.get("name") || "";
-          const avatar = searchParams.get("avatar") || "";
-
-          setMergeData({ email, mergeToken, name, avatar });
-          setMode("merge");
-        } else {
-          toast.error(message || "Google authentication failed.");
-        }
-
-        // Clean up URL query parameters
-        const loginPath =
-          redirectTo === "/"
-            ? "/login"
-            : `/login?redirect_url=${encodeURIComponent(redirectTo)}`;
-        router.replace(loginPath);
-      }
+    if (isMergeRequired) {
+      setMergeData({ email, mergeToken, name, avatar });
+      setMode("merge");
+    } else {
+      toast.error(message || "Google authentication failed.");
     }
-  }, [mounted, searchParams, router, redirectTo]);
+
+    // Clean up URL query parameters
+    const loginPath =
+      redirectTo === "/"
+        ? "/login"
+        : `/login?redirect_url=${encodeURIComponent(redirectTo)}`;
+    router.replace(loginPath);
+  }, [
+    mounted,
+    error,
+    isMergeRequired,
+    message,
+    email,
+    mergeToken,
+    name,
+    avatar,
+    router,
+    redirectTo,
+  ]);
 
   // Redirect authenticated users to their intended destination
   useEffect(() => {
@@ -1248,8 +1309,9 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         <div className="absolute -right-56 top-1/2 -translate-y-1/2 w-[820px] h-[820px] rounded-full border border-background/[0.06]" />
         <div className="absolute -right-40 top-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full border border-background/[0.05]" />
         <div className="absolute -right-28 top-1/2 -translate-y-1/2 w-[400px] h-[400px] rounded-full border border-background/[0.04]" />
-        {mounted &&
-          activitySlots.map((slot, i) => <ActivityCard key={i} slot={slot} />)}
+        {activitySlots.map((slot, i) => (
+          <ActivityCard key={i} slot={slot} />
+        ))}
 
         <Link
           href="/"
@@ -1259,36 +1321,38 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
           <span className="text-background/50 font-mono text-xs mt-1">TM</span>
         </Link>
 
-        <motion.div
-          key={mode}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-20 max-w-md"
-        >
-          <InlineActivityCard />
-          <span className="inline-flex items-center gap-3 text-sm font-mono text-background/50 mb-6">
-            <span className="w-8 h-px bg-background/30" />
-            48K+ stores already selling on Marketly
-          </span>
-          <h1 className="text-4xl xl:text-5xl font-display leading-[1.05] tracking-tight">
-            {c.panelHeadline}
-          </h1>
-          <p className="mt-6 text-background/60 leading-relaxed">
-            {c.panelText}
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2">
-            {trustSignals.map((signal) => (
-              <span
-                key={signal}
-                className="inline-flex items-center gap-1.5 text-[11px] text-background/45"
-              >
-                <Check className="w-3 h-3" />
-                {signal}
-              </span>
-            ))}
-          </div>
-        </motion.div>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={mode}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-20 max-w-md"
+          >
+            <InlineActivityCard />
+            <span className="inline-flex items-center gap-3 text-sm font-mono text-background/50 mb-6">
+              <span className="w-8 h-px bg-background/30" />
+              48K+ stores already selling on Marketly
+            </span>
+            <h1 className="text-4xl xl:text-5xl font-display leading-[1.05] tracking-tight">
+              {c.panelHeadline}
+            </h1>
+            <p className="mt-6 text-background/60 leading-relaxed">
+              {c.panelText}
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2">
+              {trustSignals.map((signal) => (
+                <span
+                  key={signal}
+                  className="inline-flex items-center gap-1.5 text-[11px] text-background/45"
+                >
+                  <Check className="w-3 h-3" />
+                  {signal}
+                </span>
+              ))}
+            </div>
+          </motion.div>
+        </AnimatePresence>
 
         <div className="relative z-20 flex items-center gap-8 xl:gap-10">
           <div>
@@ -1351,13 +1415,14 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
         </div>
 
         <div className="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 lg:px-12 py-12">
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             {mode === "login" ? (
               <LoginForm
                 key="login"
                 onSwitch={() => setMode("signup")}
                 setGlobalLoading={setGlobalLoading}
                 redirectTo={redirectTo}
+                authLoading={isLoading}
               />
             ) : mode === "signup" ? (
               <SignupForm
@@ -1369,6 +1434,7 @@ export function AuthForm({ initialMode = "login" }: { initialMode?: Mode }) {
                 }}
                 setGlobalLoading={setGlobalLoading}
                 redirectTo={redirectTo}
+                authLoading={isLoading}
               />
             ) : mode === "otp" ? (
               <OTPVerificationForm
