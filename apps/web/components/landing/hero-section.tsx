@@ -129,7 +129,7 @@ export function HeroSection() {
                   className="bg-foreground hover:bg-foreground/90 text-background px-7 h-12 text-sm rounded-full group"
                   asChild
                 >
-                  <Link href="/login">
+                  <Link href="/login?intent=seller">
                     Open your store
                     <ArrowRight className="w-4 h-4 ml-2 transition-transform group-hover:translate-x-1" />
                   </Link>

@@ -7,6 +7,10 @@ import {
   Provider,
   SellerVerificationStatus,
 } from "../generated/prisma/client.js";
+import {
+  createVendorForApplication,
+  waitForVendorResult,
+} from "../src/services/vendor.service.js";
 
 // All dummy seller accounts share this password.
 const PASSWORD = "Test@1234";
@@ -207,7 +211,7 @@ async function main() {
       continue;
     }
 
-    await prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           name: d.name,
@@ -278,7 +282,29 @@ async function main() {
       });
 
       console.log(`✓ ${d.storeName} — ${d.email} / ${store.slug}`);
+      return { application, store };
     });
+
+    try {
+      let vendorResult = await createVendorForApplication(
+        created.application.id,
+        `seed-vendor-${created.application.id}`,
+      );
+      if (!vendorResult.terminal) {
+        vendorResult = await waitForVendorResult(created.application.id);
+      }
+      const vendorRecord = await prisma.sellerApplication.findUnique({
+        where: { id: created.application.id },
+        select: { cashfreeVendorId: true, cashfreeVendorStatus: true },
+      });
+      console.log(
+        `  vendorId=${vendorRecord?.cashfreeVendorId ?? "missing"} status=${vendorRecord?.cashfreeVendorStatus ?? vendorResult.status}`,
+      );
+    } catch (error) {
+      console.error(
+        `  vendor creation failed for ${d.storeSlug}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   const total = await prisma.store.count();

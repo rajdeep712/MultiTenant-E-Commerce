@@ -12,6 +12,10 @@ import {
   SellerVerificationStatus,
   StoreRole,
 } from "../generated/prisma/client.js";
+import {
+  createVendorForApplication,
+  waitForVendorResult,
+} from "../src/services/vendor.service.js";
 
 const DATA_ROOT =
   process.env.DATASET_ROOT ?? "C:/Users/rajde/Documents/LANGGRAPH/DATA";
@@ -312,7 +316,7 @@ const createStoreWithOwner = async (input: {
       },
     });
 
-    return { store, owner: user };
+    return { store, owner: user, applicationId: application.id };
   });
 };
 
@@ -396,6 +400,30 @@ const main = async () => {
         categories: created.store.categories,
       };
       storeBySlug.set(created.store.slug, store);
+      let vendorId: string | null = null;
+      let vendorStatus: string | null = null;
+      try {
+        let vendorResult = await createVendorForApplication(
+          created.applicationId,
+          `migrate-vendor-${created.applicationId}`,
+        );
+        if (!vendorResult.terminal) {
+          vendorResult = await waitForVendorResult(created.applicationId);
+        }
+        const vendorRecord = await prisma.sellerApplication.findUnique({
+          where: { id: created.applicationId },
+          select: { cashfreeVendorId: true, cashfreeVendorStatus: true },
+        });
+        vendorId = vendorRecord?.cashfreeVendorId ?? null;
+        vendorStatus = vendorRecord?.cashfreeVendorStatus ?? vendorResult.status;
+        console.log(
+          `[vendor] ${created.store.slug} vendorId=${vendorId ?? "missing"} status=${vendorStatus ?? "unknown"}`,
+        );
+      } catch (error) {
+        console.error(
+          `[vendor] failed for ${created.store.slug}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       summary.push({
         store: created.store.name,
         slug: created.store.slug,
@@ -403,6 +431,8 @@ const main = async () => {
         ownerEmail: created.owner.email,
         created: true,
         categories: categories.length,
+        vendorId,
+        vendorStatus,
       });
       console.log(
         `[store] created ${created.store.name} (${created.store.slug}) owner=${created.owner.email}`,

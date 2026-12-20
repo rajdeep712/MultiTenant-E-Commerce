@@ -35,6 +35,7 @@ import { OTPVerificationForm } from "./otp-form";
 import axios, { AxiosError } from "axios";
 
 type Mode = "login" | "signup" | "otp" | "merge";
+export type AuthAudience = "buyer" | "seller";
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -341,6 +342,51 @@ const copy: Record<
     ),
     panelText:
       "Securely link your Google login to your existing Marketly account using your password.",
+  },
+};
+
+const buyerPanelCopy: Record<
+  Mode,
+  { panelHeadline: React.ReactNode; panelText: string }
+> = {
+  login: {
+    panelHeadline: (
+      <>
+        Welcome back to
+        <br />
+        your{" "}
+        <span className="relative inline-block">
+          shopping world.
+          <span className="absolute -bottom-1 left-0 right-0 h-3 bg-background/15" />
+        </span>
+      </>
+    ),
+    panelText:
+      "Pick up right where you left off. Discover amazing products, explore your favorites, and enjoy a seamless shopping experience.",
+  },
+  signup: {
+    panelHeadline: (
+      <>
+        Your shopping
+        <br />
+        journey starts{" "}
+        <span className="relative inline-block">
+          here.
+          <span className="absolute -bottom-1 left-0 right-0 h-3 bg-background/15" />
+        </span>
+      </>
+    ),
+    panelText:
+      "Join Marketly to discover amazing products, save your favorites, and enjoy a shopping experience made just for you.",
+  },
+  otp: {
+    panelHeadline: copy.otp.panelHeadline,
+    panelText:
+      "Just one last step to activate your Marketly account and start shopping.",
+  },
+  merge: {
+    panelHeadline: copy.merge.panelHeadline,
+    panelText: copy.merge.panelText,
   },
 };
 
@@ -1192,9 +1238,11 @@ export interface AuthFormInitialParams {
 export function AuthForm({
   initialMode = "login",
   initialParams = {},
+  audience = "buyer",
 }: {
   initialMode?: Mode;
   initialParams?: AuthFormInitialParams;
+  audience?: AuthAudience;
 }) {
   const {
     redirectUrl,
@@ -1266,10 +1314,12 @@ export function AuthForm({
     }
 
     // Clean up URL query parameters
-    const loginPath =
-      redirectTo === "/"
-        ? "/login"
-        : `/login?redirect_url=${encodeURIComponent(redirectTo)}`;
+    const cleanupParams = new URLSearchParams();
+    if (redirectTo !== "/") cleanupParams.set("redirect_url", redirectTo);
+    if (audience === "seller") cleanupParams.set("intent", "seller");
+    const loginPath = cleanupParams.toString()
+      ? `/login?${cleanupParams.toString()}`
+      : "/login";
     router.replace(loginPath);
   }, [
     mounted,
@@ -1282,6 +1332,7 @@ export function AuthForm({
     avatar,
     router,
     redirectTo,
+    audience,
   ]);
 
   // Redirect authenticated users to their intended destination
@@ -1292,6 +1343,7 @@ export function AuthForm({
   }, [isLoading, isAuthenticated, router, redirectTo]);
 
   const c = copy[mode];
+  const panel = audience === "seller" ? c : buyerPanelCopy[mode];
 
   return (
     <main className={`relative min-h-screen lg:grid lg:grid-cols-[45%_55%] noise-overlay transition-all duration-200 ${globalLoading ? "pointer-events-none" : ""}`}>
@@ -1323,7 +1375,7 @@ export function AuthForm({
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={mode}
+            key={`${mode}-${audience}`}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
@@ -1335,10 +1387,10 @@ export function AuthForm({
               48K+ stores already selling on Marketly
             </span>
             <h1 className="text-4xl xl:text-5xl font-display leading-[1.05] tracking-tight">
-              {c.panelHeadline}
+              {panel.panelHeadline}
             </h1>
             <p className="mt-6 text-background/60 leading-relaxed">
-              {c.panelText}
+              {panel.panelText}
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2">
               {trustSignals.map((signal) => (

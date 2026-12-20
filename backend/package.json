@@ -15,7 +15,8 @@
     "seed:stores": "tsx scripts/seed-dummy-stores.ts",
     "publish:products": "tsx scripts/publish-products.ts",
     "sync:typesense": "tsx scripts/sync-typesense.ts",
-    "warm:catalog": "tsx scripts/warm-marketplace-cache.ts"
+    "warm:catalog": "tsx scripts/warm-marketplace-cache.ts",
+    "backfill:vendors": "tsx scripts/backfill-vendor-ids.ts"
   },
   "dependencies": {
     "@bull-board/api": "^8.0.1",

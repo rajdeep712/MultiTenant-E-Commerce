@@ -1,5 +1,4 @@
 import prisma from "../db/prisma.js";
-import { enqueueVendorCreationJob } from "../jobs/vendorCreation.job.js";
 import {
   CashfreeApiError,
   CashfreeConfigError,
@@ -374,6 +373,20 @@ export async function syncVendorStatus(
   }
 }
 
+export async function waitForVendorResult(
+  applicationId: string,
+  { maxAttempts = 10, intervalMs = 5_000 } = {},
+): Promise<VendorJobResult> {
+  let result = await syncVendorStatus(applicationId);
+
+  for (let attempt = 1; !result.terminal && attempt < maxAttempts; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    result = await syncVendorStatus(applicationId);
+  }
+
+  return result;
+}
+
 export async function retryVendorCreation(userId: string) {
   const application = await prisma.sellerApplication.findUnique({
     where: { userId },
@@ -418,6 +431,9 @@ export async function retryVendorCreation(userId: string) {
     },
   });
 
+  const { enqueueVendorCreationJob } = await import(
+    "../jobs/vendorCreation.job.js"
+  );
   await enqueueVendorCreationJob(application.id);
 
   return {

@@ -482,7 +482,10 @@ const flattenTokens = (value: unknown): string[] => {
   return [];
 };
 
-const buildSearchFilter = (params: MarketplaceSearchParams): string => {
+const buildSearchFilter = (
+  params: MarketplaceSearchParams,
+  options: { includePrice?: boolean } = {},
+): string => {
   const filters: string[] = [];
 
   if (params.category) {
@@ -504,13 +507,15 @@ const buildSearchFilter = (params: MarketplaceSearchParams): string => {
     );
   }
 
-  const minPrice = toFiniteNumber(params.minPrice);
-  const maxPrice = toFiniteNumber(params.maxPrice);
-  if (minPrice !== null || maxPrice !== null) {
-    const clauses: string[] = [];
-    if (minPrice !== null) clauses.push(`maxPrice:>=${minPrice}`);
-    if (maxPrice !== null) clauses.push(`minPrice:<=${maxPrice}`);
-    filters.push(clauses.join(" && "));
+  if (options.includePrice !== false) {
+    const minPrice = toFiniteNumber(params.minPrice);
+    const maxPrice = toFiniteNumber(params.maxPrice);
+    if (minPrice !== null || maxPrice !== null) {
+      const clauses: string[] = [];
+      if (minPrice !== null) clauses.push(`maxPrice:>=${minPrice}`);
+      if (maxPrice !== null) clauses.push(`minPrice:<=${maxPrice}`);
+      filters.push(clauses.join(" && "));
+    }
   }
 
   const rating = toFiniteNumber(params.rating);
@@ -921,20 +926,6 @@ const computeSearchMarketplaceProductsFromPostgres = async (
       });
     }
   }
-  if (minPrice !== null) {
-    and.push({
-      variants: {
-        some: { status: "PUBLISHED", sellingPrice: { gte: minPrice } },
-      },
-    });
-  }
-  if (maxPrice !== null) {
-    and.push({
-      variants: {
-        some: { status: "PUBLISHED", sellingPrice: { lte: maxPrice } },
-      },
-    });
-  }
   if (brands.length > 0) {
     and.push({
       OR: brands.map((brand) => ({
@@ -983,7 +974,7 @@ const computeSearchMarketplaceProductsFromPostgres = async (
     },
   });
 
-  const scored = rows
+  const scoredAll = rows
     .map((row) => {
       const prices = row.variants
         .map((variant) => Number(variant.sellingPrice))
@@ -1003,11 +994,22 @@ const computeSearchMarketplaceProductsFromPostgres = async (
     })
     .filter((item) => !sale || item.maxDiscount > 0);
 
+  const scored = scoredAll.filter(
+    (item) =>
+      (minPrice === null || item.maxPrice >= minPrice) &&
+      (maxPrice === null || item.minPrice <= maxPrice),
+  );
+
   const total = scored.length;
   const brandCounts = new Map<string, number>();
   const categoryCounts = new Map<string, { name: string; count: number }>();
   let facetMin = Number.POSITIVE_INFINITY;
   let facetMax = Number.NEGATIVE_INFINITY;
+
+  for (const item of scoredAll) {
+    facetMin = Math.min(facetMin, item.minPrice);
+    facetMax = Math.max(facetMax, item.maxPrice);
+  }
 
   for (const item of scored) {
     brandCounts.set(
@@ -1019,8 +1021,6 @@ const computeSearchMarketplaceProductsFromPostgres = async (
       name: item.row.category.name,
       count: (existingCategory?.count ?? 0) + 1,
     });
-    facetMin = Math.min(facetMin, item.minPrice);
-    facetMax = Math.max(facetMax, item.maxPrice);
   }
 
   const relevanceScore = (item: (typeof scored)[number]): number => {
@@ -1177,6 +1177,12 @@ const computeSearchMarketplaceProducts = async (
 
   try {
     const filterBy = buildSearchFilter(rawParams);
+    const hasPriceFilter =
+      toFiniteNumber(rawParams.minPrice) !== null ||
+      toFiniteNumber(rawParams.maxPrice) !== null;
+    const priceBoundsFilterBy = hasPriceFilter
+      ? buildSearchFilter(rawParams, { includePrice: false })
+      : filterBy;
 
     const buildParams = (overrides: {
       q: string;
@@ -1187,6 +1193,7 @@ const computeSearchMarketplaceProducts = async (
       prefix?: boolean;
       sortBy?: string;
       useVector?: boolean;
+      filterBy?: string;
     }) => {
       const useVector = Boolean(overrides.useVector && queryVector);
       const vectorK = Math.min(Math.max(100, page * limit * 4), 250);
@@ -1210,7 +1217,9 @@ const computeSearchMarketplaceProducts = async (
               drop_tokens_threshold: 0,
             }
           : {}),
-        ...(filterBy ? { filter_by: filterBy } : {}),
+        ...((overrides.filterBy ?? filterBy)
+          ? { filter_by: overrides.filterBy ?? filterBy }
+          : {}),
         ...(overrides.includeFacets
           ? {
               facet_by: "brand,categorySlug,storeVerified,minPrice,maxPrice",
@@ -1246,6 +1255,21 @@ const computeSearchMarketplaceProducts = async (
             ]
           : []),
       ];
+      const priceBoundsIndex = hasPriceFilter ? searches.length : -1;
+      if (hasPriceFilter) {
+        searches.push(
+          buildParams({
+            q: expandedQuery || "*",
+            num_typos: isHybrid ? 1 : exact ? 0 : 2,
+            per_page: 1,
+            page: 1,
+            includeFacets: true,
+            prefix: !exact,
+            useVector: isHybrid,
+            filterBy: priceBoundsFilterBy,
+          }),
+        );
+      }
 
       const searchResponse = (await typesenseClient.multiSearch.perform({
         searches,
@@ -1254,7 +1278,11 @@ const computeSearchMarketplaceProducts = async (
       const exactResult = hasExactSearch
         ? assertTypesenseResult(searchResponse.results[1])
         : undefined;
-      return { mainResult, exactResult };
+      const priceBoundsResult =
+        priceBoundsIndex >= 0
+          ? assertTypesenseResult(searchResponse.results[priceBoundsIndex])
+          : undefined;
+      return { mainResult, exactResult, priceBoundsResult };
     };
 
     let searchOutcome: Awaited<ReturnType<typeof executeSearch>>;
@@ -1268,7 +1296,7 @@ const computeSearchMarketplaceProducts = async (
       );
       searchOutcome = await executeSearch(false);
     }
-    const { mainResult, exactResult } = searchOutcome;
+    const { mainResult, exactResult, priceBoundsResult } = searchOutcome;
 
     const topHit = mainResult.hits?.[0];
     const correctedQuery = extractCorrectedQuery(topHit);
@@ -1315,10 +1343,17 @@ const computeSearchMarketplaceProducts = async (
       ]),
     );
 
+    const priceBoundsFacetMap = new Map(
+      ((priceBoundsResult ?? finalResult).facet_counts ?? []).map((facet) => [
+        String(facet.field_name),
+        facet,
+      ]),
+    );
+
     const brandFacet = facetMap.get("brand");
     const categoryFacet = facetMap.get("categorySlug");
-    const minPriceFacet = facetMap.get("minPrice");
-    const maxPriceFacet = facetMap.get("maxPrice");
+    const minPriceFacet = priceBoundsFacetMap.get("minPrice");
+    const maxPriceFacet = priceBoundsFacetMap.get("maxPrice");
 
     const categoryCounts = categoryFacet?.counts ?? [];
     const categoryNameBySlug = await getCategoryNameMap();

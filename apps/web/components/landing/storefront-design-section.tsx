@@ -104,7 +104,7 @@ export function StorefrontDesignSection() {
             className="h-12 px-6 rounded-full border-foreground/20 hover:bg-foreground/5 group shrink-0 self-start"
             asChild
           >
-            <Link href="/login">
+            <Link href="/login?intent=seller">
               Design your store
               <ArrowRight className="w-4 h-4 ml-2 transition-transform group-hover:translate-x-1" />
             </Link>

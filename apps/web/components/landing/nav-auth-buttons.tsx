@@ -140,7 +140,7 @@ export function NavAuthButtons() {
           className="bg-foreground text-background rounded-full text-sm hover:bg-foreground/90"
           asChild
         >
-          <Link href="/login">Open your store</Link>
+          <Link href="/login?intent=seller">Open your store</Link>
         </Button>
       </div>
     );

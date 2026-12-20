@@ -10,7 +10,7 @@ const footerLinks = {
     { name: "Seller dashboard", href: "#dashboard" },
   ],
   Sellers: [
-    { name: "Open a store", href: "/login" },
+    { name: "Open a store", href: "/login?intent=seller" },
     { name: "Seller guide", href: "#how-it-works" },
     { name: "Documentation", href: "#dashboard" },
     { name: "Templates", href: "#storefront" },

@@ -65,7 +65,7 @@ export function MarketplaceAuthButtons({
           )}
           asChild
         >
-          <Link href="/login" onClick={onNavigate}>
+          <Link href="/login?intent=seller" onClick={onNavigate}>
             Open your store
           </Link>
         </Button>
@@ -178,7 +178,7 @@ export function MarketplaceAuthButtonsMobile({ onNavigate }: AuthButtonsProps) {
           className="flex-1 bg-foreground text-background rounded-full h-14 text-base"
           asChild
         >
-          <Link href="/login" onClick={onNavigate}>
+          <Link href="/login?intent=seller" onClick={onNavigate}>
             Open your store
           </Link>
         </Button>

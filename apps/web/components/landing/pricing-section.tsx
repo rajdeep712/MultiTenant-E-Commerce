@@ -89,7 +89,7 @@ export function PricingSection() {
               </p>
 
               <Link
-                href="/login"
+                href="/login?intent=seller"
                 className="w-full py-4 flex items-center justify-center gap-2 text-sm font-medium bg-foreground text-primary-foreground hover:bg-foreground/90 transition-all group"
               >
                 Open your store

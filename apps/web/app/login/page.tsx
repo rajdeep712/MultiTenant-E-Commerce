@@ -31,9 +31,11 @@ export default async function LoginPage({
   const errorCode = getParam(params, "errorCode");
   const isMergeRequired =
     Boolean(error) && errorCode === "ACCOUNT_MERGE_REQUIRED";
+  const audience = getParam(params, "intent") === "seller" ? "seller" : "buyer";
 
   return (
     <AuthForm
+      audience={audience}
       initialMode={isMergeRequired ? "merge" : "login"}
       initialParams={{
         redirectUrl:

@@ -79,9 +79,11 @@ export function MarketplaceFilters({
   ]);
 
   useEffect(() => {
+    const clampToBounds = (value: number) =>
+      Math.max(priceBounds.min, Math.min(priceBounds.max, value));
     setPrice([
-      query.minPrice ?? priceBounds.min,
-      query.maxPrice ?? priceBounds.max,
+      clampToBounds(query.minPrice ?? priceBounds.min),
+      clampToBounds(query.maxPrice ?? priceBounds.max),
     ]);
   }, [
     query.minPrice,
@@ -266,17 +268,22 @@ export function MarketplaceFilters({
           <Slider
             min={priceBounds.min}
             max={priceBounds.max}
-            step={500}
+            step={1}
             value={price}
             disabled={!hasProducts}
             onValueChange={(value) =>
               setPrice([value[0] ?? priceBounds.min, value[1] ?? priceBounds.max])
             }
-            onValueCommit={(value) => commitPrice([value[0], value[1]])}
+            onValueCommit={(value) =>
+              commitPrice([
+                value[0] ?? priceBounds.min,
+                value[1] ?? priceBounds.max,
+              ])
+            }
           />
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{formatINR(price[0] ?? priceBounds.min)}</span>
-            <span>{formatINR(price[1] ?? priceBounds.max)}</span>
+            <span>{formatINR(priceBounds.min)}</span>
+            <span>{formatINR(priceBounds.max)}</span>
           </div>
         </div>
       </FilterSection>
