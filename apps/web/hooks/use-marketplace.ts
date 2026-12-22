@@ -31,6 +31,7 @@ const isValidInitialData = (
 
 export function useMarketplaceProducts(
   initialData: MarketplaceProductsInitialData | null = null,
+  category: string | null = null,
 ): MarketplaceProductsState {
   const seed = isValidInitialData(initialData) ? initialData : null;
   const [groups, setGroups] = useState<MarketplaceGroup[]>(
@@ -52,26 +53,40 @@ export function useMarketplaceProducts(
   );
   const initializedRef = useRef(Boolean(seed));
   const skipInitialFetchRef = useRef(Boolean(seed));
+  const generationRef = useRef(0);
 
-  const fetchPage = useCallback(async (cursor: string | null) => {
-    const params: Record<string, string> = { limit: String(PAGE_LIMIT) };
-    if (cursor) params.cursor = cursor;
+  const fetchPage = useCallback(
+    async (cursor: string | null, categorySlug: string | null) => {
+      const params: Record<string, string> = { limit: String(PAGE_LIMIT) };
+      if (cursor) params.cursor = cursor;
+      if (categorySlug) params.category = categorySlug;
 
-    const res = await api.get<ApiEnvelope<MarketplaceProductsPage>>(
-      "/marketplace/products",
-      { params },
-    );
-    return res.data.data;
-  }, []);
+      const res = await api.get<ApiEnvelope<MarketplaceProductsPage>>(
+        "/marketplace/products",
+        { params },
+      );
+      return res.data.data;
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
 
-    if (skipInitialFetchRef.current && reloadToken === 0) {
+    if (
+      skipInitialFetchRef.current &&
+      category === null &&
+      reloadToken === 0
+    ) {
       return () => {
         cancelled = true;
       };
     }
+
+    skipInitialFetchRef.current = false;
+    const generation = ++generationRef.current;
+    inFlight.current = false;
+    setLoadingMore(false);
 
     const run = async () => {
       if (initializedRef.current) {
@@ -84,8 +99,8 @@ export function useMarketplaceProducts(
       hasMoreRef.current = true;
 
       try {
-        const data = await fetchPage(null);
-        if (cancelled) return;
+        const data = await fetchPage(null, category);
+        if (cancelled || generationRef.current !== generation) return;
 
         seenRef.current = new Set(
           data.groups.map((group) => group.groupId),
@@ -97,11 +112,11 @@ export function useMarketplaceProducts(
         setHasMore(data.hasMore);
         setTotal(data.total);
       } catch {
-        if (!cancelled) {
+        if (!cancelled && generationRef.current === generation) {
           setError("We couldn't load products right now. Please try again.");
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && generationRef.current === generation) {
           setLoading(false);
           setRefreshing(false);
         }
@@ -112,12 +127,13 @@ export function useMarketplaceProducts(
     return () => {
       cancelled = true;
     };
-  }, [fetchPage, reloadToken]);
+  }, [category, fetchPage, reloadToken]);
 
   const loadMore = useCallback(async () => {
     if (inFlight.current || loading || refreshing || loadingMore) return;
     if (!hasMoreRef.current) return;
 
+    const generation = generationRef.current;
     inFlight.current = true;
     setLoadingMore(true);
     try {
@@ -126,7 +142,8 @@ export function useMarketplaceProducts(
       let guard = 0;
 
       do {
-        const data = await fetchPage(cursor);
+        const data = await fetchPage(cursor, category);
+        if (generationRef.current !== generation) return;
         cursor = data.nextCursor;
         more = data.hasMore;
         const added = data.groups.filter(
@@ -145,12 +162,16 @@ export function useMarketplaceProducts(
       setHasMore(more);
       setError(null);
     } catch {
-      setError("We couldn't load more products right now. Please try again.");
+      if (generationRef.current === generation) {
+        setError("We couldn't load more products right now. Please try again.");
+      }
     } finally {
-      inFlight.current = false;
-      setLoadingMore(false);
+      if (generationRef.current === generation) {
+        inFlight.current = false;
+        setLoadingMore(false);
+      }
     }
-  }, [fetchPage, loading, refreshing, loadingMore]);
+  }, [category, fetchPage, loading, refreshing, loadingMore]);
 
   const retry = useCallback(() => {
     setReloadToken((token) => token + 1);

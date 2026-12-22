@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  getMarketplaceCategoriesController,
   getMarketplaceGroupsBatchController,
   getMarketplaceHomeController,
   getMarketplaceProductController,
@@ -13,7 +14,9 @@ import {
   getStorefrontProductController,
   getStorefrontProductsBatchController,
   getStorefrontProductsController,
+  trackMarketplaceCategoryClickController,
 } from "../controllers/marketplace.controller.js";
+import { optionalAuthenticate } from "../middleware/auth.middleware.js";
 import {
   detailCacheHeaders,
   listCacheHeaders,
@@ -21,6 +24,16 @@ import {
 
 const marketplaceRouter = Router();
 
+marketplaceRouter.get(
+  "/categories",
+  optionalAuthenticate,
+  getMarketplaceCategoriesController,
+);
+marketplaceRouter.post(
+  "/categories/:slug/click",
+  optionalAuthenticate,
+  trackMarketplaceCategoryClickController,
+);
 marketplaceRouter.get(
   "/products",
   listCacheHeaders,

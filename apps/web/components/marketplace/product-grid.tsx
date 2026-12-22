@@ -14,7 +14,7 @@ import { useWishlistToggle } from "@/hooks/use-wishlist-toggle";
 import { useCartStore } from "@/stores/cart-store";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
-import { formatINR } from "@/lib/format";
+import { formatINR, truncateVariantLabel } from "@/lib/format";
 import type {
   MarketplaceGroup,
   MarketplaceProductsState,
@@ -326,41 +326,55 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
         {/* Variant selector */}
         {hasChoices ? (
           <div className="mt-3">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wide text-muted-foreground">
-                {variant?.variantValue ?? "Options"}
+            <div className="mb-1.5 flex items-start justify-between gap-2">
+              <span
+                className="min-w-0 truncate text-left text-[10px] font-mono uppercase leading-snug tracking-wide text-muted-foreground"
+                title={variant?.variantValue ?? "Options"}
+              >
+                {truncateVariantLabel(variant?.variantValue ?? "Options")}
               </span>
-              <span className="text-[10px] text-muted-foreground">
+              <span className="shrink-0 text-[10px] text-muted-foreground">
                 {group.variants.length} options
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {group.variants.map((option, i) => (
-                <button
-                  type="button"
-                  key={option.variantId}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setSelected(i);
-                  }}
-                  aria-pressed={i === selected}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full border text-[11px] transition-colors",
-                    i === selected
-                      ? "border-foreground bg-foreground text-background"
-                      : "border-foreground/15 text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                  )}
-                >
-                  {option.variantValue ?? `Option ${i + 1}`}
-                </button>
-              ))}
+              {group.variants.map((option, i) => {
+                const label = option.variantValue ?? `Option ${i + 1}`;
+                return (
+                  <button
+                    type="button"
+                    key={option.variantId}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setSelected(i);
+                    }}
+                    aria-pressed={i === selected}
+                    title={label}
+                    className={cn(
+                      "max-w-full rounded-full border px-2.5 py-1 text-left text-[11px] transition-colors",
+                      i === selected
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-foreground/15 text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                    )}
+                  >
+                    <span className="block truncate leading-snug">
+                      {truncateVariantLabel(label)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : (
           variant?.variantValue && (
-            <span className="inline-flex w-fit items-center rounded-full border border-foreground/10 bg-foreground/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground mt-2">
-              {variant.variantValue}
+            <span className="mt-2 inline-flex max-w-full items-center rounded-full border border-foreground/10 bg-foreground/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground">
+              <span
+                className="truncate text-left leading-snug"
+                title={variant.variantValue}
+              >
+                {truncateVariantLabel(variant.variantValue)}
+              </span>
             </span>
           )
         )}

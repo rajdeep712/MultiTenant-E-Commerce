@@ -4,6 +4,7 @@ import {
   CACHE_TTL,
   catalogKeys,
   catalogTags,
+  invalidateMarketplaceFeedPages,
 } from "./catalog-cache.service.js";
 import {
   buildStorefrontProductDto,
@@ -179,7 +180,7 @@ const markAggregatesStale = async (
     cacheMarkSoftStale(catalogKeys.home()),
     cacheMarkSoftStale(catalogKeys.topProducts()),
     cacheMarkSoftStale(catalogKeys.sellerStates()),
-    cacheDel(catalogKeys.marketplaceFeedPage("first")),
+    invalidateMarketplaceFeedPages(),
     ...uniqueStoreIds.flatMap((storeId) => [
       cacheDel(catalogKeys.storefrontHome(storeId)),
       cacheDel(catalogKeys.storefrontIds(storeId)),

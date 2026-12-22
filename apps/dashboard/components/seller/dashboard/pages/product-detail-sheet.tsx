@@ -315,8 +315,7 @@ export function ProductDetailSheet() {
           label: category.parentName
             ? `${category.parentName} > ${category.name}`
             : category.name,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+        })),
     [categories],
   );
 

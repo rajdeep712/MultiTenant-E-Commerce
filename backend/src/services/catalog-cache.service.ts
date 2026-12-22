@@ -1,5 +1,6 @@
 import {
   cacheDel,
+  cacheDelPattern,
   cacheKey,
   cacheMarkSoftStale,
 } from "../lib/cache.js";
@@ -35,6 +36,7 @@ export const catalogKeys = {
   topProducts: () => cacheKey("top-products"),
   sellerStates: () => cacheKey("seller-states"),
   categoryNames: () => cacheKey("category-names"),
+  categoryTaxonomy: () => cacheKey("category-taxonomy"),
   searchResults: (signature: string) =>
     cacheKey("search-results", signature),
   searchSuggest: (signature: string) =>
@@ -51,6 +53,9 @@ export const catalogTags = {
   storeProducts: (slug: string) => `store:${slug}:products`,
 } as const;
 
+export const invalidateMarketplaceFeedPages = (): Promise<number> =>
+  cacheDelPattern(catalogKeys.marketplaceFeedPage("*"));
+
 export const invalidateStoreCatalog = async (
   storeId: string,
   slug?: string | null,
@@ -62,7 +67,8 @@ export const invalidateStoreCatalog = async (
     ),
     cacheMarkSoftStale(catalogKeys.home()),
     cacheMarkSoftStale(catalogKeys.topProducts()),
-    cacheDel(catalogKeys.marketplaceFeedPage("first")),
+    cacheMarkSoftStale(catalogKeys.categoryTaxonomy()),
+    invalidateMarketplaceFeedPages(),
   ]);
   revalidateCatalogTags([
     catalogTags.products(),
@@ -85,7 +91,7 @@ export const invalidateStore = async (input: {
     cacheMarkSoftStale(catalogKeys.home()),
     cacheMarkSoftStale(catalogKeys.topProducts()),
     cacheMarkSoftStale(catalogKeys.sellerStates()),
-    cacheDel(catalogKeys.marketplaceFeedPage("first")),
+    invalidateMarketplaceFeedPages(),
   ]);
   void syncStoreToSearch(input.storeId).catch(() => undefined);
   revalidateCatalogTags([
@@ -109,6 +115,37 @@ export const invalidateMarketplaceHome = async (): Promise<void> => {
     cacheMarkSoftStale(catalogKeys.home()),
     cacheMarkSoftStale(catalogKeys.topProducts()),
     cacheMarkSoftStale(catalogKeys.sellerStates()),
+    cacheMarkSoftStale(catalogKeys.categoryTaxonomy()),
   ]);
   revalidateCatalogTags([catalogTags.home()]);
+};
+
+export const invalidateTaxonomyCatalogCaches = async (): Promise<void> => {
+  await Promise.all([
+    cacheDel(
+      catalogKeys.categoryNames(),
+      catalogKeys.home(),
+      catalogKeys.topProducts(),
+      catalogKeys.categoryTaxonomy(),
+    ),
+    ...[
+      cacheKey("group", "*"),
+      cacheKey("detail", "v2", "*"),
+      cacheKey("group-slug", "*"),
+      cacheKey("mp-feed", "*"),
+      cacheKey("sf-product", "*"),
+      cacheKey("sf-detail", "*"),
+      cacheKey("sf-home", "*"),
+      cacheKey("list-sf", "*"),
+      cacheKey("store-id", "*"),
+      cacheKey("store-slug", "*"),
+      cacheKey("search-results", "*"),
+      cacheKey("search-suggest", "*"),
+      cacheKey("category-names", "*"),
+      cacheKey("category-taxonomy", "*"),
+      cacheKey("home", "*"),
+      cacheKey("top-products", "*"),
+      cacheKey("seller-states", "*"),
+    ].map((pattern) => cacheDelPattern(pattern)),
+  ]);
 };

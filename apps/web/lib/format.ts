@@ -21,6 +21,11 @@ export function discountPercent(
   return Math.round(((actualPrice - sellingPrice) / actualPrice) * 100);
 }
 
+export function truncateVariantLabel(value: string, maxLength = 10): string {
+  if (value.length <= maxLength) return value;
+  return `${value.slice(0, maxLength)}...`;
+}
+
 export function prettifySlug(slug: string): string {
   return slug
     .split("-")

@@ -5,14 +5,21 @@ import * as SliderPrimitive from '@radix-ui/react-slider'
 
 import { cn } from '@/lib/utils'
 
+type SliderProps = React.ComponentProps<typeof SliderPrimitive.Root> & {
+  thumbLabels?: React.ReactNode[]
+  thumbLabelPlacement?: ('top' | 'bottom')[]
+}
+
 function Slider({
   className,
   defaultValue,
   value,
   min = 0,
   max = 100,
+  thumbLabels,
+  thumbLabelPlacement,
   ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root>) {
+}: SliderProps) {
   const _values = React.useMemo(
     () =>
       Array.isArray(value)
@@ -50,7 +57,21 @@ function Slider({
           data-slot="slider-thumb"
           key={index}
           className="border-primary ring-ring/50 block size-4 shrink-0 rounded-full border bg-white shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
-        />
+        >
+          {thumbLabels?.[index] !== undefined && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-foreground/10 bg-background px-1.5 py-1 text-[10px] font-medium leading-none text-foreground tabular-nums shadow-sm',
+                thumbLabelPlacement?.[index] === 'bottom'
+                  ? 'top-full mt-2'
+                  : 'bottom-full mb-2',
+              )}
+            >
+              {thumbLabels[index]}
+            </span>
+          )}
+        </SliderPrimitive.Thumb>
       ))}
     </SliderPrimitive.Root>
   )

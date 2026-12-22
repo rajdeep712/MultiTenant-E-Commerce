@@ -5,6 +5,7 @@ import { uploadImage } from "../utils/cloudinary/uploadImage.js";
 import { deleteImages } from "../utils/cloudinary/deleteImages.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { AppError } from "../utils/appError.js";
+import { getTaxonomyCategoryOrder } from "../config/categoryTaxonomy.js";
 import {
   syncProductCacheAndSearch,
   syncProductCacheBatch,
@@ -66,6 +67,13 @@ export const createProduct = async (
   });
   if (!category) {
     return errorResponse("Category not found.", "CATEGORY_NOT_FOUND", 404);
+  }
+  if (category.type !== "LEAF") {
+    return errorResponse(
+      "Choose a subcategory instead of a top-level category.",
+      "CATEGORY_NOT_LEAF",
+      400,
+    );
   }
 
   if (data.groupId) {
@@ -521,6 +529,7 @@ export const getProductOptions = async (storeId: string) => {
       select: {
         id: true,
         name: true,
+        slug: true,
         type: true,
         parent: { select: { name: true } },
       },
@@ -538,6 +547,10 @@ export const getProductOptions = async (storeId: string) => {
   ]);
 
   categories.sort((a, b) => {
+    const order =
+      getTaxonomyCategoryOrder(a.type, a.slug) -
+      getTaxonomyCategoryOrder(b.type, b.slug);
+    if (order !== 0) return order;
     const aLabel = `${a.parent?.name ?? a.name} ${a.name}`;
     const bLabel = `${b.parent?.name ?? b.name} ${b.name}`;
     return aLabel.localeCompare(bLabel);
@@ -701,11 +714,18 @@ export const updateProductVariantsCategory = async (
 ) => {
   const category = await prisma.category.findUnique({
     where: { id: categoryId },
-    select: { id: true },
+    select: { id: true, type: true },
   });
 
   if (!category) {
     throw new AppError("Category not found.", "CATEGORY_NOT_FOUND", 404);
+  }
+  if (category.type !== "LEAF") {
+    throw new AppError(
+      "Choose a subcategory instead of a top-level category.",
+      "CATEGORY_NOT_LEAF",
+      400,
+    );
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -958,10 +978,17 @@ export const updateVariant = async (
 
   const category = await prisma.category.findUnique({
     where: { id: data.categoryId },
-    select: { id: true },
+    select: { id: true, type: true },
   });
   if (!category) {
     throw new AppError("Category not found.", "CATEGORY_NOT_FOUND", 404);
+  }
+  if (category.type !== "LEAF") {
+    throw new AppError(
+      "Choose a subcategory instead of a top-level category.",
+      "CATEGORY_NOT_LEAF",
+      400,
+    );
   }
 
   const keepOrder = new Map(

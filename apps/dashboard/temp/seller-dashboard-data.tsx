@@ -277,16 +277,16 @@ export const FLAT_CATEGORIES = flattenCategories(CATEGORY_TREE);
 
 export const CATEGORY_VARIANT_PRESETS: Record<string, string[]> = {
   Electronics: ["Storage", "Color", "Version"],
-  Fashion: ["Size", "Color"],
   Appliances: ["Size", "Color", "Version"],
-  "Kitchen & Dining": ["Size", "Color"],
-  "Beauty & Personal Care": ["Size", "Shade", "Color"],
-  Health: ["Size", "Version"],
+  "Men's Fashion": ["Size", "Color"],
+  "Women's Fashion": ["Size", "Color"],
+  Beauty: ["Size", "Shade", "Color"],
+  Home: ["Size", "Color"],
+  "Toys & Baby Care": ["Size", "Color", "Version"],
+  "Auto Accessories": ["Size", "Color", "Version"],
   "Sports & Fitness": ["Size", "Color"],
-  "Toys & Baby": ["Size", "Color", "Version"],
-  "Musical Instruments": ["Size", "Version"],
-  "Garden & Outdoor": ["Size", "Color"],
-  "Books & Stationery": ["Format", "Language"],
+  Furniture: ["Size", "Color"],
+  Books: ["Format", "Language"],
 };
 
 export function getVariantPresets(groupName: string | undefined): string[] {

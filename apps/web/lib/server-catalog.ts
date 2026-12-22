@@ -1,4 +1,5 @@
 import type {
+  MarketplaceCategoryNavigation,
   MarketplaceGroup,
   MarketplaceHome,
   MarketplaceProductDetail,
@@ -125,6 +126,7 @@ export async function fetchMarketplaceProducts(): Promise<{
   const page = await serverGet<MarketplaceProductsPage>(
     "/marketplace/products?limit=16",
     ["marketplace:products"],
+    { noStore: true },
   );
   if (!page) return null;
 
@@ -144,15 +146,26 @@ export function fetchSearchResults(
 }
 
 export function fetchMarketplaceHome(): Promise<MarketplaceHome | null> {
-  return serverGet<MarketplaceHome>("/marketplace/home", [
-    "marketplace:home",
-  ]);
+  return serverGet<MarketplaceHome>(
+    "/marketplace/home",
+    ["marketplace:home"],
+    { noStore: true },
+  );
+}
+
+export function fetchMarketplaceCategories(): Promise<MarketplaceCategoryNavigation | null> {
+  return serverGet<MarketplaceCategoryNavigation>(
+    "/marketplace/categories",
+    ["marketplace:categories"],
+    { noStore: true },
+  );
 }
 
 export function fetchMarketplaceTopProducts(): Promise<MarketplaceTopProducts | null> {
   return serverGet<MarketplaceTopProducts>(
     "/marketplace/home/top-products",
     ["marketplace:home"],
+    { noStore: true },
   );
 }
 
@@ -169,6 +182,7 @@ export function fetchMarketplaceProduct(
   return serverGet<MarketplaceProductDetail>(
     `/marketplace/products/${encodeURIComponent(slug)}`,
     [`marketplace:product:${slug}`],
+    { noStore: true },
   );
 }
 

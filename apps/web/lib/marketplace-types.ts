@@ -101,6 +101,29 @@ export interface MarketplaceCategory {
   productCount: number;
 }
 
+export interface MarketplaceCategoryLeaf {
+  name: string;
+  slug: string;
+  parentSlug: string;
+  parentName: string;
+  productCount: number;
+  clickCount: number;
+}
+
+export interface MarketplaceCategoryParent {
+  name: string;
+  slug: string;
+  productCount: number;
+  leafCount: number;
+  leaves: MarketplaceCategoryLeaf[];
+}
+
+export interface MarketplaceCategoryNavigation {
+  audience: "guest" | "authenticated";
+  parents: MarketplaceCategoryParent[];
+  leaves: MarketplaceCategoryLeaf[];
+}
+
 export interface MarketplaceSearchGroup {
   groupId: string;
   slug: string;

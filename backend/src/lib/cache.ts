@@ -104,6 +104,30 @@ export const cacheDel = async (...keys: string[]): Promise<void> => {
   }
 };
 
+export const cacheDelPattern = async (pattern: string): Promise<number> => {
+  if (!cacheRedis) return 0;
+  let deleted = 0;
+  let cursor = "0";
+  try {
+    do {
+      const [nextCursor, keys] = await cacheRedis.scan(
+        cursor,
+        "MATCH",
+        pattern,
+        "COUNT",
+        250,
+      );
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        deleted += await cacheRedis.del(...keys);
+      }
+    } while (cursor !== "0");
+  } catch {
+    return deleted;
+  }
+  return deleted;
+};
+
 export const cacheIncr = async (key: string): Promise<number | null> => {
   if (!cacheRedis) return null;
   try {

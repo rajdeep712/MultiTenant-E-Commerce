@@ -1,5 +1,8 @@
 import prisma from "../db/prisma.js";
-import { cachePipelineSet } from "../lib/cache.js";
+import {
+  cachePipelineDel,
+  cachePipelineSet,
+} from "../lib/cache.js";
 import { CACHE_TTL, catalogKeys } from "./catalog-cache.service.js";
 import {
   getCategoryNameMap,
@@ -41,6 +44,11 @@ export const warmMarketplaceCatalogCache = async (
     select: { id: true, slug: true, storeId: true },
     orderBy: { id: "asc" },
   });
+
+  await Promise.all([
+    cachePipelineDel(groups.map((group) => catalogKeys.group(group.id))),
+    cachePipelineDel(groups.map((group) => catalogKeys.detail(group.id))),
+  ]);
 
   await cachePipelineSet(
     groups.map((group) => ({

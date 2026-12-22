@@ -8,7 +8,6 @@ import {
   Star,
   ArrowRight,
   Zap,
-  TrendingUp,
   Package,
   Store,
   Users,
@@ -16,10 +15,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BentoHeroSkeleton } from "./marketplace-skeleton";
-import { StoreBanner, categoryIcon } from "./store-banner";
-import { formatINR, prettifySlug } from "@/lib/format";
+import { StoreBanner } from "./store-banner";
+import { formatINR, prettifySlug, truncateVariantLabel } from "@/lib/format";
 import type {
-  MarketplaceCategory,
   MarketplaceHighlight,
   MarketplaceHome,
   MarketplaceStore,
@@ -96,8 +94,13 @@ function DealOfTheDay({ deals }: { deals: MarketplaceHighlight[] }) {
                     {deal.title}
                   </h3>
                   {deal.variantValue && (
-                    <span className="mt-2 inline-flex w-fit items-center rounded-full border border-foreground/10 bg-foreground/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground">
-                      {deal.variantValue}
+                    <span className="mt-2 inline-flex max-w-full items-center rounded-full border border-foreground/10 bg-foreground/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground">
+                      <span
+                        className="truncate text-left leading-snug"
+                        title={deal.variantValue}
+                      >
+                        {truncateVariantLabel(deal.variantValue)}
+                      </span>
                     </span>
                   )}
                   {deal.totalReviews > 0 && (
@@ -312,48 +315,6 @@ function StoreSpotlight({ stores }: { stores: MarketplaceStore[] }) {
   );
 }
 
-// ─── Trending Categories (full-width horizontal strip) ───────────────────────
-function TrendingCategories({
-  categories,
-}: {
-  categories: MarketplaceCategory[];
-}) {
-  if (categories.length === 0) return null;
-
-  return (
-    <div className="rounded-2xl border border-foreground/10 bg-card overflow-hidden hover:border-foreground/20 transition-all duration-500">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-5 p-5 lg:p-6">
-        <div className="flex items-center gap-2 shrink-0 sm:w-44">
-          <TrendingUp className="w-4 h-4 text-foreground/60" />
-          <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider leading-tight">
-            Shop by
-            <br className="hidden sm:block" /> Category
-          </span>
-        </div>
-
-        <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {categories.slice(0, 4).map((cat) => {
-            const Icon = categoryIcon(cat.slug);
-            return (
-              <button
-                key={cat.slug}
-                className="group/cat relative h-24 rounded-xl overflow-hidden border border-foreground/10 hover:border-foreground/30 transition-all duration-300 bg-foreground/[0.02] flex flex-col justify-end p-4 text-left"
-              >
-                <Icon className="absolute top-3 right-3 w-5 h-5 text-foreground/20 group-hover/cat:text-foreground/40 transition-colors" />
-                <span className="text-sm font-medium">{cat.name}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {cat.productCount} products
-                </span>
-                <ArrowRight className="absolute bottom-4 right-4 w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover/cat:opacity-100 group-hover/cat:translate-x-0 transition-all duration-300" />
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─── Marketplace Stats (inverted card) ───────────────────────────────────────
 function MarketplaceStats({
   stats,
@@ -508,7 +469,6 @@ export function BentoGrid({
   const newArrivals = data?.newArrivals ?? [];
   const stores = data?.stores ?? [];
   const newStores = data?.newStores ?? [];
-  const categories = data?.categories ?? [];
   const stats = data?.stats ?? { products: 0, stores: 0, categories: 0 };
 
   return (
@@ -534,11 +494,6 @@ export function BentoGrid({
         <div className="lg:col-span-3 min-h-[248px]">
           <NewArrivals items={newArrivals} />
         </div>
-      </div>
-
-      {/* Trending categories — full-width strip below for balance */}
-      <div className="mt-4 lg:mt-5">
-        <TrendingCategories categories={categories} />
       </div>
     </section>
   );

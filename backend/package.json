@@ -16,7 +16,8 @@
     "publish:products": "tsx scripts/publish-products.ts",
     "sync:typesense": "tsx scripts/sync-typesense.ts",
     "warm:catalog": "tsx scripts/warm-marketplace-cache.ts",
-    "backfill:vendors": "tsx scripts/backfill-vendor-ids.ts"
+    "backfill:vendors": "tsx scripts/backfill-vendor-ids.ts",
+    "categories:migrate": "tsx scripts/migrate-category-taxonomy.ts"
   },
   "dependencies": {
     "@bull-board/api": "^8.0.1",

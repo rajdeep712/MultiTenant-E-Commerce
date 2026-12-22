@@ -364,12 +364,10 @@ export function ProductCreatePage() {
       list.push(category);
       groups.set(key, list);
     }
-    return Array.from(groups.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, items]) => ({
-        name,
-        items: items.sort((a, b) => a.name.localeCompare(b.name)),
-      }));
+    return Array.from(groups.entries()).map(([name, items]) => ({
+      name,
+      items,
+    }));
   }, [options.categories]);
 
   const selectedCategory = useMemo(

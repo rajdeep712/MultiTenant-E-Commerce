@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MarketplaceContent } from "@/components/marketplace/marketplace-content";
 import {
+  fetchMarketplaceCategories,
   fetchMarketplaceHome,
   fetchMarketplaceProducts,
 } from "@/lib/server-catalog";
@@ -16,9 +17,10 @@ export const metadata: Metadata = {
 };
 
 export default async function MarketplacePage() {
-  const [products, home] = await Promise.all([
+  const [products, home, categories] = await Promise.all([
     fetchMarketplaceProducts(),
     fetchMarketplaceHome(),
+    fetchMarketplaceCategories(),
   ]);
 
   const initialProducts = products
@@ -35,6 +37,7 @@ export default async function MarketplacePage() {
       <MarketplaceContent
         initialProducts={initialProducts}
         initialHome={home}
+        initialCategories={categories}
       />
     </Suspense>
   );

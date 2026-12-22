@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
+import { trackCategoryClick } from "@/lib/category-track";
+import { cn } from "@/lib/utils";
 import type { MarketplaceQuery } from "@/lib/marketplace-query";
+import type { MarketplaceCategoryNavigation } from "@/lib/marketplace-types";
 import { formatINR } from "@/lib/format";
 
 export type MarketplaceFilterQuery = Omit<MarketplaceQuery, "sort">;
@@ -11,6 +14,7 @@ export type MarketplaceFilterQuery = Omit<MarketplaceQuery, "sort">;
 interface Props {
   query: MarketplaceFilterQuery;
   categories: { slug: string; name: string; count: number }[];
+  categoryNavigation: MarketplaceCategoryNavigation | null;
   brands: { name: string; count: number }[];
   priceBounds: { min: number; max: number };
   onChange: (patch: Partial<MarketplaceFilterQuery>) => void;
@@ -58,10 +62,63 @@ function FilterSection({
 export function MarketplaceFilters({
   query,
   categories,
+  categoryNavigation,
   brands,
   priceBounds,
   onChange,
 }: Props) {
+  const parents = categoryNavigation?.parents ?? [];
+  const facetCounts = useMemo(
+    () => new Map(categories.map((category) => [category.slug, category.count])),
+    [categories],
+  );
+  const [expandedParents, setExpandedParents] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const selectedParentSlug = useMemo(() => {
+    if (!query.category || parents.length === 0) return null;
+    if (parents.some((parent) => parent.slug === query.category)) {
+      return query.category;
+    }
+    return (
+      parents.find((parent) =>
+        parent.leaves.some((leaf) => leaf.slug === query.category),
+      )?.slug ?? null
+    );
+  }, [parents, query.category]);
+
+  useEffect(() => {
+    if (!selectedParentSlug) return;
+    setExpandedParents((current) => {
+      if (current.has(selectedParentSlug)) return current;
+      const next = new Set(current);
+      next.add(selectedParentSlug);
+      return next;
+    });
+  }, [selectedParentSlug]);
+
+  const toggleParent = (slug: string) => {
+    setExpandedParents((current) => {
+      const next = new Set(current);
+      if (next.has(slug)) next.delete(slug);
+      else next.add(slug);
+      return next;
+    });
+  };
+
+  const categoryLabel = (slug: string): string => {
+    const parent = parents.find((item) => item.slug === slug);
+    if (parent) return parent.name;
+    for (const item of parents) {
+      const leaf = item.leaves.find((entry) => entry.slug === slug);
+      if (leaf) return leaf.name;
+    }
+    return (
+      categories.find((category) => category.slug === slug)?.name ?? slug
+    );
+  };
+
   const hasProducts = priceBounds.max > priceBounds.min;
   const hasActiveFilters = Boolean(
     query.category ||
@@ -135,12 +192,9 @@ export function MarketplaceFilters({
   }[] = [];
 
   if (query.category) {
-    const categoryName =
-      categories.find((category) => category.slug === query.category)?.name ??
-      query.category;
     activeFilters.push({
       key: `category:${query.category}`,
-      label: categoryName,
+      label: categoryLabel(query.category),
       onRemove: () => onChange({ category: null }),
     });
   }
@@ -220,12 +274,120 @@ export function MarketplaceFilters({
 
       {/* Category */}
       <FilterSection title="Category">
-        {categories.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No categories available.
-          </p>
-        ) : (
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+        {parents.length > 0 ? (
+          <div
+            data-lenis-prevent
+            className="max-h-80 space-y-1 overflow-y-auto overscroll-contain pr-2"
+          >
+            {parents.map((parent) => {
+              const isParentSelected = query.category === parent.slug;
+              const isExpanded = expandedParents.has(parent.slug);
+              const parentCount = parent.leaves.reduce(
+                (sum, leaf) => sum + (facetCounts.get(leaf.slug) ?? 0),
+                0,
+              );
+              return (
+                <div key={parent.slug}>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          category: isParentSelected ? null : parent.slug,
+                        })
+                      }
+                      aria-pressed={isParentSelected}
+                      className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5 text-left"
+                    >
+                      <span
+                        className={cn(
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-all",
+                          isParentSelected
+                            ? "border-foreground bg-foreground"
+                            : "border-foreground/20 group-hover:border-foreground/40",
+                        )}
+                      >
+                        {isParentSelected && (
+                          <Check className="h-3 w-3 text-background" />
+                        )}
+                      </span>
+                      <span className="min-w-0 truncate text-sm text-muted-foreground transition-colors group-hover:text-foreground">
+                        {parent.name}
+                        {parentCount > 0 && (
+                          <span className="ml-1.5 text-xs text-foreground/30">
+                            {parentCount}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleParent(parent.slug)}
+                      aria-expanded={isExpanded}
+                      aria-label={`${isExpanded ? "Collapse" : "Expand"} ${parent.name} subcategories`}
+                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                    >
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-200",
+                          isExpanded && "rotate-180",
+                        )}
+                      />
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mb-2 ml-[7px] space-y-1 border-l border-foreground/10 pl-4">
+                      {parent.leaves.map((leaf) => {
+                        const isSelected = query.category === leaf.slug;
+                        const count = facetCounts.get(leaf.slug) ?? 0;
+                        return (
+                          <button
+                            key={leaf.slug}
+                            type="button"
+                            onClick={() => {
+                              trackCategoryClick(leaf.slug);
+                              onChange({
+                                category: isSelected ? null : leaf.slug,
+                              });
+                            }}
+                            aria-pressed={isSelected}
+                            className="group flex w-full cursor-pointer items-center gap-2.5 py-1 text-left"
+                          >
+                            <span
+                              className={cn(
+                                "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition-all",
+                                isSelected
+                                  ? "border-foreground bg-foreground"
+                                  : "border-foreground/20 group-hover:border-foreground/40",
+                              )}
+                            >
+                              {isSelected && (
+                                <Check className="h-2.5 w-2.5 text-background" />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground transition-colors group-hover:text-foreground">
+                              {leaf.name}
+                            </span>
+                            {count > 0 && (
+                              <span className="shrink-0 text-[11px] text-foreground/30">
+                                {count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : categories.length > 0 ? (
+          <div
+            data-lenis-prevent
+            className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-2"
+          >
             {categories.map((category) => {
               const isSelected = query.category === category.slug;
               return (
@@ -259,28 +421,39 @@ export function MarketplaceFilters({
               );
             })}
           </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            No categories available.
+          </p>
         )}
       </FilterSection>
 
       {/* Price Range */}
       <FilterSection title="Price Range">
         <div className="space-y-3">
-          <Slider
-            min={priceBounds.min}
-            max={priceBounds.max}
-            step={1}
-            value={price}
-            disabled={!hasProducts}
-            onValueChange={(value) =>
-              setPrice([value[0] ?? priceBounds.min, value[1] ?? priceBounds.max])
-            }
-            onValueCommit={(value) =>
-              commitPrice([
-                value[0] ?? priceBounds.min,
-                value[1] ?? priceBounds.max,
-              ])
-            }
-          />
+          <div className="px-7 pt-7 pb-7">
+            <Slider
+              min={priceBounds.min}
+              max={priceBounds.max}
+              step={1}
+              value={price}
+              disabled={!hasProducts}
+              thumbLabels={[formatINR(price[0]), formatINR(price[1])]}
+              thumbLabelPlacement={["top", "bottom"]}
+              onValueChange={(value) =>
+                setPrice([
+                  value[0] ?? priceBounds.min,
+                  value[1] ?? priceBounds.max,
+                ])
+              }
+              onValueCommit={(value) =>
+                commitPrice([
+                  value[0] ?? priceBounds.min,
+                  value[1] ?? priceBounds.max,
+                ])
+              }
+            />
+          </div>
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>{formatINR(priceBounds.min)}</span>
             <span>{formatINR(priceBounds.max)}</span>
@@ -321,7 +494,10 @@ export function MarketplaceFilters({
         {brands.length === 0 ? (
           <p className="text-xs text-muted-foreground">No brands available.</p>
         ) : (
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+          <div
+            data-lenis-prevent
+            className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-2"
+          >
             {brands.map((brand) => {
               const isSelected = query.brands.includes(brand.name);
               return (

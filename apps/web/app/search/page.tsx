@@ -2,7 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { SearchPageContent } from "@/components/marketplace/search-page-content";
 import { parseSearchState, serializeSearchState } from "@/lib/search-query";
-import { fetchSearchResults } from "@/lib/server-catalog";
+import {
+  fetchMarketplaceCategories,
+  fetchSearchResults,
+} from "@/lib/server-catalog";
 
 export const metadata: Metadata = {
   title: "Search | Marketly",
@@ -26,7 +29,10 @@ export default async function SearchPage({
   }
 
   const initialState = parseSearchState(urlParams);
-  const initialData = await fetchSearchResults(initialState);
+  const [initialData, initialCategories] = await Promise.all([
+    fetchSearchResults(initialState),
+    fetchMarketplaceCategories(),
+  ]);
   const stateKey = serializeSearchState(initialState);
 
   return (
@@ -35,6 +41,7 @@ export default async function SearchPage({
         key={stateKey}
         initialState={initialState}
         initialData={initialData}
+        initialCategories={initialCategories}
       />
     </Suspense>
   );

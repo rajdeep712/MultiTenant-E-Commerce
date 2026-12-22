@@ -28,6 +28,7 @@ import { useWishlistToggle } from "@/hooks/use-wishlist-toggle";
 import { useCartStore } from "@/stores/cart-store";
 import { useAuthStore } from "@/stores/auth-store";
 import { trackEvent } from "@/lib/analytics";
+import { trackCategoryClick } from "@/lib/category-track";
 import { ReviewDialog } from "./review-dialog";
 import { ReviewsSection } from "./reviews-section";
 import { cn } from "@/lib/utils";
@@ -267,7 +268,13 @@ function Breadcrumb({ detail }: { detail: MarketplaceProductDetail }) {
         Marketplace
       </Link>
       <ChevronRight className="w-3.5 h-3.5" />
-      <span className="font-mono uppercase tracking-wide">{detail.category.name}</span>
+      <Link
+        href={`/search?category=${encodeURIComponent(detail.category.slug)}`}
+        onClick={() => trackCategoryClick(detail.category.slug)}
+        className="font-mono uppercase tracking-wide transition-colors hover:text-foreground"
+      >
+        {detail.category.name}
+      </Link>
       <ChevronRight className="w-3.5 h-3.5" />
       <span className="text-foreground/80 line-clamp-1">{detail.title}</span>
     </nav>
@@ -361,6 +368,9 @@ function PurchasePanel({
   );
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+  const [titleExpanded, setTitleExpanded] = useState(false);
+  const [titleOverflowing, setTitleOverflowing] = useState(false);
+  const [titleEl, setTitleEl] = useState<HTMLElement | null>(null);
   const addItem = useCartStore((s) => s.addItem);
 
   const inStock =
@@ -374,6 +384,21 @@ function PurchasePanel({
     setAdding(false);
     setAdded(false);
   }, [variant?.variantId]);
+
+  useEffect(() => {
+    if (!titleEl || titleExpanded) return;
+    const measure = () => {
+      setTitleOverflowing(titleEl.scrollHeight > titleEl.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(titleEl);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [titleEl, titleExpanded, detail.title]);
 
   const handleAdd = async () => {
     if (!variant || !inStock || adding) return;
@@ -424,7 +449,28 @@ function PurchasePanel({
           {detail.brand}
         </p>
         <h1 className="text-2xl lg:text-3xl font-display text-pretty leading-tight">
-          {detail.title}
+          {titleOverflowing ? (
+            <button
+              ref={setTitleEl}
+              type="button"
+              onClick={() => setTitleExpanded((expanded) => !expanded)}
+              aria-expanded={titleExpanded}
+              title={titleExpanded ? "Show less" : "Show full name"}
+              className={cn(
+                "w-full cursor-pointer appearance-none rounded-sm border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                titleExpanded ? "block" : "line-clamp-3",
+              )}
+            >
+              {detail.title}
+            </button>
+          ) : (
+            <span
+              ref={setTitleEl}
+              className={titleExpanded ? "block" : "line-clamp-3"}
+            >
+              {detail.title}
+            </span>
+          )}
         </h1>
       </div>
 
@@ -478,7 +524,7 @@ function PurchasePanel({
                     onClick={() => onSelect(index)}
                     aria-pressed={index === selectedIndex}
                     className={cn(
-                      "px-3.5 py-1.5 rounded-full border text-sm transition-colors",
+                      "max-w-full whitespace-normal break-words rounded-full border px-3.5 py-1.5 text-left text-sm leading-snug transition-colors",
                       index === selectedIndex
                         ? "border-foreground bg-foreground text-background"
                         : "border-foreground/15 text-muted-foreground hover:border-foreground/40 hover:text-foreground",

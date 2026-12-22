@@ -17,6 +17,12 @@ import {
   searchMarketplaceProducts,
   type MarketplaceSearchSort,
 } from "../services/marketplace.service.js";
+import {
+  getMarketplaceCategoryNavigation,
+  recordMarketplaceCategoryClick,
+  type CategoryAudience,
+} from "../services/categoryTaxonomy.service.js";
+import { CATEGORY_LEAF_SLUG_SET } from "../config/categoryTaxonomy.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
 const first = (value: unknown): string | undefined =>
@@ -54,6 +60,48 @@ const parseBrands = (value: unknown): string[] => {
   return [...new Set(brands.map((brand) => brand.trim()).filter(Boolean))];
 };
 
+const resolveCategoryAudience = (req: Request): CategoryAudience =>
+  req.user?.userId ? "authenticated" : "guest";
+
+export const getMarketplaceCategoriesController = async (
+  req: Request,
+  res: Response,
+) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const data = await getMarketplaceCategoryNavigation(
+    resolveCategoryAudience(req),
+  );
+  return res
+    .status(200)
+    .json(successResponse("Marketplace categories fetched.", data));
+};
+
+export const trackMarketplaceCategoryClickController = async (
+  req: Request,
+  res: Response,
+) => {
+  const slug = first(req.params.slug)?.trim();
+  if (!slug || !CATEGORY_LEAF_SLUG_SET.has(slug)) {
+    return res
+      .status(400)
+      .json(
+        errorResponse(
+          "A valid leaf category slug is required.",
+          "INVALID_CATEGORY",
+          400,
+        ),
+      );
+  }
+
+  const data = await recordMarketplaceCategoryClick(
+    slug,
+    resolveCategoryAudience(req),
+  );
+  return res
+    .status(200)
+    .json(successResponse("Category click recorded.", data));
+};
+
 export const getMarketplaceProductsController = async (
   req: Request,
   res: Response,
@@ -61,6 +109,7 @@ export const getMarketplaceProductsController = async (
   const data = await getMarketplaceProducts({
     cursor: first(req.query.cursor),
     limit: first(req.query.limit),
+    category: first(req.query.category)?.trim(),
   });
   return res.status(200).json(successResponse("Products fetched.", data));
 };

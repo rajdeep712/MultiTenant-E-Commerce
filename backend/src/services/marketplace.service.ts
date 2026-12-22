@@ -21,6 +21,11 @@ import {
   expandSearchTerms,
   normalizeSearchText,
 } from "./search/searchContent.js";
+import {
+  CATEGORY_PARENT_BY_LEAF_SLUG,
+  CATEGORY_TAXONOMY,
+  getLeafSlugsForCategorySlug,
+} from "../config/categoryTaxonomy.js";
 import { embedQueryText } from "./search/embedding.service.js";
 
 const DEFAULT_LIMIT = 16;
@@ -136,6 +141,7 @@ const decodeSearchCursor = (raw?: string): number => {
 export interface MarketplaceProductParams {
   cursor?: string;
   limit?: string | number;
+  category?: string;
 }
 
 interface VariantRow {
@@ -250,11 +256,14 @@ export interface MarketplaceFeedPage {
 const queryMarketplaceFeedPage = async (
   cursor: FeedCursor | null,
   limit: number,
+  categorySlugs: string[] | null = null,
 ): Promise<MarketplaceFeedPage> => {
-  const where: Prisma.ProductGroupWhereInput = {
+  const baseWhere: Prisma.ProductGroupWhereInput = {
     status: "PUBLISHED",
     variants: { some: { status: "PUBLISHED" } },
+    ...(categorySlugs ? { category: { slug: { in: categorySlugs } } } : {}),
   };
+  const where: Prisma.ProductGroupWhereInput = { ...baseWhere };
 
   if (cursor) {
     const createdAt = new Date(cursor.createdAt);
@@ -271,12 +280,7 @@ const queryMarketplaceFeedPage = async (
       take: limit + 1,
       select: { id: true, createdAt: true },
     }),
-    prisma.productGroup.count({
-      where: {
-        status: "PUBLISHED",
-        variants: { some: { status: "PUBLISHED" } },
-      },
-    }),
+    prisma.productGroup.count({ where: baseWhere }),
   ]);
 
   const hasMore = rows.length > limit;
@@ -301,14 +305,26 @@ export const getMarketplaceProducts = async (
     MAX_LIMIT,
   );
   const cursor = decodeFeedCursor(params.cursor);
+  const category =
+    typeof params.category === "string" ? params.category.trim() : "";
+  const categorySlugs = category ? getLeafSlugsForCategorySlug(category) : null;
+
+  if (categorySlugs && categorySlugs.length === 0) {
+    return { groups: [], nextCursor: null, hasMore: false, total: 0 };
+  }
+
+  const categoryKey = category ? `category:${category}` : null;
 
   if (!cursor) {
     const key = catalogKeys.marketplaceFeedPage(
-      limit === DEFAULT_LIMIT ? "first" : `first:${limit}`,
+      [
+        limit === DEFAULT_LIMIT ? "first" : `first:${limit}`,
+        ...(categoryKey ? [categoryKey] : []),
+      ].join(":"),
     );
     return cacheSoftGetOrRevalidate(
       key,
-      () => queryMarketplaceFeedPage(null, limit),
+      () => queryMarketplaceFeedPage(null, limit, categorySlugs),
       {
         freshSeconds: CACHE_TTL.aggregateFresh,
         physicalTtlSeconds: CACHE_TTL.aggregate,
@@ -317,11 +333,11 @@ export const getMarketplaceProducts = async (
   }
 
   const key = catalogKeys.marketplaceFeedPage(
-    `cursor:${limit}:${cursor.createdAt}:${cursor.id}`,
+    `cursor:${limit}:${categoryKey ? `${categoryKey}:` : ""}${cursor.createdAt}:${cursor.id}`,
   );
   return cacheSoftGetOrRevalidate(
     key,
-    () => queryMarketplaceFeedPage(cursor, limit),
+    () => queryMarketplaceFeedPage(cursor, limit, categorySlugs),
     {
       freshSeconds: 120,
       physicalTtlSeconds: CACHE_TTL.aggregate,
@@ -489,7 +505,16 @@ const buildSearchFilter = (
   const filters: string[] = [];
 
   if (params.category) {
-    filters.push(`categorySlug:=\`${escapeFilterValue(params.category)}\``);
+    const leafSlugs = getLeafSlugsForCategorySlug(params.category);
+    if (leafSlugs.length > 1) {
+      filters.push(
+        `categorySlug:=[${leafSlugs
+          .map((slug) => `\`${escapeFilterValue(slug)}\``)
+          .join(",")}]`,
+      );
+    } else {
+      filters.push(`categorySlug:=\`${escapeFilterValue(params.category)}\``);
+    }
   }
 
   const brands = Array.isArray(params.brands)
@@ -864,6 +889,7 @@ const computeSearchMarketplaceProductsFromPostgres = async (
   const { originalQuery, exact, limit, page, sort, effectiveSort } = normalized;
   const brands = normalizeSearchBrands(rawParams.brands);
   const category = rawParams.category?.trim() || null;
+  const categorySlugs = category ? getLeafSlugsForCategorySlug(category) : [];
   const minPrice = toFiniteNumber(rawParams.minPrice);
   const maxPrice = toFiniteNumber(rawParams.maxPrice);
   const rating = toFiniteNumber(rawParams.rating);
@@ -937,7 +963,14 @@ const computeSearchMarketplaceProductsFromPostgres = async (
   const where: Prisma.ProductGroupWhereInput = {
     status: "PUBLISHED",
     variants: { some: { status: "PUBLISHED" } },
-    ...(category ? { category: { slug: category } } : {}),
+    ...(category
+      ? {
+          category: {
+            slug:
+              categorySlugs.length > 0 ? { in: categorySlugs } : category,
+          },
+        }
+      : {}),
     ...(rating !== null && rating > 0
       ? { averageRating: { gte: rating } }
       : {}),
@@ -1632,26 +1665,33 @@ const topSellingSalesCte = Prisma.sql`
 `;
 
 const computeMarketplaceTopProducts = async () => {
-  const categoryRows = await prisma.category.findMany({
-    where: { products: { some: { status: "PUBLISHED" } } },
+  const leafRows = await prisma.category.findMany({
+    where: { type: "LEAF" },
     select: {
-      id: true,
-      name: true,
       slug: true,
       _count: { select: { products: { where: { status: "PUBLISHED" } } } },
     },
   });
 
-  const categories = categoryRows
-    .map((category) => ({
-      id: category.id,
-      name: category.name,
-      slug: category.slug,
-      productCount: category._count.products,
-    }))
+  const parentCounts = new Map<string, number>();
+  for (const row of leafRows) {
+    const parentSlug = CATEGORY_PARENT_BY_LEAF_SLUG.get(row.slug);
+    if (!parentSlug || row._count.products === 0) continue;
+    parentCounts.set(
+      parentSlug,
+      (parentCounts.get(parentSlug) ?? 0) + row._count.products,
+    );
+  }
+
+  const categories = CATEGORY_TAXONOMY.map((parent, index) => ({
+    slug: parent.slug,
+    name: parent.name,
+    productCount: parentCounts.get(parent.slug) ?? 0,
+    index,
+  }))
+    .filter((category) => category.productCount > 0)
     .sort(
-      (a, b) =>
-        b.productCount - a.productCount || a.name.localeCompare(b.name),
+      (a, b) => b.productCount - a.productCount || a.index - b.index,
     )
     .slice(0, TOP_PRODUCTS_CATEGORY_LIMIT);
 
@@ -1659,63 +1699,46 @@ const computeMarketplaceTopProducts = async () => {
     return { categories: [], groups: [], byCategory: {} };
   }
 
-  const categoryIds = categories.map((category) => category.id);
-  const [allRows, categoryGroupRows] = await Promise.all([
-    prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
-      WITH sales AS (${topSellingSalesCte})
-      SELECT pg.id
-      FROM "ProductGroup" pg
-      LEFT JOIN sales s ON s.group_id = pg.id
-      WHERE pg.status = 'PUBLISHED'
-        AND EXISTS (
-          SELECT 1
-          FROM "ProductVariant" pv
-          WHERE pv."productGroupId" = pg.id
-            AND pv.status = 'PUBLISHED'
-        )
-      ORDER BY
-        COALESCE(s.units, 0) DESC,
-        s.last_order_at DESC NULLS LAST,
-        pg."createdAt" DESC,
-        pg.id DESC
-      LIMIT ${TOP_PRODUCTS_LIMIT}
-    `),
-    prisma.$queryRaw<{ id: string; category_id: string }[]>(Prisma.sql`
-      WITH sales AS (${topSellingSalesCte}),
-      ranked AS (
-        SELECT
-          pg.id,
-          pg."categoryId" AS category_id,
-          ROW_NUMBER() OVER (
-            PARTITION BY pg."categoryId"
-            ORDER BY
-              COALESCE(s.units, 0) DESC,
-              s.last_order_at DESC NULLS LAST,
-              pg."createdAt" DESC,
-              pg.id DESC
-          ) AS rn
-        FROM "ProductGroup" pg
-        LEFT JOIN sales s ON s.group_id = pg.id
-        WHERE pg.status = 'PUBLISHED'
-          AND pg."categoryId" IN (${Prisma.join(categoryIds)})
-          AND EXISTS (
-            SELECT 1
-            FROM "ProductVariant" pv
-            WHERE pv."productGroupId" = pg.id
-              AND pv.status = 'PUBLISHED'
-          )
+  const rankedRows = await prisma.$queryRaw<
+    { id: string; category_slug: string }[]
+  >(Prisma.sql`
+    WITH sales AS (${topSellingSalesCte})
+    SELECT pg.id, c.slug AS category_slug
+    FROM "ProductGroup" pg
+    JOIN "Category" c ON c.id = pg."categoryId"
+    LEFT JOIN sales s ON s.group_id = pg.id
+    WHERE pg.status = 'PUBLISHED'
+      AND c.type = 'LEAF'
+      AND EXISTS (
+        SELECT 1
+        FROM "ProductVariant" pv
+        WHERE pv."productGroupId" = pg.id
+          AND pv.status = 'PUBLISHED'
       )
-      SELECT id, category_id
-      FROM ranked
-      WHERE rn <= ${TOP_PRODUCTS_LIMIT}
-    `),
-  ]);
+    ORDER BY
+      COALESCE(s.units, 0) DESC,
+      s.last_order_at DESC NULLS LAST,
+      pg."createdAt" DESC,
+      pg.id DESC
+  `);
 
-  const allIds = allRows.map((row) => row.id);
+  const selectedParents = new Set(categories.map((category) => category.slug));
+  const byCategoryIds = new Map<string, string[]>();
+  for (const category of categories) byCategoryIds.set(category.slug, []);
+  for (const row of rankedRows) {
+    const parentSlug = CATEGORY_PARENT_BY_LEAF_SLUG.get(row.category_slug);
+    if (!parentSlug || !selectedParents.has(parentSlug)) continue;
+    const ids = byCategoryIds.get(parentSlug)!;
+    if (ids.length < TOP_PRODUCTS_LIMIT) ids.push(row.id);
+  }
+
+  const allIds = rankedRows
+    .slice(0, TOP_PRODUCTS_LIMIT)
+    .map((row) => row.id);
   const uniqueIds = [
     ...new Set([
       ...allIds,
-      ...categoryGroupRows.map((row) => row.id),
+      ...[...byCategoryIds.values()].flat(),
     ]),
   ];
   const groups = await getMarketplaceGroupsByIds(uniqueIds);
@@ -1727,9 +1750,8 @@ const computeMarketplaceTopProducts = async () => {
 
   const byCategory: Record<string, MarketplaceGroupDto[]> = {};
   for (const category of categories) {
-    byCategory[category.slug] = categoryGroupRows
-      .filter((row) => row.category_id === category.id)
-      .map((row) => groupById.get(row.id))
+    byCategory[category.slug] = (byCategoryIds.get(category.slug) ?? [])
+      .map((id) => groupById.get(id))
       .filter((group): group is MarketplaceGroupDto => Boolean(group));
   }
 

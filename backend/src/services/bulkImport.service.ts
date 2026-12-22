@@ -26,6 +26,7 @@ interface CategoryLookup {
 
 const buildCategoryLookup = async (): Promise<CategoryLookup> => {
   const categories = await prisma.category.findMany({
+    where: { type: "LEAF" },
     select: {
       id: true,
       name: true,

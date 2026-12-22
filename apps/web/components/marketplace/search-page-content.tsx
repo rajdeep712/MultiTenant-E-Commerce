@@ -21,28 +21,54 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { useSearchResults } from "@/hooks/use-search-results";
+import { useMarketplaceCategories } from "@/hooks/use-marketplace-categories";
 import { SEARCH_SORT_OPTIONS } from "@/lib/search-query";
+import type {
+  MarketplaceCategoryNavigation,
+} from "@/lib/marketplace-types";
 import type { SearchResponse, SearchState } from "@/lib/search-types";
+
+const categoryLabel = (
+  navigation: MarketplaceCategoryNavigation | null,
+  slug: string | null,
+): string | null => {
+  if (!navigation || !slug) return null;
+  const parent = navigation.parents.find((item) => item.slug === slug);
+  if (parent) return parent.name;
+  for (const item of navigation.parents) {
+    const leaf = item.leaves.find((entry) => entry.slug === slug);
+    if (leaf) return leaf.name;
+  }
+  return null;
+};
 
 export function SearchPageContent({
   initialState,
   initialData,
+  initialCategories = null,
 }: {
   initialState: SearchState;
   initialData: SearchResponse | null;
+  initialCategories?: MarketplaceCategoryNavigation | null;
 }) {
   const search = useSearchResults(initialState, initialData);
+  const categoryNavigation = useMarketplaceCategories(initialCategories);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const facets = search.facets;
   const response = search.response;
   const hasQuery = search.state.q.trim().length > 0;
   const displayQuery = response?.wasCorrected ? response.query : search.state.q;
+  const activeCategoryName = categoryLabel(
+    categoryNavigation.data,
+    search.state.category,
+  );
 
   const renderFilters = () => (
     <MarketplaceFilters
       query={search.state}
       categories={facets?.categories ?? []}
+      categoryNavigation={categoryNavigation.data}
       brands={facets?.brands ?? []}
       priceBounds={facets?.priceRange ?? { min: 0, max: 0 }}
       onChange={search.updateState}
@@ -82,7 +108,9 @@ export function SearchPageContent({
             <h1 className="text-2xl lg:text-3xl font-display tracking-tight text-balance">
               {hasQuery
                 ? `Search results for "${displayQuery}"`
-                : "All products"}
+                : activeCategoryName
+                  ? activeCategoryName
+                  : "All products"}
             </h1>
             <p className="text-sm text-muted-foreground mt-1.5">
               {search.loading
@@ -107,7 +135,8 @@ export function SearchPageContent({
               </SheetTrigger>
               <SheetContent
                 side="left"
-                className="w-full sm:max-w-md overflow-y-auto"
+                data-lenis-prevent
+                className="w-full sm:max-w-md overflow-y-auto overscroll-contain"
               >
                 <SheetHeader>
                   <SheetTitle>Filters</SheetTitle>
@@ -144,7 +173,10 @@ export function SearchPageContent({
 
         <div className="flex gap-10">
           <aside className="hidden lg:block w-[260px] shrink-0">
-            <div className="sticky top-24">
+            <div
+              data-lenis-prevent
+              className="sticky top-24 max-h-[calc(100vh-7.5rem)] -mr-2 overflow-y-auto overscroll-contain pr-2"
+            >
               <h2 className="text-sm font-medium mb-5">Filters</h2>
               {renderFilters()}
             </div>
