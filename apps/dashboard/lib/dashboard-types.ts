@@ -633,6 +633,7 @@ export interface ProductVariantSibling {
 export interface ProductVariantDetail {
   id: string;
   groupId: string;
+  storeName?: string;
   title: string;
   brand: string;
   categoryId: string;

@@ -1280,6 +1280,7 @@ export const getVariantDetail = async (storeId: string, variantId: string) => {
       images: imageSelect,
       productGroup: {
         include: {
+          store: { select: { name: true } },
           sizeConfig: true,
           category: {
             select: { name: true, parent: { select: { name: true } } },
@@ -1308,6 +1309,7 @@ export const getVariantDetail = async (storeId: string, variantId: string) => {
   return {
     id: variant.id,
     groupId: group.id,
+    storeName: group.store?.name ?? "",
     title: group.title,
     brand: group.brand,
     categoryId: group.categoryId,

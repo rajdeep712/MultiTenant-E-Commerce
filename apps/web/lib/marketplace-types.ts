@@ -244,6 +244,8 @@ export interface MarketplaceProductDetail {
   slug: string;
   brand: string;
   description: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   tags: string[];
   shippingWeight: number;
   hasVariants: boolean;

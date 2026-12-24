@@ -49,6 +49,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import {
+  buildProductMetaTitle,
+  productMetaTitleSuffix,
+  stripProductMetaTitleSuffix,
+} from "@/lib/seo";
 import { useDashboard } from "@/stores/dashboard-store";
 import { useUploadProgress } from "@/stores/upload-progress-store";
 import type {
@@ -353,7 +358,10 @@ export function ProductCreatePage() {
           description: group.description,
           shippingWeight: String(group.shippingWeight),
           tags: group.tags ?? [],
-          seoTitle: group.seoTitle,
+          seoTitle: stripProductMetaTitleSuffix(
+            group.seoTitle,
+            options.store?.name,
+          ),
           seoDescription: group.seoDescription,
           manufacturer: manufacturerRowsFrom(group.manufacturer),
           warranty: warrantyRowsFrom(group.warranty),
@@ -759,16 +767,63 @@ export function ProductCreatePage() {
     return next;
   };
 
-  // Re-check on blur so a corrected field stops showing its error ring.
-  const revalidateOnBlur = () => {
+  // Re-check a single field on blur so only corrected fields clear their error.
+  const revalidateField = (key: string) => {
     setErrors((current) => {
-      if (Object.keys(current).length === 0) return current;
+      if (!current[key]) return current;
+      const nextFound = validate();
+      if (nextFound[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const fieldBlurKeys: Record<string, string[] | undefined> = {
+    title: ["title"],
+    brand: ["brand"],
+    categoryId: ["categoryId"],
+    shippingWeight: ["shippingWeight"],
+    "single-value": ["single-value"],
+    "single-price": ["single-price", "single-sizes"],
+    "single-sizes": ["single-sizes"],
+    "single-images": ["single-images"],
+    sizeChart: ["sizeChart"],
+  };
+
+  const revalidateFieldGroup = (fieldKey: string) => {
+    if (fieldKey.startsWith("variant-")) {
+      const index = fieldKey.split("-")[1] ?? "0";
+      const key = fieldKey.split("-").slice(2).join("-");
+      const target = `variant-${index}-${key}`;
+      const keys =
+        key === "price"
+          ? [target, `variant-${index}-sizes`]
+          : [target];
+      setErrors((current) => {
+        if (!keys.some((entry) => current[entry])) return current;
+        const nextFound = validate();
+        const next = { ...current };
+        let changed = false;
+        for (const entry of keys) {
+          if (!nextFound[entry]) {
+            delete next[entry];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+      return;
+    }
+    const keys = fieldBlurKeys[fieldKey] ?? [fieldKey];
+    setErrors((current) => {
+      if (!keys.some((entry) => current[entry])) return current;
       const nextFound = validate();
       const next = { ...current };
       let changed = false;
-      for (const key of Object.keys(current)) {
-        if (!nextFound[key]) {
-          delete next[key];
+      for (const entry of keys) {
+        if (!nextFound[entry]) {
+          delete next[entry];
           changed = true;
         }
       }
@@ -872,7 +927,10 @@ export function ProductCreatePage() {
       description: form.description.trim(),
       shippingWeight: Number(form.shippingWeight) || 0,
       tags: form.tags,
-      seoTitle: form.seoTitle.trim(),
+      seoTitle: stripProductMetaTitleSuffix(
+        form.seoTitle,
+        options.store?.name,
+      ),
       seoDescription: form.seoDescription.trim(),
       manufacturer,
       warranty,
@@ -1022,14 +1080,7 @@ export function ProductCreatePage() {
   );
 
   return (
-    <div
-      className="space-y-6 pb-12"
-      onBlurCapture={(event) => {
-        const next = event.relatedTarget as Node | null;
-        if (next && event.currentTarget.contains(next)) return;
-        revalidateOnBlur();
-      }}
-    >
+    <div className="space-y-6 pb-12">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <Link
@@ -1081,6 +1132,7 @@ export function ProductCreatePage() {
                 type="text"
                 value={form.title}
                 onChange={(event) => update({ title: event.target.value })}
+                onBlur={() => revalidateField("title")}
                 placeholder="e.g. ASUS ExpertBook P1 (i3 14th Gen)"
                 className={cn(inputClass, errors.title && "border-destructive")}
               />
@@ -1118,7 +1170,10 @@ export function ProductCreatePage() {
                   value={form.brand}
                   options={brandOptions}
                   loading={optionsLoading}
-                  onChange={(value) => update({ brand: value })}
+                  onChange={(value) => {
+                    update({ brand: value });
+                    revalidateField("brand");
+                  }}
                 />
               </Field>
 
@@ -1127,7 +1182,10 @@ export function ProductCreatePage() {
                   value={form.categoryId}
                   groups={categoryGroups}
                   loading={optionsLoading}
-                  onChange={handleCategoryChange}
+                  onChange={(value) => {
+                    handleCategoryChange(value);
+                    revalidateField("categoryId");
+                  }}
                 />
               </Field>
             </div>
@@ -1196,6 +1254,7 @@ export function ProductCreatePage() {
                   onChange={(event) =>
                     update({ shippingWeight: event.target.value })
                   }
+                  onBlur={() => revalidateField("shippingWeight")}
                   placeholder="e.g. 1.3"
                   className={cn(
                     inputClass,
@@ -1215,12 +1274,20 @@ export function ProductCreatePage() {
               label="Meta Title"
               hint={`${form.seoTitle.length}/200 characters`}
             >
-              <AutoTextarea
-                value={form.seoTitle}
-                onChange={(value) => update({ seoTitle: value.slice(0, 200) })}
-                placeholder={`${options.store?.name ?? "Your store"} | Marketly, ${form.title || "Product title"}`}
-                minRows={1}
-              />
+              <div className="flex items-stretch overflow-hidden rounded-xl border border-border bg-background focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
+                <input
+                  type="text"
+                  value={form.seoTitle}
+                  onChange={(event) =>
+                    update({ seoTitle: event.target.value.slice(0, 200) })
+                  }
+                  placeholder={form.title || "Product title"}
+                  className="min-w-0 flex-1 bg-transparent px-3.5 py-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
+                />
+                <span className="flex shrink-0 items-center border-l border-border bg-muted/60 px-3 text-xs font-medium text-muted-foreground">
+                  {productMetaTitleSuffix(options.store?.name)}
+                </span>
+              </div>
             </Field>
             <Field
               label="Meta Description"
@@ -1394,6 +1461,7 @@ export function ProductCreatePage() {
               errorPrefix="single-"
               onDuplicate={undefined}
               onRemove={undefined}
+              onFieldBlur={(field) => revalidateFieldGroup(`single-${field}`)}
               nestedSizeEnabled={Boolean(
                 form.singleVariant.nestedSizeEnabled &&
                   !isSizeVariantType(form.singleVariant.variantType),
@@ -1496,6 +1564,11 @@ export function ProductCreatePage() {
                             ? () => removeVariant(selectedVariantIndex)
                             : undefined
                         }
+                        onFieldBlur={(field) =>
+                          revalidateFieldGroup(
+                            `variant-${selectedVariantIndex}-${field}`,
+                          )
+                        }
                         nestedSizeEnabled={Boolean(
                           form.variants[selectedVariantIndex]
                             ?.nestedSizeEnabled &&
@@ -1550,8 +1623,10 @@ export function ProductCreatePage() {
               <CardContent>
                 <div className="rounded-xl border border-border bg-background p-3">
                   <p className="truncate text-xs font-medium text-foreground">
-                    {form.seoTitle ||
-                      `${form.title || "Product title"} | Marketly`}
+                    {buildProductMetaTitle(
+                      form.seoTitle || form.title,
+                      options.store?.name,
+                    )}
                   </p>
                   <p className="mt-0.5 truncate text-[10px] text-primary">
                     marketly.com/products/{slug || "your-product-name"}
@@ -1826,6 +1901,7 @@ function VariantEditor({
   onRemove,
   nestedSizeEnabled = false,
   sizeChart,
+  onFieldBlur,
 }: {
   data: VariantState;
   title: string;
@@ -1837,6 +1913,7 @@ function VariantEditor({
   onRemove?: () => void;
   nestedSizeEnabled?: boolean;
   sizeChart?: React.ReactNode;
+  onFieldBlur?: (field: string) => void;
 }) {
   const priceError = errors[`${errorPrefix}price`];
   const valueError = errors[`${errorPrefix}value`];
@@ -1920,6 +1997,7 @@ function VariantEditor({
               type="text"
               value={data.variantValue}
               onChange={(event) => onChange({ variantValue: event.target.value })}
+              onBlur={() => onFieldBlur?.("value")}
               placeholder={
                 variantType === "Color"
                   ? "e.g. Space Gray"
@@ -1960,12 +2038,13 @@ function VariantEditor({
               type="number"
               min="0"
               value={data.actualPrice || ""}
-              onChange={(event) =>
-                updateVariantPrice({
-                  actualPrice: Number(event.target.value) || 0,
-                })
-              }
-              placeholder="e.g. 4999"
+                onChange={(event) =>
+                  updateVariantPrice({
+                    actualPrice: Number(event.target.value) || 0,
+                  })
+                }
+                onBlur={() => onFieldBlur?.("price")}
+                placeholder="e.g. 4999"
               className={inputClass}
             />
           </Field>
@@ -1979,6 +2058,7 @@ function VariantEditor({
                   sellingPrice: Number(event.target.value) || 0,
                 })
               }
+              onBlur={() => onFieldBlur?.("price")}
               placeholder="e.g. 3999"
               className={cn(inputClass, priceError && "border-destructive")}
             />
@@ -2214,6 +2294,7 @@ function VariantEditor({
                               sellingPrice: Number(event.target.value) || 0,
                             })
                           }
+                          onBlur={() => onFieldBlur?.("sizes")}
                           placeholder="0"
                           aria-label={`${entry.label} selling price`}
                           className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
@@ -2227,6 +2308,7 @@ function VariantEditor({
                               actualPrice: Number(event.target.value) || 0,
                             })
                           }
+                          onBlur={() => onFieldBlur?.("sizes")}
                           placeholder="0"
                           aria-label={`${entry.label} MRP`}
                           className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"

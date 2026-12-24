@@ -43,6 +43,8 @@ export interface StorefrontProduct {
   id: string;
   slug: string;
   name: string;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   price: number;
   originalPrice: number;
   discount: number;

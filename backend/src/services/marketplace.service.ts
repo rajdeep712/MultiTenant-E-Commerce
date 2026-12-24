@@ -2080,6 +2080,8 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
     slug: group.slug,
     brand: group.brand,
     description: group.description,
+    seoTitle: group.seoTitle ?? null,
+    seoDescription: group.seoDescription ?? null,
     tags: group.tags,
     shippingWeight: Number(group.shippingWeight),
     hasVariants: group.hasVariants,
@@ -2173,6 +2175,8 @@ export interface StorefrontProduct {
   id: string;
   slug: string;
   name: string;
+  seoTitle: string | null;
+  seoDescription: string | null;
   price: number;
   originalPrice: number;
   discount: number;
@@ -2324,6 +2328,8 @@ const mapStorefrontProduct = (
     id: group.id,
     slug: group.slug,
     name: group.title,
+    seoTitle: group.seoTitle ?? null,
+    seoDescription: group.seoDescription ?? null,
     price,
     originalPrice: actual > price ? actual : price,
     discount: discountPercent(actual, price),

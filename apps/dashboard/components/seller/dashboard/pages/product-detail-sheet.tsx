@@ -45,6 +45,10 @@ import {
   type ProductSizeConfigValue,
 } from "@/components/seller/dashboard/size-chart/product-size-chart-section";
 import { cn } from "@/lib/utils";
+import {
+  productMetaTitleSuffix,
+  stripProductMetaTitleSuffix,
+} from "@/lib/seo";
 import { useUploadProgress } from "@/stores/upload-progress-store";
 import { useProducts } from "./products-context";
 
@@ -205,7 +209,7 @@ const detailToForm = (detail: ProductVariantDetail): EditForm => {
   description: detail.description,
   shippingWeight: String(detail.shippingWeight),
   tags: detail.tags ?? [],
-  seoTitle: detail.seoTitle,
+  seoTitle: stripProductMetaTitleSuffix(detail.seoTitle, detail.storeName),
   seoDescription: detail.seoDescription,
   status: detail.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT",
   variantType: detail.variantType,
@@ -658,7 +662,10 @@ export function ProductDetailSheet() {
         description: form.description.trim(),
         shippingWeight: Number(form.shippingWeight) || 0,
         tags: form.tags,
-        seoTitle: form.seoTitle.trim(),
+        seoTitle: stripProductMetaTitleSuffix(
+          form.seoTitle,
+          detail?.storeName,
+        ),
         seoDescription: form.seoDescription.trim(),
         status: form.status,
         variantType: form.variantType.trim(),
@@ -932,13 +939,19 @@ export function ProductDetailSheet() {
                   label="Meta title"
                   hint={`${form.seoTitle.length}/200`}
                 >
-                  <input
-                    value={form.seoTitle}
-                    onChange={(event) =>
-                      update({ seoTitle: event.target.value.slice(0, 200) })
-                    }
-                    className={inputClass}
-                  />
+                  <div className="flex items-stretch overflow-hidden rounded-xl border border-border bg-background focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
+                    <input
+                      value={form.seoTitle}
+                      onChange={(event) =>
+                        update({ seoTitle: event.target.value.slice(0, 200) })
+                      }
+                      placeholder={form.title || "Product title"}
+                      className="min-w-0 flex-1 bg-transparent px-3.5 py-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
+                    />
+                    <span className="flex shrink-0 items-center border-l border-border bg-muted/60 px-3 text-xs font-medium text-muted-foreground">
+                      {productMetaTitleSuffix(detail?.storeName)}
+                    </span>
+                  </div>
                 </Field>
                 <Field
                   label="Meta description"

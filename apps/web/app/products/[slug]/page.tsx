@@ -22,17 +22,20 @@ export async function generateMetadata({
     };
   }
 
+  const metaTitle = detail.seoTitle?.trim() || detail.title;
+  const metaDescription =
+    detail.seoDescription?.trim() ||
+    truncateDescription(detail.description) ||
+    `Buy ${detail.title} from ${detail.store.name} on Marketly.`;
+
   return {
-    title: `${detail.title} | Marketly`,
-    description:
-      truncateDescription(detail.description) ??
-      `Buy ${detail.title} from ${detail.store.name} on Marketly.`,
+    // The root layout template appends "| Marketly".
+    title: `${metaTitle} | ${detail.store.name}`,
+    description: metaDescription,
     alternates: { canonical: `/products/${detail.slug}` },
     openGraph: {
-      title: detail.title,
-      description:
-        truncateDescription(detail.description) ??
-        `Buy ${detail.title} on Marketly.`,
+      title: `${metaTitle} | ${detail.store.name} | Marketly`,
+      description: metaDescription,
       images: detail.variants[0]?.images[0]?.url
         ? [detail.variants[0].images[0].url]
         : undefined,

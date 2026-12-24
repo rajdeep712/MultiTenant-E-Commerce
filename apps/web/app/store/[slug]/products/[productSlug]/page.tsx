@@ -23,11 +23,20 @@ export async function generateMetadata({
     };
   }
 
+  const metaTitle = product.seoTitle?.trim() || product.name;
+  const metaDescription =
+    product.seoDescription?.trim() ||
+    truncateDescription(product.description) ||
+    `Buy ${product.name} from ${store.name} on Marketly.`;
+
   return {
-    title: product.name,
-    description:
-      truncateDescription(product.description) ??
-      `Buy ${product.name} from ${store.name} on Marketly.`,
+    // The root layout template appends "| Marketly".
+    title: `${metaTitle} | ${store.name}`,
+    description: metaDescription,
+    openGraph: {
+      title: `${metaTitle} | ${store.name} | Marketly`,
+      description: metaDescription,
+    },
   };
 }
 
