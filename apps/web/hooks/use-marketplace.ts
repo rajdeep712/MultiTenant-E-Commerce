@@ -9,6 +9,7 @@ import type {
   MarketplaceProductsInitialData,
   MarketplaceProductsPage,
   MarketplaceProductsState,
+  ProductSizeGuide,
 } from "@/lib/marketplace-types";
 
 interface ApiEnvelope<T> {
@@ -17,6 +18,36 @@ interface ApiEnvelope<T> {
 }
 
 const PAGE_LIMIT = 16;
+const sizeGuideRequests = new Map<
+  string,
+  Promise<ProductSizeGuide | null>
+>();
+
+export function fetchProductSizeGuide(
+  slug: string,
+): Promise<ProductSizeGuide | null> {
+  const existing = sizeGuideRequests.get(slug);
+  if (existing) return existing;
+
+  const request = api
+    .get<ApiEnvelope<ProductSizeGuide>>(
+      `/marketplace/products/${encodeURIComponent(slug)}/size-guide`,
+    )
+    .then((res) => res.data.data)
+    .catch((err) => {
+      sizeGuideRequests.delete(slug);
+      const status = (err as { response?: { status?: number } })?.response
+        ?.status;
+      if (status === 404) return null;
+      throw err;
+    });
+
+  sizeGuideRequests.set(slug, request);
+  void request.then((guide) => {
+    if (!guide) sizeGuideRequests.delete(slug);
+  });
+  return request;
+}
 
 const isValidInitialData = (
   value: MarketplaceProductsInitialData | null | undefined,
@@ -260,4 +291,62 @@ export function useMarketplaceProduct(
   }, [load]);
 
   return { data, loading, notFound, error, reload: load };
+}
+
+export function useProductSizeGuide(slug: string, enabled = true) {
+  const [data, setData] = useState<ProductSizeGuide | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const loadedSlugRef = useRef<string | null>(null);
+  const activeSlugRef = useRef(slug);
+  activeSlugRef.current = slug;
+
+  const load = useCallback(async () => {
+    if (!slug) return;
+    setLoading(true);
+    setError(null);
+    setNotFound(false);
+    try {
+      const res = await api.get<ApiEnvelope<ProductSizeGuide>>(
+        `/marketplace/products/${encodeURIComponent(slug)}/size-guide`,
+      );
+      if (activeSlugRef.current !== slug) return;
+      setData(res.data.data);
+    } catch (err) {
+      if (activeSlugRef.current !== slug) return;
+      const status = (err as { response?: { status?: number } })?.response
+        ?.status;
+      setData(null);
+      if (status === 404) {
+        setNotFound(true);
+      } else {
+        setError("We couldn't load the size guide right now.");
+      }
+    } finally {
+      if (activeSlugRef.current === slug) setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    loadedSlugRef.current = null;
+    setData(null);
+    setError(null);
+    setNotFound(false);
+    setLoading(false);
+  }, [slug]);
+
+  useEffect(() => {
+    if (!enabled || !slug || loadedSlugRef.current === slug) return;
+    loadedSlugRef.current = slug;
+    void load();
+  }, [enabled, slug, load]);
+
+  const reload = useCallback(() => {
+    if (!slug) return;
+    loadedSlugRef.current = slug;
+    return load();
+  }, [slug, load]);
+
+  return { data, loading, error, notFound, reload };
 }

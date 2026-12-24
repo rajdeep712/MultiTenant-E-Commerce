@@ -459,6 +459,7 @@ export interface PaginatedOrders {
 export interface OrderDetailItem {
   id: string;
   name: string;
+  sizeLabel: string | null;
   sku: string | null;
   productTitle: string | null;
   brand: string | null;
@@ -756,6 +757,7 @@ const orderDetailSelect = {
     select: {
       id: true,
       variantId: true,
+      sizeLabel: true,
       quantity: true,
       unitPrice: true,
       total: true,
@@ -947,6 +949,7 @@ const serializeOrderDetail = (
     return {
       id: item.id,
       name: item.variant?.name ?? "Item",
+      sizeLabel: item.sizeLabel || null,
       sku: item.variant?.sku ?? null,
       productTitle: item.variant?.productGroup.title ?? null,
       brand: item.variant?.productGroup.brand ?? null,

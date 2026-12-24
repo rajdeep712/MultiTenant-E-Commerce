@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  productSizeConfigSchema,
+  variantSizeInputSchema,
+} from "./sizeChartSchema.js";
 
 const specSectionSchema = z.record(z.string(), z.string());
 
@@ -18,12 +22,10 @@ const variantSchema = z.object({
     .optional()
     .default(7),
   specifications: z.record(z.string(), specSectionSchema).optional().default({}),
-  variantStatus: z
-    .enum(["IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK"])
-    .optional()
-    .default("IN_STOCK"),
   quantity: z.number().int().min(0).optional().default(0),
   lowStockThreshold: z.number().int().min(0).optional().default(5),
+  nestedSizeEnabled: z.boolean().optional(),
+  sizes: z.array(variantSizeInputSchema).max(150).optional(),
   imageCount: z.number().int().min(0).optional().default(0),
 });
 
@@ -43,6 +45,7 @@ export const createProductSchema = z.object({
   groupId: z.string().min(1).optional(),
   singleVariant: variantSchema.optional(),
   variants: z.array(variantSchema).optional().default([]),
+  sizeConfig: productSizeConfigSchema.optional(),
 });
 
 export const updateVariantSchema = z.object({
@@ -67,13 +70,12 @@ export const updateVariantSchema = z.object({
     .optional()
     .default(7),
   specifications: z.record(z.string(), specSectionSchema).optional().default({}),
-  variantStatus: z
-    .enum(["IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK"])
-    .optional()
-    .default("IN_STOCK"),
   quantity: z.number().int().min(0).optional().default(0),
   lowStockThreshold: z.number().int().min(0).optional().default(5),
+  nestedSizeEnabled: z.boolean().optional(),
+  sizes: z.array(variantSizeInputSchema).max(150).optional(),
   keepImages: z.array(z.string()).max(5).optional().default([]),
+  sizeConfig: productSizeConfigSchema.optional(),
 });
 
 export const updateVariantDiscountSchema = z
@@ -123,6 +125,16 @@ export const bulkStatusSchema = z.object({
 export const updateInventorySchema = z.object({
   quantity: z.coerce.number().int().min(0).max(10_000_000),
   lowStockThreshold: z.coerce.number().int().min(0).max(10_000_000),
+  sizes: z
+    .array(
+      z.object({
+        sizeLabel: z.string().trim().min(1).max(100),
+        quantity: z.coerce.number().int().min(0).max(10_000_000),
+        lowStockThreshold: z.coerce.number().int().min(0).max(10_000_000),
+      }),
+    )
+    .max(100)
+    .optional(),
 });
 
 export const bulkCategorySchema = z.object({

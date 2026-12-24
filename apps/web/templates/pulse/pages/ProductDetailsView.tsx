@@ -15,6 +15,15 @@ import {
   ThumbsUp,
 } from 'lucide-react';
 import { formatINR } from '@/lib/format';
+import {
+  discountPercentFor,
+  effectiveSizePrices,
+} from '@/lib/size-price';
+import { useProductSizeGuide } from '@/hooks/use-marketplace';
+import {
+  SizeGuideDialog,
+  useSizeGuideSelection,
+} from '@/components/marketplace/size-guide-dialog';
 import type { StorefrontProductVariant, StorefrontVariantExtra } from '@/lib/storefront-types';
 import type { ReviewFeed } from '@/lib/review-types';
 import { Product } from '../types';
@@ -25,13 +34,21 @@ interface ProductDetailsViewProps {
   relatedProducts: Product[];
   wishlistIds: string[];
   onBack: () => void;
-  onAddToCart: (product: Product, quantity: number, color?: string, size?: string, variantId?: string) => Promise<boolean | void> | boolean | void;
+  onAddToCart: (
+    product: Product,
+    quantity: number,
+    color?: string,
+    size?: string,
+    variantId?: string,
+    sizeLabel?: string | null,
+  ) => Promise<boolean | void> | boolean | void;
   onToggleWishlist: (product: Product, event: React.MouseEvent) => void;
   onProductClick: (product: Product) => void;
   reviews?: ReviewFeed;
   variantDetails?: Record<string, StorefrontVariantExtra>;
   warranty?: Record<string, unknown> | null;
   manufacturer?: Record<string, unknown> | null;
+  productSlug?: string;
 }
 
 const renderValue = (value: unknown): string => {
@@ -104,6 +121,7 @@ export default function ProductDetailsView({
   variantDetails = {},
   warranty = null,
   manufacturer = null,
+  productSlug,
 }: ProductDetailsViewProps) {
   const reviews: ReviewFeed = reviewsProp ?? {
     reviews: [],
@@ -131,7 +149,9 @@ export default function ProductDetailsView({
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
   const [activeTab, setActiveTab] = useState('description');
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const isWishlisted = wishlistIds.includes(product.id);
+  const sizeGuide = useProductSizeGuide(productSlug ?? '', Boolean(productSlug));
 
   const variantGroups = product.variants ?? [];
   const colorGroup = variantGroups.find((group) => /colou?r/i.test(group.name));
@@ -173,15 +193,41 @@ export default function ProductDetailsView({
   const activeVariant = (product.storefrontVariants ?? []).find(
     (variant) => variant.variantId === selectedVariantId,
   );
-  const price = activeVariant?.sellingPrice ?? product.price;
-  const originalPrice = activeVariant?.actualPrice ?? product.originalPrice;
+  const guideSelection = useSizeGuideSelection(
+    sizeGuide.data,
+    activeVariant?.variantId,
+  );
+  const selectedSizeLabel = guideSelection.nestedEnabled
+    ? guideSelection.selectedSize
+    : null;
+  const activePrices = effectiveSizePrices(activeVariant, selectedSizeLabel);
+  const price = activeVariant ? activePrices.sellingPrice : product.price;
+  const originalPrice = activeVariant
+    ? activePrices.actualPrice
+    : product.originalPrice;
   const discount = activeVariant
-    ? activeVariant.discountPercent
+    ? discountPercentFor(price, originalPrice ?? price)
     : product.discount;
-  const inStock = activeVariant
+  const parentInStock = activeVariant
     ? isAvailable(activeVariant)
     : product.inStock;
-  const maxQuantity = activeVariant?.quantity ?? 99;
+  const nestedStockMissing =
+    guideSelection.nestedEnabled && !guideSelection.selectedStock?.available;
+  const inStock = parentInStock && !nestedStockMissing;
+  const maxQuantity = guideSelection.nestedEnabled
+    ? Math.min(
+        guideSelection.selectedStock?.quantity ?? 0,
+        activeVariant?.quantity ?? 99,
+      )
+    : (activeVariant?.quantity ?? 99);
+  const showSizeGuideTrigger =
+    Boolean(productSlug) &&
+    (Boolean(sizeGuide.data) || sizeGuide.loading || Boolean(sizeGuide.error));
+  const guidePending =
+    Boolean(productSlug) &&
+    !sizeGuide.data &&
+    !sizeGuide.notFound &&
+    !sizeGuide.error;
 
   const userSelectedImages = selectedVariantId
     ? variantDetails[selectedVariantId]?.images ?? []
@@ -230,11 +276,51 @@ export default function ProductDetailsView({
     pickVariant(groupName, value);
   };
 
+  useEffect(() => {
+    setQuantity((current) =>
+      Math.min(Math.max(1, current), Math.max(1, maxQuantity)),
+    );
+  }, [maxQuantity]);
+
+  const selectNestedSize = (label: string) => {
+    guideSelection.selectSize(label);
+    setQuantity(1);
+  };
+
+  let stockLabel = 'Out of stock';
+  let stockLow = false;
+  if (inStock && activeVariant) {
+    if (guideSelection.nestedEnabled && guideSelection.selectedStock) {
+      stockLow = guideSelection.selectedStock.lowStock;
+      stockLabel = stockLow
+        ? `Only ${guideSelection.selectedStock.quantity} left in size ${guideSelection.selectedStock.label}`
+        : `In stock · Size ${guideSelection.selectedStock.label}`;
+    } else {
+      stockLow = activeVariant.quantity <= 10;
+      stockLabel = stockLow
+        ? `Only ${activeVariant.quantity} left in stock`
+        : 'In stock';
+    }
+  } else if (guideSelection.nestedEnabled) {
+    stockLabel =
+      guideSelection.sizes.length > 0 &&
+      !guideSelection.sizes.some((size) => size.available)
+        ? 'Out of stock in all sizes'
+        : 'Select an available size';
+  }
+
   const handleAddToCart = async () => {
-    if (adding || !inStock) return;
+    if (adding || !inStock || guidePending) return;
     setAdding(true);
     try {
-      const result = await onAddToCart(product, quantity, selectedColor, selectedSize, selectedVariantId);
+      const result = await onAddToCart(
+        product,
+        quantity,
+        selectedColor,
+        selectedSize,
+        selectedVariantId,
+        guideSelection.nestedEnabled ? guideSelection.selectedSize : null,
+      );
       if (result === false) return;
       setAdded(true);
       window.setTimeout(() => setAdded(false), 2000);
@@ -372,7 +458,13 @@ export default function ProductDetailsView({
                   <div>
                     <div className="flex justify-between items-center mb-3">
                       <span className="font-medium text-gray-900">Size</span>
-                      <button className="text-sm text-blue-600 underline underline-offset-4 font-medium hover:text-blue-700 transition-colors">Size Guide</button>
+                      <button
+                        type="button"
+                        onClick={() => setSizeGuideOpen(true)}
+                        className="text-sm text-blue-600 underline underline-offset-4 font-medium hover:text-blue-700 transition-colors cursor-pointer"
+                      >
+                        Size Guide
+                      </button>
                     </div>
                     <div className="flex flex-wrap gap-3">
                       {product.sizes.map((size) => (
@@ -389,6 +481,66 @@ export default function ProductDetailsView({
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {guideSelection.nestedEnabled && (
+                  <div>
+                    <div className="flex justify-between items-center mb-3">
+                      <span className="font-medium text-gray-900">
+                        {guideSelection.variant?.name || 'Size'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSizeGuideOpen(true)}
+                        className="text-sm text-blue-600 underline underline-offset-4 font-medium hover:text-blue-700 transition-colors cursor-pointer"
+                      >
+                        Size Guide
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                      {guideSelection.sizes.map((size) => {
+                        const selected = guideSelection.selectedSize === size.label;
+                        return (
+                          <button
+                            key={size.label}
+                            type="button"
+                            disabled={!size.available}
+                            onClick={() => selectNestedSize(size.label)}
+                            aria-pressed={selected}
+                            title={
+                              size.available
+                                ? `${size.label}${size.lowStock ? ` · Only ${size.quantity} left` : ''}`
+                                : `${size.label} · Out of stock`
+                            }
+                            className={`min-h-12 px-5 py-1.5 rounded-xl font-medium transition-all text-left ${
+                              selected
+                                ? 'bg-gray-900 text-white shadow-md'
+                                : size.available
+                                  ? 'bg-gray-50 border border-gray-200 hover:border-blue-500/50 text-gray-700'
+                                  : 'bg-gray-100 text-gray-400 line-through cursor-not-allowed'
+                            }`}
+                          >
+                            <span className="block">{size.label}</span>
+                            {size.available && size.lowStock && (
+                              <span
+                                className={`block text-[10px] font-normal ${
+                                  selected ? 'text-white/70' : 'text-amber-600'
+                                }`}
+                              >
+                                {size.quantity} left
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {guideSelection.sizes.length > 0 &&
+                      !guideSelection.sizes.some((size) => size.available) && (
+                        <p className="mt-2 text-xs font-medium text-red-600">
+                          This option is out of stock in every size.
+                        </p>
+                      )}
                   </div>
                 )}
 
@@ -419,14 +571,24 @@ export default function ProductDetailsView({
 
               <div className="flex items-center gap-2 text-sm mb-6">
                 <span
-                  className={`w-2 h-2 rounded-full ${inStock ? 'bg-emerald-500' : 'bg-red-500'}`}
+                  className={`w-2 h-2 rounded-full ${
+                    !inStock
+                      ? 'bg-red-500'
+                      : stockLow
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
+                  }`}
                 />
-                <span className={inStock ? 'text-emerald-600' : 'text-red-600'}>
-                  {inStock
-                    ? activeVariant && activeVariant.quantity <= 10
-                      ? `Only ${activeVariant.quantity} left in stock`
-                      : 'In stock'
-                    : 'Out of stock'}
+                <span
+                  className={
+                    !inStock
+                      ? 'text-red-600'
+                      : stockLow
+                        ? 'text-amber-600'
+                        : 'text-emerald-600'
+                  }
+                >
+                  {stockLabel}
                 </span>
                 {activeVariant?.sku && (
                   <span className="text-xs text-gray-500 ml-auto font-mono">
@@ -435,19 +597,42 @@ export default function ProductDetailsView({
                 )}
               </div>
 
+              {showSizeGuideTrigger &&
+                !guideSelection.nestedEnabled &&
+                !(
+                  product.sizes &&
+                  product.sizes.length > 0 &&
+                  product.sizes[0] !== 'One Size'
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setSizeGuideOpen(true)}
+                    className="-mt-3 mb-6 w-fit text-sm font-medium text-blue-600 underline underline-offset-4 hover:text-blue-700 transition-colors cursor-pointer"
+                  >
+                    Size Guide
+                  </button>
+                )}
+
               <div className="flex flex-col sm:flex-row gap-4 mb-10">
                 <div className="flex items-center justify-between border border-gray-200 rounded-2xl h-14 w-full sm:w-36 bg-white px-4">
                   <button
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    disabled={!inStock}
+                    disabled={!inStock || quantity <= 1}
                     className="p-1 hover:text-blue-600 transition-colors text-gray-500 disabled:opacity-40"
                   >
                     <Minus className="w-5 h-5" />
                   </button>
                   <span className="font-bold text-gray-900 text-lg">{quantity}</span>
                   <button
-                    onClick={() => setQuantity(Math.min(quantity + 1, Math.max(1, maxQuantity)))}
-                    disabled={!inStock}
+                    onClick={() =>
+                      setQuantity((current) =>
+                        Math.min(
+                          Math.max(1, maxQuantity),
+                          current + 1,
+                        ),
+                      )
+                    }
+                    disabled={!inStock || quantity >= maxQuantity}
                     className="p-1 hover:text-blue-600 transition-colors text-gray-500 disabled:opacity-40"
                   >
                     <Plus className="w-5 h-5" />
@@ -456,7 +641,7 @@ export default function ProductDetailsView({
 
                 <button
                   onClick={handleAddToCart}
-                  disabled={!inStock || adding}
+                  disabled={!inStock || adding || guidePending}
                   className="flex-1 h-14 rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-lg font-medium shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
                 >
                   {!inStock ? (
@@ -800,6 +985,18 @@ export default function ProductDetailsView({
           </div>
         )}
       </div>
+      <SizeGuideDialog
+        open={sizeGuideOpen}
+        onOpenChange={setSizeGuideOpen}
+        guide={sizeGuide.data}
+        loading={sizeGuide.loading}
+        error={sizeGuide.error}
+        notFound={sizeGuide.notFound}
+        onRetry={() => void sizeGuide.reload()}
+        activeVariantId={activeVariant?.variantId}
+        selectedSize={guideSelection.selectedSize}
+        onSelectSize={selectNestedSize}
+      />
     </div>
   );
 }

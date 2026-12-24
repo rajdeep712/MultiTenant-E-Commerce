@@ -28,6 +28,7 @@ export default function PulseStoreOverlays() {
     size: item.size,
     selectedVariants: item.selectedVariants,
     variantId: item.variantId,
+    sizeLabel: item.sizeLabel,
     unitPrice: item.unitPrice,
     variantLabel: item.variantLabel,
     variantImage: item.variantImage,

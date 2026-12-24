@@ -44,6 +44,7 @@ export interface OrderDetailItem {
   name: string;
   sku: string | null;
   productTitle: string | null;
+  sizeLabel: string | null;
   brand: string | null;
   image: string | null;
   quantity: number;
@@ -402,6 +403,7 @@ export interface ProductVariantRow {
   variantStatus: string;
   image: string | null;
   createdAt: string;
+  sizes: VariantSizeStock[];
 }
 
 export interface ProductListPage {
@@ -420,14 +422,211 @@ export interface ProductVariantImage {
   isCover: boolean;
 }
 
+export interface VariantSizeStock {
+  label: string;
+  quantity: number;
+  lowStockThreshold: number;
+  variantStatus: string;
+  sortOrder?: number;
+  sellingPrice?: number;
+  actualPrice?: number;
+}
+
+export interface SizeChartField {
+  id?: string;
+  key: string;
+  label: string;
+  unit: string | null;
+  basis: string;
+  fieldType: "NUMBER" | "TEXT";
+  required: boolean;
+  helpText: string | null;
+  sortOrder: number;
+  base?: number;
+  step?: number;
+  defaultText?: string;
+}
+
+export interface SizeChartRow {
+  id?: string;
+  label: string;
+  values: Record<string, string>;
+  isFreeSize: boolean;
+  sortOrder: number;
+}
+
+export interface SizeChart {
+  id: string;
+  storeId: string | null;
+  isPlatform: boolean;
+  isOwned: boolean;
+  canManage: boolean;
+  seedKey: string | null;
+  name: string;
+  description: string | null;
+  categorySlug: string | null;
+  templateKey: string;
+  sizeSystem: string;
+  subtype: string | null;
+  brand: string | null;
+  fit: string | null;
+  market: string;
+  sourceType: string;
+  sourceUrl: string | null;
+  sourceLabel: string | null;
+  verification: string;
+  verificationNotes: string | null;
+  verifiedAt: string | null;
+  basis: string;
+  unit: string;
+  version: number;
+  status: "ACTIVE" | "ARCHIVED";
+  notes: string | null;
+  usedByProducts: number;
+  createdAt: string;
+  updatedAt: string;
+  fields: SizeChartField[];
+  rows: SizeChartRow[];
+  matchScore?: number;
+  recommendationReasons?: string[];
+}
+
+export interface ProductSizeConfigChart {
+  chartId: string;
+  name: string;
+  description: string | null;
+  categorySlug: string | null;
+  templateKey: string;
+  sizeSystem: string;
+  subtype: string | null;
+  brand: string | null;
+  fit: string | null;
+  market: string;
+  sourceType: string;
+  sourceLabel: string | null;
+  sourceUrl: string | null;
+  verification: string;
+  verificationNotes: string | null;
+  basis: string;
+  unit: string;
+  version: number;
+  notes: string | null;
+  fields: Array<{
+    key: string;
+    label: string;
+    unit: string | null;
+    basis: string;
+    fieldType: string;
+    required: boolean;
+    helpText: string | null;
+    sortOrder: number;
+  }>;
+  rows: Array<{
+    label: string;
+    values: Record<string, string>;
+    isFreeSize: boolean;
+    sortOrder: number;
+  }>;
+}
+
+export interface ProductSizeConfig {
+  useSizeChart: boolean;
+  chartId: string | null;
+  chartVersion: number | null;
+  templateKey: string | null;
+  sizeSystem: string | null;
+  subtype: string | null;
+  selectedSizes: string[];
+  nestedSizeEnabled: boolean;
+  chart: ProductSizeConfigChart | null;
+}
+
+export interface SizeSystemDefinition {
+  key: string;
+  label: string;
+  description: string;
+  exampleSizes: string[];
+}
+
+export interface SizeSubtypeOption {
+  value: string;
+  label: string;
+  templateKey: string;
+}
+
+export interface SizeChartTemplate {
+  key: string;
+  label: string;
+  description: string;
+  basis: string;
+  defaultUnit: string;
+  fields: SizeChartField[];
+  exampleRows?: Array<{
+    label: string;
+    values: Record<string, string>;
+    isFreeSize: boolean;
+  }>;
+}
+
+export interface SizeChartCatalogMetadata {
+  sizeSystems: SizeSystemDefinition[];
+  popularBrands: string[];
+  categories: Array<{
+    categorySlug: string;
+    displayName: string;
+    templateKey: string;
+    sizeSystems: string[];
+    defaultSizeSystem: string;
+    subtypeOptions: SizeSubtypeOption[];
+    supportsNestedSizes: boolean;
+    notes: string;
+  }>;
+  templates: SizeChartTemplate[];
+}
+
+export interface SizeChartContext {
+  supported: boolean;
+  category: {
+    id: string;
+    name: string;
+    slug: string;
+    parentName: string | null;
+  };
+  config: {
+    categorySlug: string;
+    displayName: string;
+    templateKey: string;
+    defaultSizeSystem: string;
+    sizeSystems: string[];
+    supportsNestedSizes: boolean;
+    notes: string;
+  } | null;
+  requiresSubtype: boolean;
+  subtypes: SizeSubtypeOption[];
+  selectedSubtype: string | null;
+  template: SizeChartTemplate | null;
+  sizeSystems: SizeSystemDefinition[];
+  supportsNestedSizes: boolean;
+  charts: SizeChart[];
+  brandCharts: SizeChart[];
+  platformDefaultCharts: SizeChart[];
+  savedCharts: SizeChart[];
+  brandChartAvailable: boolean;
+  showingGeneralBaseline: boolean;
+  recommendationNotice: string | null;
+}
+
 export interface ProductVariantSibling {
   id: string;
   variantValue: string;
   actualPrice: number;
   sellingPrice: number;
+  nestedSizeEnabled?: boolean;
   variantStatus: string;
   specifications: Record<string, Record<string, string>>;
   quantity: number;
+  lowStockThreshold?: number;
+  sizes?: VariantSizeStock[];
   images: ProductVariantImage[];
 }
 
@@ -459,6 +658,9 @@ export interface ProductVariantDetail {
   variantStatus: string;
   quantity: number;
   lowStockThreshold: number;
+  nestedSizeEnabled: boolean;
+  sizes?: VariantSizeStock[];
+  sizeConfig?: ProductSizeConfig | null;
   images: ProductVariantImage[];
   variants: ProductVariantSibling[];
 }
@@ -480,6 +682,9 @@ export interface ProductGroupDetail {
   status: string;
   hasVariants: boolean;
   variantType: string;
+  nestedSizeEnabled?: boolean;
+  sizeConfig?: ProductSizeConfig | null;
+  sizes?: VariantSizeStock[];
 }
 
 export interface ProductCategoryOption {
@@ -600,6 +805,13 @@ export interface BrandOverview {
 export type InventoryStockFilter = "all" | "in" | "low" | "out";
 export type InventorySort = "updated" | "stock" | "stock_desc" | "name" | "sales";
 
+export interface InventorySizeStock {
+  sizeLabel: string;
+  quantity: number;
+  lowStockThreshold: number;
+  variantStatus: string;
+}
+
 export interface InventoryRow {
   id: string;
   name: string;
@@ -617,6 +829,7 @@ export interface InventoryRow {
   variantStatus: string;
   image: string | null;
   stockUpdatedAt: string;
+  sizes: InventorySizeStock[];
 }
 
 export interface InventoryPage {
@@ -731,6 +944,7 @@ export interface CouponStatsDetail {
 export interface ProductOptions {
   categories: ProductCategoryOption[];
   brands: string[];
+  popularBrands?: string[];
   store: {
     name: string;
     slug: string;

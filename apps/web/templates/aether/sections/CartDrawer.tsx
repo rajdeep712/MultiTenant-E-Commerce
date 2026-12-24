@@ -162,6 +162,8 @@ export default function CartDrawer({
                 <div id="cart-items-list" className="space-y-6">
                   {cartItems.map((item) => {
                     const variantsKey = item.variantLabel || Object.values(item.selectedVariants).join(' / ');
+                    const sizeText = item.sizeLabel ? `Size: ${item.sizeLabel}` : '';
+                    const detailText = [variantsKey, sizeText].filter(Boolean).join(' · ');
                     const itemBusy = Boolean(busy[item.id]);
                     const atMax = item.quantity >= (item.maxQuantity ?? item.quantity + 1);
                     return (
@@ -201,9 +203,9 @@ export default function CartDrawer({
                                 {item.product.name}
                               </button>
                             </h4>
-                            {variantsKey && (
+                            {detailText && (
                               <span className="text-[10px] text-[#60564C]/70 uppercase tracking-wider block">
-                                {variantsKey}
+                                {detailText}
                               </span>
                             )}
                             <span className="text-xs font-bold text-[#0B0805] font-mono block">

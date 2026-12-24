@@ -34,7 +34,7 @@ import {
   useCartStore,
 } from "@/stores/cart-store";
 import { useAuthStore } from "@/stores/auth-store";
-import type { CartLine } from "@/lib/cart-types";
+import { cartLineKey, type CartLine } from "@/lib/cart-types";
 
 const FREE_SHIPPING_THRESHOLD = 499;
 
@@ -166,7 +166,11 @@ export function CartSheet() {
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2"
             >
               {items.map((line) => (
-                <CartRow key={line.variantId} line={line} onNavigate={closeCart} />
+                <CartRow
+                  key={cartLineKey(line.variantId, line.sizeLabel)}
+                  line={line}
+                  onNavigate={closeCart}
+                />
               ))}
             </div>
           )}
@@ -316,7 +320,8 @@ function CartRow({
   line: CartLine;
   onNavigate: () => void;
 }) {
-  const busy = useCartStore((s) => s.busy[line.variantId] ?? false);
+  const lineKey = cartLineKey(line.variantId, line.sizeLabel);
+  const busy = useCartStore((s) => s.busy[lineKey] ?? false);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
 
@@ -364,11 +369,14 @@ function CartRow({
               {line.variant.variantValue
                 ? ` · ${line.variant.variantValue}`
                 : ""}
+              {line.sizeLabel ? ` · Size: ${line.sizeLabel}` : ""}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void removeItem(line.variantId)}
+            onClick={() =>
+              void removeItem(line.variantId, line.sizeLabel)
+            }
             disabled={busy}
             className="w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-red-600 hover:bg-red-500/10 transition-colors shrink-0 disabled:opacity-50"
             aria-label={`Remove ${line.group.title}`}
@@ -389,7 +397,13 @@ function CartRow({
           <div className="flex items-center border border-foreground/15 rounded-full bg-background">
             <button
               type="button"
-              onClick={() => void updateQuantity(line.variantId, line.quantity - 1)}
+              onClick={() =>
+                void updateQuantity(
+                  line.variantId,
+                  line.sizeLabel,
+                  line.quantity - 1,
+                )
+              }
               disabled={busy}
               className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-40"
               aria-label="Decrease quantity"
@@ -405,7 +419,13 @@ function CartRow({
             </span>
             <button
               type="button"
-              onClick={() => void updateQuantity(line.variantId, line.quantity + 1)}
+              onClick={() =>
+                void updateQuantity(
+                  line.variantId,
+                  line.sizeLabel,
+                  line.quantity + 1,
+                )
+              }
               disabled={busy || unavailable || atMax}
               className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-40"
               aria-label="Increase quantity"

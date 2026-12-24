@@ -24,7 +24,11 @@ import {
   formatAddress,
   type Address,
 } from "@/lib/addresses";
-import { cartSubtotal, type CartLine } from "@/lib/cart-types";
+import {
+  cartLineKey,
+  cartSubtotal,
+  type CartLine,
+} from "@/lib/cart-types";
 import { useAuthStore } from "@/stores/auth-store";
 import { useCartStore } from "@/stores/cart-store";
 import { useStoreCartStore } from "@/stores/store-cart-store";
@@ -51,6 +55,7 @@ const FREE_SHIPPING_THRESHOLD = 499;
 
 interface CheckoutCouponItemAllocation {
   variantId: string;
+  sizeLabel?: string | null;
   eligible: boolean;
   discountAmount: number;
 }
@@ -253,10 +258,16 @@ function ItemsSection({
     for (const offer of appliedCoupons) {
       for (const allocation of offer.itemAllocations ?? []) {
         if (allocation.discountAmount <= 0) continue;
-        discounts.set(`${offer.storeId}:${allocation.variantId}`, {
-          code: offer.code,
-          discountAmount: allocation.discountAmount,
-        });
+        discounts.set(
+          `${offer.storeId}:${cartLineKey(
+            allocation.variantId,
+            allocation.sizeLabel,
+          )}`,
+          {
+            code: offer.code,
+            discountAmount: allocation.discountAmount,
+          },
+        );
       }
     }
 
@@ -311,7 +322,10 @@ function ItemsSection({
             <div className="mt-3 space-y-4">
               {lines.map((line) => {
                 const couponDiscount = itemDiscounts.get(
-                  `${line.group.storeId}:${line.variantId}`,
+                  `${line.group.storeId}:${cartLineKey(
+                    line.variantId,
+                    line.sizeLabel,
+                  )}`,
                 );
                 const grossTotal =
                   line.variant.sellingPrice * line.quantity;
@@ -334,7 +348,10 @@ function ItemsSection({
                   : `/products/${line.group.slug}`;
 
                 return (
-                  <div key={line.variantId} className="flex gap-3.5">
+                  <div
+                    key={cartLineKey(line.variantId, line.sizeLabel)}
+                    className="flex gap-3.5"
+                  >
                     <Link
                       href={productHref}
                       aria-label={`View ${line.group.title}`}
@@ -364,6 +381,7 @@ function ItemsSection({
                           </Link>
                           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                             {line.variant.variantValue || line.variant.name}
+                            {line.sizeLabel ? ` · Size: ${line.sizeLabel}` : ""}
                           </p>
                         </div>
                         <div className="shrink-0 text-right leading-tight">
@@ -865,7 +883,10 @@ export function CheckoutPage() {
   const cartKey = useMemo(
     () =>
       items
-        .map((item) => `${item.variantId}:${item.quantity}`)
+        .map(
+          (item) =>
+            `${cartLineKey(item.variantId, item.sizeLabel)}:${item.quantity}`,
+        )
         .sort()
         .join("|"),
     [items],

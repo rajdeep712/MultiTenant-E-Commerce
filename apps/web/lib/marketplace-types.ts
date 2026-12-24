@@ -1,3 +1,11 @@
+export interface ProductVariantSize {
+  label: string;
+  quantity: number;
+  variantStatus: string;
+  sellingPrice: number;
+  actualPrice: number;
+}
+
 export interface MarketplaceVariant {
   variantId: string;
   sku: string;
@@ -10,6 +18,7 @@ export interface MarketplaceVariant {
   image: string | null;
   variantStatus: string;
   quantity: number;
+  sizes: ProductVariantSize[];
 }
 
 export interface MarketplaceGroup {
@@ -201,6 +210,7 @@ export interface MarketplaceProductVariant {
   returnPeriodDays: number;
   variantStatus: string;
   quantity: number;
+  sizes: ProductVariantSize[];
   specifications: Record<string, Record<string, unknown>> | null;
   images: MarketplaceProductImage[];
 }
@@ -254,4 +264,84 @@ export interface MarketplaceProductDetail {
   variants: MarketplaceProductVariant[];
   reviews: MarketplaceReview[];
   related: MarketplaceRelated[];
+}
+
+export type SizeGuideStockStatus = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+
+export interface ProductSizeGuideField {
+  key: string;
+  label: string;
+  unit: string | null;
+  basis: string;
+  fieldType: string;
+  required: boolean;
+  helpText: string | null;
+  sortOrder: number;
+}
+
+export interface ProductSizeGuideRow {
+  label: string;
+  values: Record<string, string>;
+  isFreeSize: boolean;
+  sortOrder: number;
+}
+
+export interface ProductSizeGuideChart {
+  chartId: string;
+  name: string;
+  description: string | null;
+  categorySlug: string | null;
+  templateKey: string;
+  sizeSystem: string;
+  subtype: string | null;
+  brand: string | null;
+  fit: string | null;
+  market: string;
+  sourceType: string;
+  sourceLabel: string | null;
+  sourceUrl: string | null;
+  verification: string;
+  verificationNotes: string | null;
+  basis: string;
+  unit: string;
+  version: number;
+  notes: string | null;
+  fields: ProductSizeGuideField[];
+  rows: ProductSizeGuideRow[];
+}
+
+export interface ProductSizeGuideVariantSize {
+  label: string;
+  quantity: number;
+  lowStockThreshold: number;
+  stockStatus: SizeGuideStockStatus;
+  available: boolean;
+  lowStock: boolean;
+  sellingPrice: number;
+  actualPrice: number;
+}
+
+export interface ProductSizeGuideVariant {
+  id: string;
+  name: string;
+  variantType: string | null;
+  variantValue: string | null;
+  nestedSizeEnabled: boolean;
+  quantity: number;
+  lowStockThreshold: number;
+  sellingPrice: number;
+  actualPrice: number;
+  stockStatus: SizeGuideStockStatus;
+  sizes: ProductSizeGuideVariantSize[];
+}
+
+export interface ProductSizeGuide {
+  productSlug: string;
+  productTitle: string;
+  brand: string;
+  category: { name: string; slug: string };
+  chart: ProductSizeGuideChart;
+  selectedSizes: string[];
+  nestedSizeEnabled: boolean;
+  variants: ProductSizeGuideVariant[];
 }

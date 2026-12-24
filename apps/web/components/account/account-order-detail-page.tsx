@@ -67,6 +67,7 @@ interface OrderItemLine {
   id: string;
   name: string;
   variantName: string | null;
+  sizeLabel: string | null;
   sku: string | null;
   image: string | null;
   quantity: number;
@@ -782,9 +783,11 @@ export function AccountOrderDetailPage() {
 
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium">{item.name}</p>
-                        {item.variantName && (
+                        {(item.variantName || item.sizeLabel) && (
                           <p className="text-[11px] text-muted-foreground">
                             {item.variantName}
+                            {item.variantName && item.sizeLabel ? " · " : ""}
+                            {item.sizeLabel ? `Size: ${item.sizeLabel}` : ""}
                           </p>
                         )}
                         {item.sku && (

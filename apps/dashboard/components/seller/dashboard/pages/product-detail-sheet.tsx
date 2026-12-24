@@ -7,12 +7,18 @@ import {
   AlertTriangle,
   Check,
   ExternalLink,
+  FileText,
+  Globe,
   Image as ImageIcon,
+  Layers,
   Loader2,
+  Package,
   Pencil,
   Plus,
   Save,
+  ShieldCheck,
   Star,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -26,10 +32,31 @@ import {
 } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import type { ProductVariantDetail } from "@/lib/dashboard-types";
+import {
+  deriveStockStatus,
+  stockStatusLabel,
+  stockStatusTone,
+  type StockStatus,
+} from "@/lib/stock-status";
+import {
+  ProductSizeChartSection,
+  emptyProductSizeConfig,
+  isSizeVariantType,
+  type ProductSizeConfigValue,
+} from "@/components/seller/dashboard/size-chart/product-size-chart-section";
+import { cn } from "@/lib/utils";
+import { useUploadProgress } from "@/stores/upload-progress-store";
 import { useProducts } from "./products-context";
 
 type ReturnPeriod = 0 | 7 | 14;
-type StockStatus = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+
+interface SizeStockDraft {
+  label: string;
+  quantity: string;
+  lowStockThreshold: string;
+  sellingPrice: string;
+  actualPrice: string;
+}
 
 interface KeyValuePair {
   key: string;
@@ -57,9 +84,12 @@ interface EditForm {
   actualPrice: string;
   sellingPrice: string;
   returnPeriodDays: ReturnPeriod;
-  variantStatus: StockStatus;
   quantity: string;
   lowStockThreshold: string;
+  samePriceForSizes: boolean;
+  nestedSizeEnabled: boolean;
+  sizeConfig: ProductSizeConfigValue;
+  sizes: SizeStockDraft[];
   specifications: SpecSection[];
   manufacturer: KeyValuePair[];
   warranty: KeyValuePair[];
@@ -99,13 +129,6 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 
 const toReturnPeriod = (value: number): ReturnPeriod =>
   value === 0 ? 0 : value === 14 ? 14 : 7;
-
-const toStockStatus = (value: string): StockStatus =>
-  value === "OUT_OF_STOCK"
-    ? "OUT_OF_STOCK"
-    : value === "LOW_STOCK"
-      ? "LOW_STOCK"
-      : "IN_STOCK";
 
 const manufacturerToPairs = (
   value: Record<string, Record<string, string>>,
@@ -166,7 +189,16 @@ const sectionsToSpecs = (sections: SpecSection[]) => {
   return specs;
 };
 
-const detailToForm = (detail: ProductVariantDetail): EditForm => ({
+const detailToForm = (detail: ProductVariantDetail): EditForm => {
+  const sizes = (detail.sizes ?? []).map((entry) => ({
+    label: entry.label,
+    quantity: String(entry.quantity),
+    lowStockThreshold: String(entry.lowStockThreshold),
+    sellingPrice: String(entry.sellingPrice),
+    actualPrice: String(entry.actualPrice),
+  }));
+
+  return {
   title: detail.title,
   brand: detail.brand,
   categoryId: detail.categoryId,
@@ -182,16 +214,39 @@ const detailToForm = (detail: ProductVariantDetail): EditForm => ({
   actualPrice: String(detail.actualPrice),
   sellingPrice: String(detail.sellingPrice),
   returnPeriodDays: toReturnPeriod(detail.returnPeriodDays),
-  variantStatus: toStockStatus(detail.variantStatus),
   quantity: String(detail.quantity),
   lowStockThreshold: String(detail.lowStockThreshold),
+  samePriceForSizes:
+    sizes.length === 0 ||
+    sizes.every(
+      (entry) =>
+        Number(entry.sellingPrice) === detail.sellingPrice &&
+        Number(entry.actualPrice) === detail.actualPrice,
+    ),
+  nestedSizeEnabled: Boolean(
+    detail.hasVariants &&
+      detail.sizeConfig?.useSizeChart &&
+      !isSizeVariantType(detail.variantType) &&
+      (detail.nestedSizeEnabled ?? detail.sizeConfig?.nestedSizeEnabled),
+  ),
+  sizeConfig:
+    detail.hasVariants && detail.sizeConfig
+      ? {
+          useSizeChart: detail.sizeConfig.useSizeChart,
+          chartId: detail.sizeConfig.chartId ?? "",
+          selectedSizes: detail.sizeConfig.selectedSizes ?? [],
+          subtype: detail.sizeConfig.subtype ?? "",
+        }
+      : { ...emptyProductSizeConfig },
+  sizes,
   specifications: specsToSections(detail.specifications),
   manufacturer: manufacturerToPairs(detail.manufacturer),
   warranty: Object.entries(detail.warranty ?? {}).map(([key, value]) => ({
     key,
     value,
   })),
-});
+  };
+};
 
 function Field({
   label,
@@ -220,23 +275,30 @@ function Field({
 }
 
 function Section({
+  icon: Icon,
   title,
   description,
   children,
 }: {
+  icon: typeof Tag;
   title: string;
   description?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-      <div>
-        <h3 className="text-sm font-bold text-foreground">{title}</h3>
-        {description && (
-          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-            {description}
-          </p>
-        )}
+      <div className="flex items-start gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <Icon className="h-4 w-4" />
+        </div>
+        <div>
+          <h3 className="text-sm font-bold text-foreground">{title}</h3>
+          {description && (
+            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          )}
+        </div>
       </div>
       {children}
     </section>
@@ -322,6 +384,144 @@ export function ProductDetailSheet() {
   const update = (patch: Partial<EditForm>) =>
     setForm((current) => (current ? { ...current, ...patch } : current));
 
+  const updateSizeConfig = (patch: Partial<ProductSizeConfigValue>) =>
+    setForm((current) =>
+      current
+        ? { ...current, sizeConfig: { ...current.sizeConfig, ...patch } }
+        : current,
+    );
+
+  const handleCategoryChange = (categoryId: string) => {
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            categoryId,
+            nestedSizeEnabled: false,
+            sizeConfig: { ...emptyProductSizeConfig },
+            sizes: [],
+          }
+        : current,
+    );
+  };
+
+  const updateSizeRow = (label: string, patch: Partial<SizeStockDraft>) => {
+    setForm((current) => {
+      if (!current) return current;
+      const sizes = current.sizes.map((entry) =>
+        entry.label === label ? { ...entry, ...patch } : entry,
+      );
+      const total = sizes.reduce(
+        (sum, entry) => sum + (Number(entry.quantity) || 0),
+        0,
+      );
+      const editsPrice = "sellingPrice" in patch || "actualPrice" in patch;
+      return {
+        ...current,
+        sizes,
+        quantity: String(total),
+        ...(editsPrice ? { samePriceForSizes: false } : {}),
+      };
+    });
+  };
+
+  const updateVariantPrice = (
+    patch: Partial<Pick<EditForm, "sellingPrice" | "actualPrice">>,
+  ) => {
+    setForm((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        ...patch,
+        ...(current.samePriceForSizes
+          ? {
+              sizes: current.sizes.map((entry) => ({ ...entry, ...patch })),
+            }
+          : {}),
+      };
+    });
+  };
+
+  const setSamePriceForSizes = (checked: boolean) => {
+    setForm((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        samePriceForSizes: checked,
+        ...(checked
+          ? {
+              sizes: current.sizes.map((entry) => ({
+                ...entry,
+                sellingPrice: current.sellingPrice,
+                actualPrice: current.actualPrice,
+              })),
+            }
+          : {}),
+      };
+    });
+  };
+
+  const sizeChartAvailable = Boolean(detail?.hasVariants);
+  const nestedSizeEligible = Boolean(
+    form && sizeChartAvailable && !isSizeVariantType(form.variantType),
+  );
+  const selectedSizesKey = form?.sizeConfig.selectedSizes.join("|") ?? "";
+  const nestedSizesActive = Boolean(
+    sizeChartAvailable &&
+      form?.sizeConfig.useSizeChart &&
+      form?.nestedSizeEnabled &&
+      nestedSizeEligible,
+  );
+
+  useEffect(() => {
+    setForm((current) => {
+      if (!current) return current;
+      const active = Boolean(
+        sizeChartAvailable &&
+          current.sizeConfig.useSizeChart &&
+          current.nestedSizeEnabled &&
+          !isSizeVariantType(current.variantType),
+      );
+      if (!active) {
+        if (current.sizes.length === 0) return current;
+        return { ...current, sizes: [] };
+      }
+      const labels = current.sizeConfig.selectedSizes;
+      const existing = new Map(
+        current.sizes.map((entry) => [entry.label, entry]),
+      );
+      const sizes = labels.map(
+        (label) =>
+          existing.get(label) ?? {
+            label,
+            quantity: "0",
+            lowStockThreshold: current.lowStockThreshold || "0",
+            sellingPrice: current.sellingPrice || "0",
+            actualPrice: current.actualPrice || "0",
+          },
+      );
+      const total = String(
+        sizes.reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0),
+      );
+      const same =
+        sizes.length === current.sizes.length &&
+        total === current.quantity &&
+        sizes.every((entry, index) => {
+          const previous = current.sizes[index];
+          return (
+            previous &&
+            previous.label === entry.label &&
+            previous.quantity === entry.quantity &&
+            previous.lowStockThreshold === entry.lowStockThreshold &&
+            previous.sellingPrice === entry.sellingPrice &&
+            previous.actualPrice === entry.actualPrice
+          );
+        });
+      if (same) return current;
+      return { ...current, sizes, quantity: total };
+    });
+  }, [selectedSizesKey, nestedSizesActive, sizeChartAvailable]);
+
   const dirty = useMemo(
     () =>
       form !== null &&
@@ -388,10 +588,69 @@ export function ProductDetailSheet() {
     if (!Number(form.sellingPrice)) {
       return toast.error("Add a selling price.");
     }
+    if (sizeChartAvailable && form.sizeConfig.useSizeChart) {
+      if (!form.sizeConfig.chartId) {
+        return toast.error("Select a size chart.");
+      }
+      if (form.sizeConfig.selectedSizes.length === 0) {
+        return toast.error("Select at least one available size.");
+      }
+    }
+    if (nestedSizesActive) {
+      for (const label of form.sizeConfig.selectedSizes) {
+        const entry = form.sizes.find((row) => row.label === label);
+        const sellingPrice = Number(entry?.sellingPrice) || 0;
+        const actualPrice = Number(entry?.actualPrice) || 0;
+        if (sellingPrice <= 0) {
+          return toast.error(`Add a selling price for size ${label}.`);
+        }
+        if (actualPrice > 0 && actualPrice < sellingPrice) {
+          return toast.error(
+            `MRP for size ${label} must be at least its selling price.`,
+          );
+        }
+      }
+    }
 
     setSaving(true);
 
+    const uploadProgress = useUploadProgress.getState();
+    const hasFiles = images.some((image) => image.file);
+    if (hasFiles) uploadProgress.start("Saving product");
+
     try {
+      const activeNested = nestedSizesActive;
+      const sizeStock = activeNested
+        ? form.sizeConfig.selectedSizes.map((label) => {
+            const entry = form.sizes.find((row) => row.label === label);
+            return {
+              label,
+              quantity: Number(entry?.quantity) || 0,
+              lowStockThreshold: Number(entry?.lowStockThreshold) || 0,
+              sellingPrice: Number(entry?.sellingPrice) || 0,
+              actualPrice: Number(entry?.actualPrice) || 0,
+            };
+          })
+        : [];
+      const quantity = activeNested
+        ? sizeStock.reduce((sum, entry) => sum + entry.quantity, 0)
+        : Number(form.quantity) || 0;
+      const sizeConfig = sizeChartAvailable && form.sizeConfig.useSizeChart
+        ? {
+            useSizeChart: true,
+            chartId: form.sizeConfig.chartId,
+            selectedSizes: form.sizeConfig.selectedSizes,
+            nestedSizeEnabled: activeNested,
+            ...(form.sizeConfig.subtype
+              ? { subtype: form.sizeConfig.subtype }
+              : {}),
+          }
+        : {
+            useSizeChart: false,
+            selectedSizes: [] as string[],
+            nestedSizeEnabled: false,
+          };
+
       const payload = {
         title: form.title.trim(),
         brand: form.brand.trim(),
@@ -404,12 +663,14 @@ export function ProductDetailSheet() {
         status: form.status,
         variantType: form.variantType.trim(),
         variantValue: form.variantValue.trim(),
+        nestedSizeEnabled: activeNested,
         actualPrice: Number(form.actualPrice) || 0,
         sellingPrice: Number(form.sellingPrice) || 0,
         returnPeriodDays: form.returnPeriodDays,
-        variantStatus: form.variantStatus,
-        quantity: Number(form.quantity) || 0,
+        quantity,
         lowStockThreshold: Number(form.lowStockThreshold) || 0,
+        sizeConfig,
+        ...(activeNested ? { sizes: sizeStock } : {}),
         specifications: sectionsToSpecs(form.specifications),
         manufacturer: pairsToRecord(form.manufacturer),
         warranty: warrantyPairsToRecord(form.warranty),
@@ -426,12 +687,20 @@ export function ProductDetailSheet() {
 
       await api.patch(`/dashboard/products/variants/${variantId}`, body, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (event) => {
+          if (!event.total) return;
+          uploadProgress.setProgress(
+            Math.round((event.loaded / event.total) * 90),
+          );
+        },
       });
+      if (hasFiles) uploadProgress.finish();
 
       toast.success("Product updated.");
       retry();
       closeSheet();
     } catch (saveError) {
+      if (hasFiles) uploadProgress.finish();
       toast.error(
         getErrorMessage(saveError, "Could not save the product. Try again."),
       );
@@ -450,6 +719,11 @@ export function ProductDetailSheet() {
 
   const previewVariant =
     detail?.variants.find((row) => row.id === previewId) ?? detail?.variants[0];
+
+  const derivedStatus: StockStatus = deriveStockStatus(
+    Number(form?.quantity) || 0,
+    Number(form?.lowStockThreshold) || 0,
+  );
 
   return (
     <Sheet
@@ -493,6 +767,7 @@ export function ProductDetailSheet() {
           ) : (
             <div className="space-y-4">
               <Section
+                icon={Package}
                 title="Product details"
                 description="These fields belong to the whole product group."
               >
@@ -534,7 +809,7 @@ export function ProductDetailSheet() {
                     <select
                       value={form.categoryId}
                       onChange={(event) =>
-                        update({ categoryId: event.target.value })
+                        handleCategoryChange(event.target.value)
                       }
                       className={`${inputClass} cursor-pointer`}
                     >
@@ -626,7 +901,30 @@ export function ProductDetailSheet() {
                 </Field>
               </Section>
 
+              {sizeChartAvailable && (
+                <ProductSizeChartSection
+                  categoryId={form.categoryId}
+                  categoryLabel={
+                    categoryOptions.find(
+                      (category) => category.id === form.categoryId,
+                    )?.label ?? detail.categoryName
+                  }
+                  brand={form.brand}
+                  value={form.sizeConfig}
+                  onChange={updateSizeConfig}
+                  nestedSizeEnabled={Boolean(
+                    form.nestedSizeEnabled && nestedSizeEligible,
+                  )}
+                  onNestedSizeEnabledChange={(enabled) =>
+                    update({ nestedSizeEnabled: enabled })
+                  }
+                  variantType={form.variantType}
+                  savedChart={detail.sizeConfig?.chart ?? null}
+                />
+              )}
+
               <Section
+                icon={Globe}
                 title="Search engine listing"
                 description="How this product looks in search results."
               >
@@ -660,6 +958,7 @@ export function ProductDetailSheet() {
               </Section>
 
               <Section
+                icon={Tag}
                 title="Variant details"
                 description="The value buyers pick, the price, the SKU and the stock."
               >
@@ -667,9 +966,15 @@ export function ProductDetailSheet() {
                   <Field label="Variant type">
                     <input
                       value={form.variantType}
-                      onChange={(event) =>
-                        update({ variantType: event.target.value })
-                      }
+                      onChange={(event) => {
+                        const variantType = event.target.value;
+                        update({
+                          variantType,
+                          ...(isSizeVariantType(variantType)
+                            ? { nestedSizeEnabled: false, sizes: [] }
+                            : {}),
+                        });
+                      }}
                       placeholder="e.g. Storage"
                       className={inputClass}
                     />
@@ -693,7 +998,7 @@ export function ProductDetailSheet() {
                       min="0"
                       value={form.actualPrice}
                       onChange={(event) =>
-                        update({ actualPrice: event.target.value })
+                        updateVariantPrice({ actualPrice: event.target.value })
                       }
                       className={inputClass}
                     />
@@ -704,7 +1009,7 @@ export function ProductDetailSheet() {
                       min="0"
                       value={form.sellingPrice}
                       onChange={(event) =>
-                        update({ sellingPrice: event.target.value })
+                        updateVariantPrice({ sellingPrice: event.target.value })
                       }
                       className={inputClass}
                     />
@@ -721,36 +1026,72 @@ export function ProductDetailSheet() {
                       className={`${inputClass} cursor-not-allowed border-dashed bg-muted text-muted-foreground focus:border-border focus:ring-0`}
                     />
                   </Field>
-                  <Field label="Stock status">
-                    <select
-                      value={form.variantStatus}
-                      onChange={(event) =>
-                        update({
-                          variantStatus: event.target.value as StockStatus,
-                        })
-                      }
-                      className={`${inputClass} cursor-pointer`}
+                  <Field label="Stock status" hint="Calculated automatically.">
+                    <div
+                      aria-readonly="true"
+                      className={`${inputClass} flex cursor-not-allowed items-center justify-between bg-muted/50`}
                     >
-                      <option value="IN_STOCK">In stock</option>
-                      <option value="LOW_STOCK">Low stock</option>
-                      <option value="OUT_OF_STOCK">Out of stock</option>
-                    </select>
+                      <span className="flex items-center gap-2 text-xs font-medium text-foreground">
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            derivedStatus === "IN_STOCK"
+                              ? "bg-emerald-500"
+                              : derivedStatus === "LOW_STOCK"
+                                ? "bg-amber-500"
+                                : "bg-destructive",
+                          )}
+                        />
+                        {stockStatusLabel[derivedStatus]}
+                      </span>
+                      <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Auto
+                      </span>
+                    </div>
                   </Field>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Quantity">
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.quantity}
-                      onChange={(event) =>
-                        update({ quantity: event.target.value })
-                      }
-                      className={inputClass}
-                    />
+                  <Field
+                    label="Quantity"
+                    hint={
+                      nestedSizesActive
+                        ? "Calculated from the size stock below."
+                        : undefined
+                    }
+                  >
+                    {nestedSizesActive ? (
+                      <div
+                        aria-readonly="true"
+                        className={`${inputClass} flex cursor-not-allowed items-center justify-between bg-muted/50`}
+                      >
+                        <span className="text-sm font-semibold text-foreground">
+                          {form.quantity}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          Sum of sizes
+                        </span>
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min="0"
+                        value={form.quantity}
+                        onChange={(event) =>
+                          update({ quantity: event.target.value })
+                        }
+                        className={inputClass}
+                      />
+                    )}
                   </Field>
-                  <Field label="Low stock alert">
+                  <Field
+                    label="Low stock alert"
+                    hint={
+                      nestedSizesActive
+                        ? "Default for newly added sizes."
+                        : undefined
+                    }
+                  >
                     <input
                       type="number"
                       min="0"
@@ -762,6 +1103,130 @@ export function ProductDetailSheet() {
                     />
                   </Field>
                 </div>
+
+                {nestedSizesActive && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Size-level price & stock
+                      </span>
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
+                        Nested
+                      </span>
+                    </div>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={form.samePriceForSizes}
+                        onChange={(event) =>
+                          setSamePriceForSizes(event.target.checked)
+                        }
+                        className="mt-0.5 h-4 w-4 cursor-pointer accent-primary"
+                      />
+                      <span>
+                        <span className="block text-xs font-medium text-foreground">
+                          Same price for all sizes
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          Copies the variant selling price and MRP to every
+                          selected size. Editing a size price turns this off.
+                        </span>
+                      </span>
+                    </label>
+                    {form.sizes.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-3 text-[11px] text-muted-foreground">
+                        Select at least one available size in the Size Chart
+                        section to add size-level price and stock.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto rounded-xl border border-border">
+                        <div className="min-w-[800px]">
+                          <div className="grid grid-cols-[minmax(100px,1fr)_120px_120px_110px_140px_120px] gap-2 border-b border-border bg-muted/40 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            <span>Size</span>
+                            <span>Selling price</span>
+                            <span>MRP</span>
+                            <span>Quantity</span>
+                            <span>Low stock alert</span>
+                            <span>Status</span>
+                          </div>
+                          {form.sizes.map((entry) => {
+                            const sizeStatus = deriveStockStatus(
+                              Number(entry.quantity) || 0,
+                              Number(entry.lowStockThreshold) || 0,
+                            );
+                            return (
+                              <div
+                                key={entry.label}
+                                className="grid grid-cols-[minmax(100px,1fr)_120px_120px_110px_140px_120px] items-center gap-2 border-b border-border/60 px-3 py-2 last:border-b-0"
+                              >
+                                <span className="truncate text-xs font-medium text-foreground">
+                                  {entry.label}
+                                </span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={entry.sellingPrice}
+                                  onChange={(event) =>
+                                    updateSizeRow(entry.label, {
+                                      sellingPrice: event.target.value,
+                                    })
+                                  }
+                                  aria-label={`${entry.label} selling price`}
+                                  className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={entry.actualPrice}
+                                  onChange={(event) =>
+                                    updateSizeRow(entry.label, {
+                                      actualPrice: event.target.value,
+                                    })
+                                  }
+                                  aria-label={`${entry.label} MRP`}
+                                  className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={entry.quantity}
+                                  onChange={(event) =>
+                                    updateSizeRow(entry.label, {
+                                      quantity: event.target.value,
+                                    })
+                                  }
+                                  aria-label={`${entry.label} quantity`}
+                                  className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={entry.lowStockThreshold}
+                                  onChange={(event) =>
+                                    updateSizeRow(entry.label, {
+                                      lowStockThreshold: event.target.value,
+                                    })
+                                  }
+                                  aria-label={`${entry.label} low stock alert`}
+                                  className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                                />
+                                <span
+                                  aria-readonly="true"
+                                  className={cn(
+                                    "inline-flex w-fit cursor-not-allowed items-center rounded-full px-2 py-0.5 text-[10px] font-medium",
+                                    stockStatusTone[sizeStatus],
+                                  )}
+                                >
+                                  {stockStatusLabel[sizeStatus]}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <Field label="Return period">
                   <div className="flex flex-wrap gap-2">
@@ -791,6 +1256,7 @@ export function ProductDetailSheet() {
               </Section>
 
               <Section
+                icon={ImageIcon}
                 title="Product images"
                 description="Up to 5 images. The first image is the cover."
               >
@@ -870,6 +1336,7 @@ export function ProductDetailSheet() {
               </Section>
 
               <Section
+                icon={Layers}
                 title="Specifications"
                 description="Group the details, such as General or Dimensions."
               >
@@ -1019,6 +1486,7 @@ export function ProductDetailSheet() {
               </Section>
 
               <Section
+                icon={ShieldCheck}
                 title="Manufacturer"
                 description="Shown on the marketplace product page."
               >
@@ -1029,7 +1497,7 @@ export function ProductDetailSheet() {
                 />
               </Section>
 
-              <Section title="Warranty">
+              <Section icon={FileText} title="Warranty">
                 <KeyValueEditor
                   pairs={form.warranty}
                   keyPlaceholder="Warranty field"
@@ -1251,7 +1719,11 @@ function PreviewPanel({
       ? Math.round((1 - sellingPrice / actualPrice) * 100)
       : 0;
   const inStock =
-    (variant?.quantity ?? 0) > 0 && variant?.variantStatus !== "OUT_OF_STOCK";
+    Boolean(variant) &&
+    deriveStockStatus(
+      variant!.quantity,
+      variant!.lowStockThreshold ?? 5,
+    ) !== "OUT_OF_STOCK";
   const categoryLabel = detail.categoryGroupName
     ? `${detail.categoryGroupName} › ${detail.categoryName}`
     : detail.categoryName;
@@ -1394,6 +1866,31 @@ function PreviewPanel({
                 : "Out of stock"}
             </span>
           </div>
+
+          {(variant?.sizes?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {variant!.sizes!.map((entry) => {
+                const sizeStatus = deriveStockStatus(
+                  entry.quantity,
+                  entry.lowStockThreshold,
+                );
+                return (
+                  <span
+                    key={entry.label}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                      stockStatusTone[sizeStatus],
+                    )}
+                  >
+                    {entry.label}
+                    <span className="opacity-70">
+                      {stockStatusLabel[sizeStatus]}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
 
           {specs.length > 0 && (
             <div className="overflow-hidden rounded-xl border border-border">

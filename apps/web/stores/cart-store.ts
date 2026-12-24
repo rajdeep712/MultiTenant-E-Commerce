@@ -5,7 +5,10 @@ import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth-store";
 import {
   cartCount,
+  cartLineKey,
   cartSubtotal,
+  normalizeSizeLabel,
+  withSizeLabelQuery,
   type AddCartItemInput,
   type CartApiResponse,
   type CartLine,
@@ -58,7 +61,7 @@ interface CartState {
   status: CartStatus;
   /** True once the server cart has been loaded for the current session. */
   serverLoaded: boolean;
-  /** Per-variant in-flight flags for add / quantity / remove. */
+  /** Per variant+size in-flight flags for add / quantity / remove. */
   busy: Record<string, boolean>;
   /** True while the whole cart is being cleared. */
   clearing: boolean;
@@ -70,15 +73,22 @@ interface CartState {
   seedFromServer: (cart?: CartSnapshot | null) => void;
   loadCart: () => Promise<void>;
   addItem: (input: AddCartItemInput) => Promise<void>;
-  updateQuantity: (variantId: string, quantity: number) => Promise<void>;
-  removeItem: (variantId: string) => Promise<void>;
+  updateQuantity: (
+    variantId: string,
+    sizeLabel: string | null | undefined,
+    quantity: number,
+  ) => Promise<void>;
+  removeItem: (
+    variantId: string,
+    sizeLabel?: string | null,
+  ) => Promise<void>;
   clear: () => Promise<void>;
   mergeGuestIntoServer: () => Promise<void>;
 }
 
 export const useCartStore = create<CartState>((set, get) => {
-  const setBusy = (variantId: string, value: boolean) =>
-    set((state) => ({ busy: { ...state.busy, [variantId]: value } }));
+  const setBusy = (lineKey: string, value: boolean) =>
+    set((state) => ({ busy: { ...state.busy, [lineKey]: value } }));
 
   return {
     items: [],
@@ -138,12 +148,15 @@ export const useCartStore = create<CartState>((set, get) => {
 
     addItem: async (input) => {
       const quantity = Math.max(1, Math.floor(input.quantity ?? 1));
+      const sizeLabel = normalizeSizeLabel(input.sizeLabel);
+      const lineKey = cartLineKey(input.variantId, sizeLabel);
 
       if (isAuthenticated()) {
-        setBusy(input.variantId, true);
+        setBusy(lineKey, true);
         try {
           const res = await api.post<CartApiResponse>("/cart/items", {
             variantId: input.variantId,
+            sizeLabel: sizeLabel || undefined,
             quantity,
           });
           if (res.data.success) {
@@ -154,7 +167,7 @@ export const useCartStore = create<CartState>((set, get) => {
             });
           }
         } finally {
-          setBusy(input.variantId, false);
+          setBusy(lineKey, false);
         }
         return;
       }
@@ -162,16 +175,19 @@ export const useCartStore = create<CartState>((set, get) => {
       const maxQuantity = input.maxQuantity > 0 ? input.maxQuantity : quantity;
       const line: CartLine = {
         ...input,
+        sizeLabel: sizeLabel || null,
         quantity: Math.min(quantity, maxQuantity),
       };
 
       set((state) => {
-        const existing = state.items.find((i) => i.variantId === line.variantId);
+        const existing = state.items.find(
+          (entry) => cartLineKey(entry.variantId, entry.sizeLabel) === lineKey,
+        );
         const items = existing
-          ? state.items.map((i) =>
-              i.variantId === line.variantId
-                ? { ...i, quantity: clamp(i.quantity + quantity, i.maxQuantity) }
-                : i,
+          ? state.items.map((entry) =>
+              cartLineKey(entry.variantId, entry.sizeLabel) === lineKey
+                ? { ...entry, quantity: clamp(entry.quantity + quantity, entry.maxQuantity) }
+                : entry,
             )
           : [...state.items, line];
         writeLocal(items);
@@ -179,12 +195,17 @@ export const useCartStore = create<CartState>((set, get) => {
       });
     },
 
-    updateQuantity: async (variantId, quantity) => {
+    updateQuantity: async (variantId, sizeLabel, quantity) => {
+      const normalizedSize = normalizeSizeLabel(sizeLabel);
+      const lineKey = cartLineKey(variantId, normalizedSize);
       if (isAuthenticated()) {
-        setBusy(variantId, true);
+        setBusy(lineKey, true);
         try {
           const res = await api.patch<CartApiResponse>(
-            `/cart/items/${variantId}`,
+            withSizeLabelQuery(
+              `/cart/items/${encodeURIComponent(variantId)}`,
+              normalizedSize,
+            ),
             { quantity },
           );
           if (res.data.success) {
@@ -195,7 +216,7 @@ export const useCartStore = create<CartState>((set, get) => {
             });
           }
         } finally {
-          setBusy(variantId, false);
+          setBusy(lineKey, false);
         }
         return;
       }
@@ -203,23 +224,31 @@ export const useCartStore = create<CartState>((set, get) => {
       set((state) => {
         const items =
           quantity <= 0
-            ? state.items.filter((i) => i.variantId !== variantId)
-            : state.items.map((i) =>
-                i.variantId === variantId
-                  ? { ...i, quantity: clamp(quantity, i.maxQuantity) }
-                  : i,
+            ? state.items.filter(
+                (entry) =>
+                  cartLineKey(entry.variantId, entry.sizeLabel) !== lineKey,
+              )
+            : state.items.map((entry) =>
+                cartLineKey(entry.variantId, entry.sizeLabel) === lineKey
+                  ? { ...entry, quantity: clamp(quantity, entry.maxQuantity) }
+                  : entry,
               );
         writeLocal(items);
         return { items, status: "ready" };
       });
     },
 
-    removeItem: async (variantId) => {
+    removeItem: async (variantId, sizeLabel) => {
+      const normalizedSize = normalizeSizeLabel(sizeLabel);
+      const lineKey = cartLineKey(variantId, normalizedSize);
       if (isAuthenticated()) {
-        setBusy(variantId, true);
+        setBusy(lineKey, true);
         try {
           const res = await api.delete<CartApiResponse>(
-            `/cart/items/${variantId}`,
+            withSizeLabelQuery(
+              `/cart/items/${encodeURIComponent(variantId)}`,
+              normalizedSize,
+            ),
           );
           if (res.data.success) {
             set({
@@ -229,13 +258,15 @@ export const useCartStore = create<CartState>((set, get) => {
             });
           }
         } finally {
-          setBusy(variantId, false);
+          setBusy(lineKey, false);
         }
         return;
       }
 
       set((state) => {
-        const items = state.items.filter((i) => i.variantId !== variantId);
+        const items = state.items.filter(
+          (entry) => cartLineKey(entry.variantId, entry.sizeLabel) !== lineKey,
+        );
         writeLocal(items);
         return { items, status: "ready" };
       });
@@ -269,6 +300,7 @@ export const useCartStore = create<CartState>((set, get) => {
 
       const items: MergeCartItem[] = local.map((i) => ({
         variantId: i.variantId,
+        sizeLabel: i.sizeLabel ?? null,
         quantity: i.quantity,
       }));
 

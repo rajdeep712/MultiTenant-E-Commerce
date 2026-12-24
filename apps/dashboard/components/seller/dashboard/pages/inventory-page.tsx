@@ -44,9 +44,15 @@ const STOCK_FILTERS: { value: InventoryStockFilter; label: string }[] = [
   { value: "out", label: "Out of stock" },
 ];
 
+interface SizeEditState {
+  quantity: string;
+  threshold: string;
+}
+
 interface EditState {
   quantity: string;
   threshold: string;
+  sizes: Record<string, SizeEditState>;
 }
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -87,6 +93,45 @@ function StockBadge({
     >
       {meta.label}
     </span>
+  );
+}
+
+function RowEditActions({
+  saving,
+  onSave,
+  onDiscard,
+}: {
+  saving: boolean;
+  onSave: () => void;
+  onDiscard: () => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={saving}
+        aria-label="Save stock"
+        title="Save (Enter)"
+        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-primary text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {saving ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <Check className="h-3 w-3" />
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={onDiscard}
+        disabled={saving}
+        aria-label="Discard stock change"
+        title="Discard (Esc)"
+        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </>
   );
 }
 
@@ -209,19 +254,38 @@ export function InventoryPage() {
     edits[row.id] ?? {
       quantity: String(row.quantity),
       threshold: String(row.lowStockThreshold),
+      sizes: Object.fromEntries(
+        row.sizes.map((size) => [
+          size.sizeLabel,
+          {
+            quantity: String(size.quantity),
+            threshold: String(size.lowStockThreshold),
+          },
+        ]),
+      ),
     };
 
   const isDirty = (row: InventoryRow) => {
     const edit = editFor(row);
-    return (
-      edit.quantity !== String(row.quantity) ||
-      edit.threshold !== String(row.lowStockThreshold)
-    );
+    if (edit.threshold !== String(row.lowStockThreshold)) return true;
+
+    if (row.sizes.length > 0) {
+      return row.sizes.some((size) => {
+        const current = edit.sizes[size.sizeLabel];
+        return (
+          !current ||
+          current.quantity !== String(size.quantity) ||
+          current.threshold !== String(size.lowStockThreshold)
+        );
+      });
+    }
+
+    return edit.quantity !== String(row.quantity);
   };
 
   const changeEdit = (
     row: InventoryRow,
-    field: keyof EditState,
+    field: "quantity" | "threshold",
     value: string,
   ) => {
     const nextValue = value.replace(/[^0-9]/g, "").slice(0, 9);
@@ -229,6 +293,32 @@ export function InventoryPage() {
       ...current,
       [row.id]: { ...editFor(row), [field]: nextValue },
     }));
+  };
+
+  const changeSizeEdit = (
+    row: InventoryRow,
+    sizeLabel: string,
+    field: "quantity" | "threshold",
+    value: string,
+  ) => {
+    const nextValue = value.replace(/[^0-9]/g, "").slice(0, 9);
+    setEdits((current) => {
+      const rowEdit = editFor(row);
+      const sizeEdit = rowEdit.sizes[sizeLabel] ?? {
+        quantity: "0",
+        threshold: "0",
+      };
+      return {
+        ...current,
+        [row.id]: {
+          ...rowEdit,
+          sizes: {
+            ...rowEdit.sizes,
+            [sizeLabel]: { ...sizeEdit, [field]: nextValue },
+          },
+        },
+      };
+    });
   };
 
   const resetEdit = (row: InventoryRow) => {
@@ -243,19 +333,66 @@ export function InventoryPage() {
     if (savingId) return;
 
     const edit = editFor(row);
-    const quantity = Number(edit.quantity);
     const lowStockThreshold = Number(edit.threshold);
+    const nested = row.sizes.length > 0;
+    const invalidMessage =
+      "Enter a whole number of 0 or more for each value.";
 
     if (
-      edit.quantity === "" ||
       edit.threshold === "" ||
-      !Number.isInteger(quantity) ||
-      quantity < 0 ||
       !Number.isInteger(lowStockThreshold) ||
       lowStockThreshold < 0
     ) {
-      toast.error("Enter a whole number of 0 or more for each value.");
+      toast.error(invalidMessage);
       return;
+    }
+
+    let quantity = 0;
+    let sizes:
+      | Array<{
+          sizeLabel: string;
+          quantity: number;
+          lowStockThreshold: number;
+        }>
+      | undefined;
+
+    if (nested) {
+      sizes = [];
+      for (const size of row.sizes) {
+        const sizeEdit = edit.sizes[size.sizeLabel] ?? {
+          quantity: String(size.quantity),
+          threshold: String(size.lowStockThreshold),
+        };
+        const sizeQuantity = Number(sizeEdit.quantity);
+        const sizeThreshold = Number(sizeEdit.threshold);
+        if (
+          sizeEdit.quantity === "" ||
+          sizeEdit.threshold === "" ||
+          !Number.isInteger(sizeQuantity) ||
+          sizeQuantity < 0 ||
+          !Number.isInteger(sizeThreshold) ||
+          sizeThreshold < 0
+        ) {
+          toast.error(invalidMessage);
+          return;
+        }
+        sizes.push({
+          sizeLabel: size.sizeLabel,
+          quantity: sizeQuantity,
+          lowStockThreshold: sizeThreshold,
+        });
+        quantity += sizeQuantity;
+      }
+    } else {
+      quantity = Number(edit.quantity);
+      if (
+        edit.quantity === "" ||
+        !Number.isInteger(quantity) ||
+        quantity < 0
+      ) {
+        toast.error(invalidMessage);
+        return;
+      }
     }
 
     setSavingId(row.id);
@@ -264,6 +401,7 @@ export function InventoryPage() {
       await api.patch(`/dashboard/inventory/${row.id}`, {
         quantity,
         lowStockThreshold,
+        ...(sizes ? { sizes } : {}),
       });
       resetEdit(row);
       toast.success(`Stock updated for ${row.title}.`);
@@ -472,7 +610,16 @@ export function InventoryPage() {
                       const edit = editFor(row);
                       const dirty = isDirty(row);
                       const saving = savingId === row.id;
-                      const previewQuantity = Number(edit.quantity || 0);
+                      const nested = row.sizes.length > 0;
+                      const previewQuantity = nested
+                        ? row.sizes.reduce((sum, size) => {
+                            const sizeEdit = edit.sizes[size.sizeLabel];
+                            const sizeQuantity = sizeEdit
+                              ? Number(sizeEdit.quantity || 0)
+                              : size.quantity;
+                            return sum + sizeQuantity;
+                          }, 0)
+                        : Number(edit.quantity || 0);
                       const previewThreshold = Number(edit.threshold || 0);
 
                       return (
@@ -508,6 +655,9 @@ export function InventoryPage() {
                                   {row.variantValue
                                     ? ` · ${row.variantValue}`
                                     : ""}
+                                  {row.sizes.length > 0
+                                    ? ` · ${row.sizes.length} sizes`
+                                    : ""}
                                 </p>
                               </div>
                             </div>
@@ -521,78 +671,175 @@ export function InventoryPage() {
                           <td className="hidden p-3 text-xs text-foreground lg:table-cell">
                             {formatCurrency(row.price)}
                           </td>
-                          <td className="p-3">
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                aria-label={`Stock quantity for ${row.title}`}
-                                title="Stock quantity"
-                                value={edit.quantity}
-                                onChange={(event) =>
-                                  changeEdit(row, "quantity", event.target.value)
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault();
-                                    void saveRow(row);
-                                  } else if (event.key === "Escape") {
-                                    resetEdit(row);
+                          <td className="p-3 align-top">
+                            {nested ? (
+                              <div className="space-y-1.5">
+                                {row.sizes.map((size) => {
+                                  const sizeEdit = edit.sizes[size.sizeLabel] ?? {
+                                    quantity: String(size.quantity),
+                                    threshold: String(size.lowStockThreshold),
+                                  };
+                                  return (
+                                    <div
+                                      key={size.sizeLabel}
+                                      className="flex items-center gap-1.5"
+                                    >
+                                      <span
+                                        title={size.sizeLabel}
+                                        className="w-16 truncate text-[10px] font-medium text-foreground"
+                                      >
+                                        {size.sizeLabel}
+                                      </span>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        aria-label={`Stock quantity for ${row.title} ${size.sizeLabel}`}
+                                        title={`Stock quantity · ${size.sizeLabel}`}
+                                        value={sizeEdit.quantity}
+                                        onChange={(event) =>
+                                          changeSizeEdit(
+                                            row,
+                                            size.sizeLabel,
+                                            "quantity",
+                                            event.target.value,
+                                          )
+                                        }
+                                        onKeyDown={(event) => {
+                                          if (event.key === "Enter") {
+                                            event.preventDefault();
+                                            void saveRow(row);
+                                          } else if (event.key === "Escape") {
+                                            resetEdit(row);
+                                          }
+                                        }}
+                                        className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
+                                      />
+                                      <span className="text-[10px] text-muted-foreground">
+                                        /
+                                      </span>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        aria-label={`Low stock alert level for ${row.title} ${size.sizeLabel}`}
+                                        title={`Low stock alert at · ${size.sizeLabel}`}
+                                        value={sizeEdit.threshold}
+                                        onChange={(event) =>
+                                          changeSizeEdit(
+                                            row,
+                                            size.sizeLabel,
+                                            "threshold",
+                                            event.target.value,
+                                          )
+                                        }
+                                        onKeyDown={(event) => {
+                                          if (event.key === "Enter") {
+                                            event.preventDefault();
+                                            void saveRow(row);
+                                          } else if (event.key === "Escape") {
+                                            resetEdit(row);
+                                          }
+                                        }}
+                                        className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-muted-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                                <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-1.5 text-[10px] text-muted-foreground">
+                                  <span>
+                                    Total {previewQuantity} · alert at
+                                  </span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    aria-label={`Overall low stock alert level for ${row.title}`}
+                                    title="Overall low stock alert at"
+                                    value={edit.threshold}
+                                    onChange={(event) =>
+                                      changeEdit(
+                                        row,
+                                        "threshold",
+                                        event.target.value,
+                                      )
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        void saveRow(row);
+                                      } else if (event.key === "Escape") {
+                                        resetEdit(row);
+                                      }
+                                    }}
+                                    className="w-12 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-muted-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
+                                  />
+                                  {dirty && (
+                                    <RowEditActions
+                                      saving={saving}
+                                      onSave={() => void saveRow(row)}
+                                      onDiscard={() => resetEdit(row)}
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  aria-label={`Stock quantity for ${row.title}`}
+                                  title="Stock quantity"
+                                  value={edit.quantity}
+                                  onChange={(event) =>
+                                    changeEdit(
+                                      row,
+                                      "quantity",
+                                      event.target.value,
+                                    )
                                   }
-                                }}
-                                className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
-                              />
-                              <span className="text-[10px] text-muted-foreground">
-                                /
-                              </span>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                aria-label={`Low stock alert level for ${row.title}`}
-                                title="Low stock alert at"
-                                value={edit.threshold}
-                                onChange={(event) =>
-                                  changeEdit(row, "threshold", event.target.value)
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault();
-                                    void saveRow(row);
-                                  } else if (event.key === "Escape") {
-                                    resetEdit(row);
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault();
+                                      void saveRow(row);
+                                    } else if (event.key === "Escape") {
+                                      resetEdit(row);
+                                    }
+                                  }}
+                                  className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
+                                />
+                                <span className="text-[10px] text-muted-foreground">
+                                  /
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  aria-label={`Low stock alert level for ${row.title}`}
+                                  title="Low stock alert at"
+                                  value={edit.threshold}
+                                  onChange={(event) =>
+                                    changeEdit(
+                                      row,
+                                      "threshold",
+                                      event.target.value,
+                                    )
                                   }
-                                }}
-                                className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-muted-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
-                              />
-                              {dirty && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void saveRow(row)}
-                                    disabled={saving}
-                                    aria-label="Save stock"
-                                    title="Save (Enter)"
-                                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-primary text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                                  >
-                                    {saving ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Check className="h-3 w-3" />
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => resetEdit(row)}
-                                    disabled={saving}
-                                    aria-label="Discard stock change"
-                                    title="Discard (Esc)"
-                                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault();
+                                      void saveRow(row);
+                                    } else if (event.key === "Escape") {
+                                      resetEdit(row);
+                                    }
+                                  }}
+                                  className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-right text-xs text-muted-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30"
+                                />
+                                {dirty && (
+                                  <RowEditActions
+                                    saving={saving}
+                                    onSave={() => void saveRow(row)}
+                                    onDiscard={() => resetEdit(row)}
+                                  />
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="p-3">
                             <StockBadge

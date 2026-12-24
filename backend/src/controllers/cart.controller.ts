@@ -24,6 +24,12 @@ const variantParam = (req: Request): string | undefined => {
   return value ? value : undefined;
 };
 
+const sizeLabelInput = (value: unknown): string | undefined =>
+  typeof value === "string" ? value.trim() : undefined;
+
+const sizeLabelQuery = (req: Request): string | undefined =>
+  sizeLabelInput(req.query.sizeLabel);
+
 export const getCartController = async (req: Request, res: Response) => {
   const data = await getCart(requireUser(req));
   return res.status(200).json(successResponse("Cart fetched.", data));
@@ -37,7 +43,12 @@ export const addItemController = async (req: Request, res: Response) => {
     throw new AppError("Variant id is required.", "INVALID_VARIANT", 400);
   }
 
-  const data = await addItem(userId, variantId.trim(), req.body?.quantity);
+  const data = await addItem(
+    userId,
+    variantId.trim(),
+    req.body?.quantity,
+    sizeLabelInput(req.body?.sizeLabel),
+  );
   return res.status(200).json(successResponse("Item added to cart.", data));
 };
 
@@ -49,7 +60,12 @@ export const updateQuantityController = async (req: Request, res: Response) => {
     throw new AppError("Variant id is required.", "INVALID_VARIANT", 400);
   }
 
-  const data = await updateQuantity(userId, variantId, req.body?.quantity);
+  const data = await updateQuantity(
+    userId,
+    variantId,
+    req.body?.quantity,
+    sizeLabelQuery(req),
+  );
   return res.status(200).json(successResponse("Cart updated.", data));
 };
 
@@ -61,7 +77,7 @@ export const removeItemController = async (req: Request, res: Response) => {
     throw new AppError("Variant id is required.", "INVALID_VARIANT", 400);
   }
 
-  const data = await removeItem(userId, variantId);
+  const data = await removeItem(userId, variantId, sizeLabelQuery(req));
   return res.status(200).json(successResponse("Item removed from cart.", data));
 };
 
@@ -86,7 +102,11 @@ export const mergeCartController = async (req: Request, res: Response) => {
         typeof entry.variantId === "string" &&
         entry.variantId.trim() !== "",
     )
-    .map((entry) => ({ variantId: entry.variantId.trim(), quantity: entry.quantity }));
+    .map((entry) => ({
+      variantId: entry.variantId.trim(),
+      sizeLabel: sizeLabelInput(entry.sizeLabel),
+      quantity: entry.quantity,
+    }));
 
   const data = await mergeCart(userId, items);
   return res.status(200).json(successResponse("Cart merged.", data));

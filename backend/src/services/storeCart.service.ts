@@ -1,15 +1,17 @@
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { effectiveSizePrices } from "../utils/sizePricing.js";
 import {
   CartCacheUnavailableError,
   MAX_CART_QUANTITY,
   addCartItemToCache,
-  availableStockForMetadata,
   buildCartResult,
+  cartCacheItemField,
   clearCartInCache,
   getVariantMetadata,
   isMetadataPublished,
   markCartCacheDirty,
+  normalizeSizeLabel,
   readCartState,
   removeCartItemsFromCache,
   updateCartItemInCache,
@@ -36,6 +38,7 @@ const normalizeQty = (value: unknown): number => {
 
 export interface StoreCartLine {
   variantId: string;
+  sizeLabel: string | null;
   quantity: number;
   maxQuantity: number;
   variantStatus: string;
@@ -67,6 +70,7 @@ export interface StoreCartDTO {
 interface StoreCartItemRow {
   id: string;
   variantId: string;
+  sizeLabel: string;
   quantity: number;
   variant: {
     name: string;
@@ -83,6 +87,13 @@ interface StoreCartItemRow {
     };
     images: { url: string; isCover: boolean }[];
     inventory: { quantity: number } | null;
+    sizeInventories: Array<{
+      sizeLabel: string;
+      quantity: number;
+      variantStatus: string;
+      sellingPrice?: unknown;
+      actualPrice?: unknown;
+    }>;
   };
 }
 
@@ -91,9 +102,25 @@ const mapStoreCart = (rows: StoreCartItemRow[]) => {
   let subtotal = 0;
 
   const items: StoreCartLine[] = rows.map((row) => {
-    const selling = Number(row.variant.sellingPrice);
-    const actual = Number(row.variant.actualPrice);
-    const stock = Math.max(0, row.variant.inventory?.quantity ?? 0);
+    const nested = row.variant.sizeInventories.length > 0;
+    const sizeEntry = nested
+      ? row.variant.sizeInventories.find(
+          (entry) => entry.sizeLabel === row.sizeLabel,
+        )
+      : undefined;
+    const { sellingPrice: selling, actualPrice: actual } = effectiveSizePrices(
+      row.variant,
+      sizeEntry,
+    );
+    const stock = nested
+      ? Math.max(
+          0,
+          Math.min(
+            sizeEntry?.quantity ?? 0,
+            row.variant.inventory?.quantity ?? 0,
+          ),
+        )
+      : Math.max(0, row.variant.inventory?.quantity ?? 0);
     const maxQuantity = Math.min(stock, MAX_CART_QUANTITY);
     const quantity = Math.max(
       1,
@@ -108,9 +135,12 @@ const mapStoreCart = (rows: StoreCartItemRow[]) => {
 
     return {
       variantId: row.variantId,
+      sizeLabel: row.sizeLabel || null,
       quantity,
       maxQuantity,
-      variantStatus: row.variant.variantStatus,
+      variantStatus: nested
+        ? (sizeEntry?.variantStatus ?? "OUT_OF_STOCK")
+        : row.variant.variantStatus,
       returnPeriodDays: row.variant.returnPeriodDays,
       variant: {
         name: row.variant.name,
@@ -145,6 +175,15 @@ const includeForStoreCart = {
         },
       },
       inventory: { select: { quantity: true } },
+      sizeInventories: {
+        select: {
+          sizeLabel: true,
+          quantity: true,
+          variantStatus: true,
+          sellingPrice: true,
+          actualPrice: true,
+        },
+      },
       images: {
         select: { url: true, isCover: true },
       },
@@ -163,14 +202,112 @@ const requireStore = async (storeId: string): Promise<StorefrontStoreSummary> =>
 const availableStock = (quantity: number | null): number =>
   Math.max(0, Math.min(quantity ?? 0, MAX_CART_QUANTITY));
 
-const requireAvailableVariant = async (storeId: string, variantId: string) => {
+interface StoreSelectionSource {
+  variantStatus: string;
+  inventory: { quantity: number } | null;
+  sizeInventories: Array<{
+    sizeLabel: string;
+    quantity: number;
+    variantStatus: string;
+  }>;
+}
+
+type StoreSelectionResult =
+  | { ok: true; sizeLabel: string; available: number }
+  | {
+      ok: false;
+      code: "SIZE_SELECTION_REQUIRED" | "SIZE_NOT_FOUND" | "VARIANT_OUT_OF_STOCK";
+      message: string;
+    };
+
+const resolveStoreSelection = (
+  variant: StoreSelectionSource,
+  sizeLabel?: string | null,
+): StoreSelectionResult => {
+  const label = normalizeSizeLabel(sizeLabel);
+  const nested = variant.sizeInventories.length > 0;
+
+  if (nested) {
+    if (!label) {
+      return {
+        ok: false,
+        code: "SIZE_SELECTION_REQUIRED",
+        message: "Select a size for this product.",
+      };
+    }
+    const entry = variant.sizeInventories.find(
+      (item) => item.sizeLabel === label,
+    );
+    if (!entry) {
+      return {
+        ok: false,
+        code: "SIZE_NOT_FOUND",
+        message: "The selected size is not available for this product.",
+      };
+    }
+    const parentAvailable = availableStock(variant.inventory?.quantity ?? 0);
+    const available = Math.min(availableStock(entry.quantity), parentAvailable);
+    if (entry.variantStatus === "OUT_OF_STOCK" || available <= 0) {
+      return {
+        ok: false,
+        code: "VARIANT_OUT_OF_STOCK",
+        message: "This size is currently out of stock.",
+      };
+    }
+    return { ok: true, sizeLabel: label, available };
+  }
+
+  if (label) {
+    return {
+      ok: false,
+      code: "SIZE_NOT_FOUND",
+      message: "This product does not use size-level stock.",
+    };
+  }
+
+  const available = availableStock(variant.inventory?.quantity ?? 0);
+  if (variant.variantStatus === "OUT_OF_STOCK" || available <= 0) {
+    return {
+      ok: false,
+      code: "VARIANT_OUT_OF_STOCK",
+      message: "This variant is currently out of stock.",
+    };
+  }
+  return { ok: true, sizeLabel: "", available };
+};
+
+const requireStoreSelection = (
+  variant: StoreSelectionSource,
+  sizeLabel?: string | null,
+) => {
+  const selection = resolveStoreSelection(variant, sizeLabel);
+  if (!selection.ok) {
+    throw new AppError(
+      selection.message,
+      selection.code,
+      selection.code === "VARIANT_OUT_OF_STOCK" ? 409 : 400,
+    );
+  }
+  return selection;
+};
+
+const requireAvailableVariant = async (
+  storeId: string,
+  variantId: string,
+  sizeLabel?: string | null,
+) => {
   const variant = await prisma.productVariant.findFirst({
     where: {
       id: variantId,
       status: "PUBLISHED",
       productGroup: { status: "PUBLISHED", storeId },
     },
-    include: { inventory: { select: { quantity: true } } },
+    include: {
+      inventory: { select: { quantity: true } },
+      sizeInventories: {
+        select: { sizeLabel: true, quantity: true, variantStatus: true },
+      },
+    },
   });
 
   if (!variant) {
@@ -181,22 +318,14 @@ const requireAvailableVariant = async (storeId: string, variantId: string) => {
     );
   }
 
-  const available = availableStock(variant.inventory?.quantity ?? 0);
-  if (variant.variantStatus === "OUT_OF_STOCK" || available <= 0) {
-    throw new AppError(
-      "This variant is currently out of stock.",
-      "VARIANT_OUT_OF_STOCK",
-      409,
-    );
-  }
-
-  return { variant, available };
+  return { variant, ...requireStoreSelection(variant, sizeLabel) };
 };
 
 const requireAvailableMetadata = (
   storeId: string,
   metadata: CartVariantMetadata | undefined,
-): { metadata: CartVariantMetadata; available: number } => {
+  sizeLabel?: string | null,
+): { metadata: CartVariantMetadata; sizeLabel: string; available: number } => {
   if (!metadata || !isMetadataPublished(metadata) || metadata.group.storeId !== storeId) {
     throw new AppError(
       "This product is not available in this store.",
@@ -205,16 +334,17 @@ const requireAvailableMetadata = (
     );
   }
 
-  const available = availableStockForMetadata(metadata);
-  if (metadata.variantStatus === "OUT_OF_STOCK" || available <= 0) {
-    throw new AppError(
-      "This variant is currently out of stock.",
-      "VARIANT_OUT_OF_STOCK",
-      409,
-    );
-  }
-
-  return { metadata, available };
+  return {
+    metadata,
+    ...requireStoreSelection(
+      {
+        variantStatus: metadata.variantStatus,
+        inventory: { quantity: metadata.stock },
+        sizeInventories: metadata.sizeInventories,
+      },
+      sizeLabel,
+    ),
+  };
 };
 
 const getStoreCartFromPostgres = async (
@@ -238,20 +368,45 @@ const addStoreCartItemFromPostgres = async (
   userId: string,
   storeId: string,
   variantId: string,
+  sizeLabel: string | null | undefined,
   qty: number,
 ): Promise<StoreCartDTO> => {
-  const { available } = await requireAvailableVariant(storeId, variantId);
+  const { sizeLabel: selectedSize, available } = await requireAvailableVariant(
+    storeId,
+    variantId,
+    sizeLabel,
+  );
   await requireStore(storeId);
 
   const existing = await prisma.storeCartItem.findUnique({
-    where: { userId_storeId_variantId: { userId, storeId, variantId } },
+    where: {
+      userId_storeId_variantId_sizeLabel: {
+        userId,
+        storeId,
+        variantId,
+        sizeLabel: selectedSize,
+      },
+    },
   });
 
   const nextQuantity = Math.min((existing?.quantity ?? 0) + qty, available);
 
   await prisma.storeCartItem.upsert({
-    where: { userId_storeId_variantId: { userId, storeId, variantId } },
-    create: { userId, storeId, variantId, quantity: Math.min(qty, available) },
+    where: {
+      userId_storeId_variantId_sizeLabel: {
+        userId,
+        storeId,
+        variantId,
+        sizeLabel: selectedSize,
+      },
+    },
+    create: {
+      userId,
+      storeId,
+      variantId,
+      sizeLabel: selectedSize,
+      quantity: Math.min(qty, available),
+    },
     update: { quantity: nextQuantity },
   });
   markCartCacheDirty({ type: "store", storeId, userId });
@@ -263,10 +418,19 @@ const updateStoreCartItemFromPostgres = async (
   userId: string,
   storeId: string,
   variantId: string,
+  sizeLabel: string | null | undefined,
   qty: number,
 ): Promise<StoreCartDTO> => {
+  const normalizedSize = normalizeSizeLabel(sizeLabel);
   const item = await prisma.storeCartItem.findUnique({
-    where: { userId_storeId_variantId: { userId, storeId, variantId } },
+    where: {
+      userId_storeId_variantId_sizeLabel: {
+        userId,
+        storeId,
+        variantId,
+        sizeLabel: normalizedSize,
+      },
+    },
   });
   if (!item) {
     throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
@@ -279,7 +443,11 @@ const updateStoreCartItemFromPostgres = async (
     return getStoreCartFromPostgres(userId, storeId);
   }
 
-  const { available } = await requireAvailableVariant(storeId, variantId);
+  const { available } = await requireAvailableVariant(
+    storeId,
+    variantId,
+    normalizedSize,
+  );
   await requireStore(storeId);
   const clamped = Math.min(qty, available);
 
@@ -295,10 +463,16 @@ const removeStoreCartItemFromPostgres = async (
   userId: string,
   storeId: string,
   variantId: string,
+  sizeLabel: string | null | undefined,
 ): Promise<StoreCartDTO> => {
   await requireStore(storeId);
   await prisma.storeCartItem.deleteMany({
-    where: { userId, storeId, variantId },
+    where: {
+      userId,
+      storeId,
+      variantId,
+      sizeLabel: normalizeSizeLabel(sizeLabel),
+    },
   });
   markCartCacheDirty({ type: "store", storeId, userId });
   return getStoreCartFromPostgres(userId, storeId);
@@ -358,6 +532,7 @@ export const addStoreCartItem = async (
   storeId: string,
   variantId: string,
   quantity?: unknown,
+  sizeLabel?: string | null,
 ): Promise<StoreCartDTO> => {
   const qty = normalizeQty(quantity);
   const scope: CartScope = { type: "store", storeId, userId };
@@ -368,9 +543,10 @@ export const addStoreCartItem = async (
       readCartState(scope),
       getVariantMetadata([variantId]),
     ]);
-    const { available } = requireAvailableMetadata(
+    const { sizeLabel: selectedSize, available } = requireAvailableMetadata(
       storeId,
       initialMetadata.get(variantId),
+      sizeLabel,
     );
 
     const metadata =
@@ -384,12 +560,24 @@ export const addStoreCartItem = async (
     const store = await requireStore(storeId);
 
     mutationStarted = true;
-    const nextState = await addCartItemToCache(scope, variantId, qty, available);
+    const nextState = await addCartItemToCache(
+      scope,
+      variantId,
+      selectedSize,
+      qty,
+      available,
+    );
     scheduleCartSync(scope);
     return buildStoreCartDTO(store, nextState, metadata);
   } catch (error) {
     if (!mutationStarted && error instanceof CartCacheUnavailableError) {
-      return addStoreCartItemFromPostgres(userId, storeId, variantId, qty);
+      return addStoreCartItemFromPostgres(
+        userId,
+        storeId,
+        variantId,
+        sizeLabel,
+        qty,
+      );
     }
     throw error;
   }
@@ -400,18 +588,24 @@ export const updateStoreCartItem = async (
   storeId: string,
   variantId: string,
   quantity?: unknown,
+  sizeLabel?: string | null,
 ): Promise<StoreCartDTO> => {
   const qty = Math.floor(Number(quantity));
   if (!Number.isFinite(qty)) {
     throw new AppError("Quantity must be a number.", "INVALID_QUANTITY", 400);
   }
+  const normalizedSize = normalizeSizeLabel(sizeLabel);
 
   const scope: CartScope = { type: "store", storeId, userId };
   let mutationStarted = false;
 
   try {
     const state = await readCartState(scope);
-    const existing = state.items.find((item) => item.variantId === variantId);
+    const existing = state.items.find(
+      (item) =>
+        item.variantId === variantId &&
+        normalizeSizeLabel(item.sizeLabel) === normalizedSize,
+    );
     if (!existing) {
       throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
     }
@@ -421,13 +615,23 @@ export const updateStoreCartItem = async (
     );
     const available =
       qty > 0
-        ? requireAvailableMetadata(storeId, metadata.get(variantId)).available
+        ? requireAvailableMetadata(
+            storeId,
+            metadata.get(variantId),
+            normalizedSize,
+          ).available
         : 0;
 
     const store = await requireStore(storeId);
 
     mutationStarted = true;
-    const result = await updateCartItemInCache(scope, variantId, qty, available);
+    const result = await updateCartItemInCache(
+      scope,
+      variantId,
+      normalizedSize,
+      qty,
+      available,
+    );
     if (result.status !== "OK") {
       throw new AppError("Item is not in the cart.", "CART_ITEM_NOT_FOUND", 404);
     }
@@ -437,7 +641,13 @@ export const updateStoreCartItem = async (
     return buildStoreCartDTO(store, result.state, metadata);
   } catch (error) {
     if (!mutationStarted && error instanceof CartCacheUnavailableError) {
-      return updateStoreCartItemFromPostgres(userId, storeId, variantId, qty);
+      return updateStoreCartItemFromPostgres(
+        userId,
+        storeId,
+        variantId,
+        normalizedSize,
+        qty,
+      );
     }
     throw error;
   }
@@ -447,7 +657,9 @@ export const removeStoreCartItem = async (
   userId: string,
   storeId: string,
   variantId: string,
+  sizeLabel?: string | null,
 ): Promise<StoreCartDTO> => {
+  const normalizedSize = normalizeSizeLabel(sizeLabel);
   const store = await requireStore(storeId);
   const scope: CartScope = { type: "store", storeId, userId };
   let mutationStarted = false;
@@ -461,7 +673,9 @@ export const removeStoreCartItem = async (
     );
 
     mutationStarted = true;
-    const result = await removeCartItemsFromCache(scope, [variantId]);
+    const result = await removeCartItemsFromCache(scope, [
+      cartCacheItemField(variantId, normalizedSize),
+    ]);
     if (result.status === "OK" && result.changed) {
       scheduleCartSync(scope);
     }
@@ -472,7 +686,12 @@ export const removeStoreCartItem = async (
     );
   } catch (error) {
     if (!mutationStarted && error instanceof CartCacheUnavailableError) {
-      return removeStoreCartItemFromPostgres(userId, storeId, variantId);
+      return removeStoreCartItemFromPostgres(
+        userId,
+        storeId,
+        variantId,
+        normalizedSize,
+      );
     }
     throw error;
   }

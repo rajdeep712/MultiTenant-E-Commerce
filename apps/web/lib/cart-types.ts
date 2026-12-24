@@ -17,6 +17,7 @@ export interface CartLineGroup {
 
 export interface CartLine {
   variantId: string;
+  sizeLabel: string | null;
   quantity: number;
   maxQuantity: number;
   variantStatus: string;
@@ -39,14 +40,37 @@ export interface ApiEnvelope<T> {
 
 export type CartApiResponse = ApiEnvelope<CartSnapshot>;
 
-export type AddCartItemInput = Omit<CartLine, "quantity"> & {
+export type AddCartItemInput = Omit<CartLine, "quantity" | "sizeLabel"> & {
   quantity?: number;
+  sizeLabel?: string | null;
 };
 
 export interface MergeCartItem {
   variantId: string;
+  sizeLabel?: string | null;
   quantity: number;
 }
+
+export const normalizeSizeLabel = (value: unknown): string =>
+  typeof value === "string" ? value.trim() : "";
+
+export const cartLineKey = (
+  variantId: string,
+  sizeLabel?: string | null,
+): string => {
+  const label = normalizeSizeLabel(sizeLabel);
+  return label
+    ? `${variantId}::${encodeURIComponent(label)}`
+    : variantId;
+};
+
+export const withSizeLabelQuery = (
+  path: string,
+  sizeLabel?: string | null,
+): string => {
+  const label = normalizeSizeLabel(sizeLabel);
+  return label ? `${path}?sizeLabel=${encodeURIComponent(label)}` : path;
+};
 
 export const cartCount = (items: CartLine[]): number =>
   items.reduce((total, item) => total + item.quantity, 0);

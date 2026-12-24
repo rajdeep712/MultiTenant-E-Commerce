@@ -172,6 +172,11 @@ export function OrderInvoice({ data }: { data: OrderDetail }) {
                       {item.brand}
                     </p>
                   )}
+                  {item.sizeLabel && (
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      Size: {item.sizeLabel}
+                    </p>
+                  )}
                   {item.sku && (
                     <p className="mt-1 font-mono text-[9px] text-slate-400">
                       SKU: {item.sku}

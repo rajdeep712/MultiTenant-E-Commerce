@@ -37,6 +37,7 @@ export default function AetherStoreOverlays() {
     quantity: item.quantity,
     selectedVariants: item.selectedVariants ?? {},
     variantId: item.variantId,
+    sizeLabel: item.sizeLabel,
     unitPrice: item.unitPrice,
     variantLabel: item.variantLabel,
     variantImage: item.variantImage,

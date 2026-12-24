@@ -15,6 +15,7 @@ import { Loader2, Store } from "lucide-react";
 import { toast } from "sonner";
 
 import { useStorefront, useStoreProducts } from "@/hooks/use-storefront";
+import { fetchProductSizeGuide } from "@/hooks/use-marketplace";
 import { trackEvent } from "@/lib/analytics";
 import type {
   CraftLayout,
@@ -24,7 +25,11 @@ import type {
   StorefrontProductVariant,
   StorefrontStore,
 } from "@/lib/storefront-types";
-import type { CartLine } from "@/lib/cart-types";
+import {
+  cartLineKey,
+  normalizeSizeLabel,
+  type CartLine,
+} from "@/lib/cart-types";
 import { useAuthStore } from "@/stores/auth-store";
 import { useStoreCartStore } from "@/stores/store-cart-store";
 import { useWishlistStore } from "@/stores/wishlist-store";
@@ -40,6 +45,7 @@ export type StorefrontPage = "home" | "shop" | "product";
 export interface StoreCartItem {
   id: string;
   variantId: string;
+  sizeLabel: string | null;
   productId: string;
   productSlug: string;
   product: RenderProduct;
@@ -56,6 +62,7 @@ export interface StoreCartItem {
 export interface AddToCartOptions {
   color?: string;
   size?: string;
+  sizeLabel?: string | null;
   selectedVariants?: Record<string, string>;
   variantId?: string;
 }
@@ -342,8 +349,9 @@ export function StorefrontProvider({
           line.variant.name || line.variant.variantValue || "Default";
 
         return {
-          id: line.variantId,
+          id: cartLineKey(line.variantId, line.sizeLabel),
           variantId: line.variantId,
+          sizeLabel: line.sizeLabel,
           productId: product.id,
           productSlug: line.group.slug,
           product,
@@ -406,6 +414,7 @@ export function StorefrontProvider({
 
     pendingAddHandled.current = true;
 
+    const sizeLabel = normalizeSizeLabel(params.get("sizeLabel"));
     const rawQuantity = Number(
       params.get("qty") ?? params.get("quantity") ?? 1,
     );
@@ -414,6 +423,7 @@ export function StorefrontProvider({
       : 1;
 
     params.delete("addVariant");
+    params.delete("sizeLabel");
     params.delete("qty");
     params.delete("quantity");
     params.delete("cart");
@@ -422,7 +432,7 @@ export function StorefrontProvider({
       scroll: false,
     });
 
-    void addStoreItem(store.id, variantId, quantity)
+    void addStoreItem(store.id, variantId, quantity, sizeLabel || undefined)
       .then(() => {
         setCartOpen(true);
         toast.success("Added to your cart.");
@@ -516,6 +526,28 @@ export function StorefrontProvider({
         return false;
       }
 
+      if (options.sizeLabel === undefined) {
+        try {
+          const guide = await fetchProductSizeGuide(product.slug);
+          const nestedVariant =
+            guide?.variants.find(
+              (entry) => entry.id === variant.variantId,
+            ) ??
+            (guide?.variants.length === 1 ? guide.variants[0] : null);
+          if (nestedVariant?.nestedSizeEnabled) {
+            toast.info("Select a size to add this item.");
+            setCartOpen(false);
+            goProduct(product.slug);
+            return false;
+          }
+        } catch {
+          toast.error("Couldn't check available sizes for this item.");
+          return false;
+        }
+      }
+
+      const sizeLabel = normalizeSizeLabel(options.sizeLabel);
+      const lineKey = cartLineKey(variant.variantId, sizeLabel);
       const qty = Math.max(
         1,
         Math.min(Math.floor(quantity), Math.max(1, variant.quantity)),
@@ -524,59 +556,86 @@ export function StorefrontProvider({
       if (authLoading) return false;
 
       if (!isAuthenticated) {
+        const sizeParam = sizeLabel
+          ? `&sizeLabel=${encodeURIComponent(sizeLabel)}`
+          : "";
         router.push(
           `/login?redirect_url=${encodeURIComponent(
             `/store/${slug}?addVariant=${encodeURIComponent(
               variant.variantId,
-            )}&qty=${qty}&cart=1`,
+            )}${sizeParam}&qty=${qty}&cart=1`,
           )}&reason=cart`,
         );
         return false;
       }
 
-      if (addInFlight.current.has(variant.variantId)) return false;
-      addInFlight.current.add(variant.variantId);
+      if (addInFlight.current.has(lineKey)) return false;
+      addInFlight.current.add(lineKey);
 
       try {
-        await addStoreItem(store.id, variant.variantId, qty);
+        await addStoreItem(
+          store.id,
+          variant.variantId,
+          qty,
+          sizeLabel || undefined,
+        );
       } catch {
         toast.error("Couldn't add this item to your cart.");
         return false;
       } finally {
-        addInFlight.current.delete(variant.variantId);
+        addInFlight.current.delete(lineKey);
       }
 
       setCartOpen(true);
       toast.success("Added to your cart.");
       return true;
     },
-    [addStoreItem, authLoading, isAuthenticated, router, slug, store],
+    [
+      addStoreItem,
+      authLoading,
+      goProduct,
+      isAuthenticated,
+      router,
+      slug,
+      store,
+    ],
   );
 
   const updateCartQty = useCallback(
     (id: string, quantity: number) => {
       if (!store) return;
+      const line = cartLines.find(
+        (entry) => cartLineKey(entry.variantId, entry.sizeLabel) === id,
+      );
+      if (!line) return;
       if (quantity <= 0) {
-        void removeStoreItem(store.id, id).catch(() =>
-          toast.error("Couldn't update your cart."),
+        void removeStoreItem(store.id, line.variantId, line.sizeLabel).catch(
+          () => toast.error("Couldn't update your cart."),
         );
         return;
       }
-      void updateStoreItem(store.id, id, Math.floor(quantity)).catch(() =>
-        toast.error("Couldn't update your cart."),
-      );
+      void updateStoreItem(
+        store.id,
+        line.variantId,
+        line.sizeLabel,
+        Math.floor(quantity),
+      ).catch(() => toast.error("Couldn't update your cart."));
     },
-    [removeStoreItem, store, updateStoreItem],
+    [cartLines, removeStoreItem, store, updateStoreItem],
   );
 
   const removeCartItem = useCallback(
     (id: string) => {
       if (!store) return;
-      void removeStoreItem(store.id, id).catch(() =>
-        toast.error("Couldn't remove this item."),
+      const line = cartLines.find(
+        (entry) => cartLineKey(entry.variantId, entry.sizeLabel) === id,
+      );
+      if (!line) return;
+      void removeStoreItem(store.id, line.variantId, line.sizeLabel).catch(
+        () => toast.error("Couldn't remove this item."),
       );
     },
-    [removeStoreItem, store],
+    [cartLines, removeStoreItem, store],
   );
 
   const toggleWishlist = useCallback(

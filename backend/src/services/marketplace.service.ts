@@ -27,6 +27,7 @@ import {
   getLeafSlugsForCategorySlug,
 } from "../config/categoryTaxonomy.js";
 import { embedQueryText } from "./search/embedding.service.js";
+import { effectiveSizePrices } from "../utils/sizePricing.js";
 
 const DEFAULT_LIMIT = 16;
 const MAX_LIMIT = 48;
@@ -42,6 +43,42 @@ const discountPercent = (actual: number, selling: number): number =>
   actual > selling && actual > 0
     ? Math.round(((actual - selling) / actual) * 100)
     : 0;
+
+interface CatalogSizeInventory {
+  sizeLabel: string;
+  quantity: number;
+  variantStatus: string;
+  sellingPrice?: unknown;
+  actualPrice?: unknown;
+}
+
+const mapCatalogVariantSizes = (
+  variant: { sellingPrice: unknown; actualPrice: unknown },
+  entries: CatalogSizeInventory[] | null | undefined,
+) =>
+  (entries ?? []).map((entry) => {
+    const prices = effectiveSizePrices(variant, entry);
+    return {
+      label: entry.sizeLabel,
+      quantity: Math.max(0, entry.quantity),
+      variantStatus: entry.variantStatus,
+      sellingPrice: prices.sellingPrice,
+      actualPrice: prices.actualPrice,
+    };
+  });
+
+const displayVariantPrices = (
+  variant: { sellingPrice: unknown; actualPrice: unknown },
+  entries: CatalogSizeInventory[] | null | undefined,
+): { sellingPrice: number; actualPrice: number } => {
+  if (!entries || entries.length === 0) return effectiveSizePrices(variant);
+  let best = effectiveSizePrices(variant, entries[0]);
+  for (let index = 1; index < entries.length; index += 1) {
+    const candidate = effectiveSizePrices(variant, entries[index]);
+    if (candidate.sellingPrice < best.sellingPrice) best = candidate;
+  }
+  return best;
+};
 
 export type MarketplaceSearchSort =
   | "relevance"
@@ -154,6 +191,7 @@ interface VariantRow {
   returnPeriodDays: number;
   variantStatus: string;
   inventory: { quantity: number } | null;
+  sizeInventories?: CatalogSizeInventory[];
   images: { url: string; isCover: boolean }[];
 }
 
@@ -189,8 +227,9 @@ const coverImage = (images: VariantRow["images"]): string | null => {
 };
 
 const mapVariant = (v: VariantRow) => {
-  const actual = Number(v.actualPrice);
-  const selling = Number(v.sellingPrice);
+  const prices = displayVariantPrices(v, v.sizeInventories);
+  const actual = prices.actualPrice;
+  const selling = prices.sellingPrice;
   return {
     variantId: v.id,
     sku: v.sku,
@@ -203,6 +242,7 @@ const mapVariant = (v: VariantRow) => {
     image: coverImage(v.images),
     variantStatus: v.variantStatus,
     quantity: v.inventory?.quantity ?? 0,
+    sizes: mapCatalogVariantSizes(v, v.sizeInventories),
   };
 };
 
@@ -362,6 +402,16 @@ const marketplaceGroupInclude = Prisma.validator<Prisma.ProductGroupInclude>()({
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: {
       inventory: { select: { quantity: true } },
+      sizeInventories: {
+        orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
+        select: {
+          sizeLabel: true,
+          quantity: true,
+          variantStatus: true,
+          sellingPrice: true,
+          actualPrice: true,
+        },
+      },
       images: {
         orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
         select: { url: true, isCover: true },
@@ -1002,6 +1052,9 @@ const computeSearchMarketplaceProductsFromPostgres = async (
           sku: true,
           actualPrice: true,
           sellingPrice: true,
+          sizeInventories: {
+            select: { sellingPrice: true, actualPrice: true },
+          },
         },
       },
     },
@@ -1009,20 +1062,23 @@ const computeSearchMarketplaceProductsFromPostgres = async (
 
   const scoredAll = rows
     .map((row) => {
-      const prices = row.variants
-        .map((variant) => Number(variant.sellingPrice))
+      const variantPrices = row.variants.flatMap((variant) =>
+        variant.sizeInventories.length > 0
+          ? variant.sizeInventories.map((entry) =>
+              effectiveSizePrices(variant, entry),
+            )
+          : [effectiveSizePrices(variant)],
+      );
+      const prices = variantPrices
+        .map((entry) => entry.sellingPrice)
         .filter((price) => Number.isFinite(price));
       const rowMinPrice = prices.length > 0 ? Math.min(...prices) : 0;
       const rowMaxPrice = prices.length > 0 ? Math.max(...prices) : 0;
-      const maxDiscount = row.variants.reduce((max, variant) => {
-        const actual = Number(variant.actualPrice);
-        const selling = Number(variant.sellingPrice);
-        const discount =
-          actual > selling && actual > 0
-            ? Math.round(((actual - selling) / actual) * 100)
-            : 0;
-        return Math.max(max, discount);
-      }, 0);
+      const maxDiscount = variantPrices.reduce(
+        (max, entry) =>
+          Math.max(max, discountPercent(entry.actualPrice, entry.sellingPrice)),
+        0,
+      );
       return { row, minPrice: rowMinPrice, maxPrice: rowMaxPrice, maxDiscount };
     })
     .filter((item) => !sale || item.maxDiscount > 0);
@@ -1443,6 +1499,17 @@ const homeVariantInclude = Prisma.validator<Prisma.ProductVariantInclude>()({
       store: { select: { name: true, slug: true } },
     },
   },
+  inventory: { select: { quantity: true } },
+  sizeInventories: {
+    orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
+    select: {
+      sizeLabel: true,
+      quantity: true,
+      variantStatus: true,
+      sellingPrice: true,
+      actualPrice: true,
+    },
+  },
   images: {
     orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
     select: { url: true, isCover: true },
@@ -1454,8 +1521,9 @@ type HomeVariantRow = Prisma.ProductVariantGetPayload<{
 }>;
 
 const mapHomeHighlight = (variant: HomeVariantRow) => {
-  const actual = Number(variant.actualPrice);
-  const selling = Number(variant.sellingPrice);
+  const prices = displayVariantPrices(variant, variant.sizeInventories);
+  const actual = prices.actualPrice;
+  const selling = prices.sellingPrice;
   return {
     variantId: variant.id,
     title: variant.productGroup.title,
@@ -1874,6 +1942,16 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: {
           inventory: { select: { quantity: true } },
+          sizeInventories: {
+            orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
+            select: {
+              sizeLabel: true,
+              quantity: true,
+              variantStatus: true,
+              sellingPrice: true,
+              actualPrice: true,
+            },
+          },
           images: {
             orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
             select: { url: true, isCover: true },
@@ -1886,8 +1964,9 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
   if (!group || group.variants.length === 0) return null;
 
   const variants = group.variants.map((variant) => {
-    const actual = Number(variant.actualPrice);
-    const selling = Number(variant.sellingPrice);
+    const prices = displayVariantPrices(variant, variant.sizeInventories);
+    const actual = prices.actualPrice;
+    const selling = prices.sellingPrice;
     return {
       variantId: variant.id,
       sku: variant.sku,
@@ -1900,6 +1979,7 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
       returnPeriodDays: variant.returnPeriodDays,
       variantStatus: variant.variantStatus,
       quantity: variant.inventory?.quantity ?? 0,
+      sizes: mapCatalogVariantSizes(variant, variant.sizeInventories),
       specifications: variant.specifications ?? null,
       images: mapImages(variant.images),
     };
@@ -1934,6 +2014,9 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
           select: {
             actualPrice: true,
             sellingPrice: true,
+            sizeInventories: {
+              select: { sellingPrice: true, actualPrice: true },
+            },
             images: {
               orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
               select: { url: true, isCover: true },
@@ -1969,8 +2052,14 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
 
   const related = relatedRows.map((row) => {
     const prices = row.variants
-      .map((variant) => Number(variant.sellingPrice))
-      .filter((price) => price > 0);
+      .flatMap((variant) =>
+        variant.sizeInventories.length > 0
+          ? variant.sizeInventories.map(
+              (entry) => effectiveSizePrices(variant, entry).sellingPrice,
+            )
+          : [Number(variant.sellingPrice)],
+      )
+      .filter((price) => Number.isFinite(price) && price > 0);
     const firstImage = row.variants.flatMap((variant) => variant.images)[0];
     return {
       groupId: row.id,
@@ -2070,6 +2159,13 @@ export interface StorefrontProductVariant {
   returnPeriodDays: number;
   variantStatus: string;
   quantity: number;
+  sizes: Array<{
+    label: string;
+    quantity: number;
+    variantStatus: string;
+    sellingPrice: number;
+    actualPrice: number;
+  }>;
   image: string | null;
 }
 
@@ -2125,6 +2221,16 @@ const storefrontProductInclude = Prisma.validator<Prisma.ProductGroupInclude>()(
     orderBy: [{ sellingPrice: "asc" }, { createdAt: "asc" }],
     include: {
       inventory: { select: { quantity: true } },
+      sizeInventories: {
+        orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
+        select: {
+          sizeLabel: true,
+          quantity: true,
+          variantStatus: true,
+          sellingPrice: true,
+          actualPrice: true,
+        },
+      },
       images: {
         orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
         select: { url: true, isCover: true },
@@ -2182,12 +2288,12 @@ const mapStorefrontProduct = (
   const images = (variant?.images ?? [])
     .map((image) => toHttps(image.url))
     .filter((url): url is string => Boolean(url));
-  const price = round2(Number(variant?.sellingPrice ?? 0));
-  const actual = round2(Number(variant?.actualPrice ?? 0));
 
   const variants = group.variants.map((item) => {
-    const variantPrice = round2(Number(item.sellingPrice));
-    const variantActual = round2(Number(item.actualPrice));
+    const sizes = mapCatalogVariantSizes(item, item.sizeInventories);
+    const prices = displayVariantPrices(item, item.sizeInventories);
+    const variantPrice = round2(prices.sellingPrice);
+    const variantActual = round2(prices.actualPrice);
 
     return {
       variantId: item.id,
@@ -2201,9 +2307,18 @@ const mapStorefrontProduct = (
       returnPeriodDays: item.returnPeriodDays,
       variantStatus: item.variantStatus,
       quantity: item.inventory?.quantity ?? 0,
+      sizes,
       image: coverImage(item.images),
     };
   });
+
+  const cheapest = variants.reduce<StorefrontProductVariant | null>(
+    (best, item) =>
+      !best || item.sellingPrice < best.sellingPrice ? item : best,
+    null,
+  );
+  const price = round2(cheapest?.sellingPrice ?? 0);
+  const actual = round2(cheapest?.actualPrice ?? 0);
 
   return {
     id: group.id,

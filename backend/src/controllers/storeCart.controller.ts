@@ -34,6 +34,12 @@ const requireVariantId = (req: Request): string => {
   return raw.trim();
 };
 
+const sizeLabelInput = (value: unknown): string | undefined =>
+  typeof value === "string" ? value.trim() : undefined;
+
+const sizeLabelQuery = (req: Request): string | undefined =>
+  sizeLabelInput(req.query.sizeLabel);
+
 export const getStoreCartController = async (req: Request, res: Response) => {
   const userId = requireUser(req);
   const storeId = requireParam(req, "storeId");
@@ -53,6 +59,7 @@ export const addStoreCartItemController = async (
     storeId,
     variantId,
     req.body?.quantity,
+    sizeLabelInput(req.body?.sizeLabel),
   );
   return res
     .status(200)
@@ -71,6 +78,7 @@ export const updateStoreCartItemController = async (
     storeId,
     variantId,
     req.body?.quantity,
+    sizeLabelQuery(req),
   );
   return res.status(200).json(successResponse("Store cart updated.", data));
 };
@@ -82,7 +90,12 @@ export const removeStoreCartItemController = async (
   const userId = requireUser(req);
   const storeId = requireParam(req, "storeId");
   const variantId = requireParam(req, "variantId");
-  const data = await removeStoreCartItem(userId, storeId, variantId);
+  const data = await removeStoreCartItem(
+    userId,
+    storeId,
+    variantId,
+    sizeLabelQuery(req),
+  );
   return res
     .status(200)
     .json(successResponse("Item removed from store cart.", data));

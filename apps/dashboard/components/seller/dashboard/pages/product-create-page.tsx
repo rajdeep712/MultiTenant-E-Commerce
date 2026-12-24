@@ -50,6 +50,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useDashboard } from "@/stores/dashboard-store";
+import { useUploadProgress } from "@/stores/upload-progress-store";
 import type {
   ProductCategoryOption,
   ProductGroupDetail,
@@ -59,6 +60,17 @@ import {
   generateSlug,
   getVariantPresets,
 } from "@/temp/seller-dashboard-data";
+import {
+  ProductSizeChartSection,
+  emptyProductSizeConfig,
+  isSizeVariantType,
+  type ProductSizeConfigValue,
+} from "@/components/seller/dashboard/size-chart/product-size-chart-section";
+import {
+  deriveStockStatus,
+  stockStatusLabel,
+  stockStatusTone,
+} from "@/lib/stock-status";
 
 /* ─────────────────────────── types ─────────────────────────── */
 
@@ -84,6 +96,14 @@ interface SpecSection {
   rows: SpecRow[];
 }
 
+type VariantSizeState = {
+  label: string;
+  quantity: number;
+  lowStockThreshold: number;
+  sellingPrice: number;
+  actualPrice: number;
+};
+
 interface VariantState {
   id: string;
   variantType: string;
@@ -95,6 +115,9 @@ interface VariantState {
   variantStatus: StockStatus;
   quantity: number;
   lowStockThreshold: number;
+  samePriceForSizes: boolean;
+  nestedSizeEnabled: boolean;
+  sizes: VariantSizeState[];
   images: ImageItem[];
 }
 
@@ -120,6 +143,7 @@ interface FormState {
   variantType: string;
   singleVariant: VariantState;
   variants: VariantState[];
+  sizeConfig: ProductSizeConfigValue;
 }
 
 /* ─────────────────────────── helpers ─────────────────────────── */
@@ -150,6 +174,9 @@ function createVariant(overrides: Partial<VariantState> = {}): VariantState {
     variantStatus: "IN_STOCK",
     quantity: 0,
     lowStockThreshold: 5,
+    samePriceForSizes: true,
+    nestedSizeEnabled: false,
+    sizes: [],
     images: [],
     ...overrides,
   };
@@ -161,6 +188,10 @@ function cloneVariant(source: VariantState, variantType: string): VariantState {
     id: uid(),
     variantType,
     variantValue: "",
+    nestedSizeEnabled: Boolean(
+      source.nestedSizeEnabled && !isSizeVariantType(variantType),
+    ),
+    sizes: source.sizes.map((entry) => ({ ...entry })),
     specifications: source.specifications.map((section) => ({
       id: uid(),
       name: section.name,
@@ -240,6 +271,7 @@ const initialForm: FormState = {
   variantType: "",
   singleVariant: createVariant(),
   variants: [],
+  sizeConfig: { ...emptyProductSizeConfig },
 };
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -260,6 +292,7 @@ export function ProductCreatePage() {
   const [options, setOptions] = useState<ProductOptions>({
     categories: [],
     brands: [],
+    popularBrands: [],
     store: null,
   });
   const [optionsLoading, setOptionsLoading] = useState(true);
@@ -272,6 +305,30 @@ export function ProductCreatePage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [targetGroupId, setTargetGroupId] = useState<string | null>(null);
   const [groupTitle, setGroupTitle] = useState<string | null>(null);
+  const [topActionsVisible, setTopActionsVisible] = useState(true);
+  const [bottomActionsVisible, setBottomActionsVisible] = useState(false);
+  const topActionsRef = useRef<HTMLDivElement | null>(null);
+  const bottomActionsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const visible = entry.isIntersecting;
+          if (entry.target === topActionsRef.current) {
+            setTopActionsVisible(visible);
+          } else if (entry.target === bottomActionsRef.current) {
+            setBottomActionsVisible(visible);
+          }
+        }
+      },
+      { threshold: 0.1 },
+    );
+    if (topActionsRef.current) observer.observe(topActionsRef.current);
+    if (bottomActionsRef.current) observer.observe(bottomActionsRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   // Duplicate from the products page: /products/new?groupId=<id>
   useEffect(() => {
@@ -286,6 +343,7 @@ export function ProductCreatePage() {
       .then((response) => {
         if (!active) return;
         const group = response.data.data as ProductGroupDetail;
+        const copiedConfig = group.sizeConfig;
         setGroupTitle(group.title);
         setForm((current) => ({
           ...current,
@@ -301,7 +359,23 @@ export function ProductCreatePage() {
           warranty: warrantyRowsFrom(group.warranty),
           hasVariants: true,
           variantType: group.variantType || current.variantType,
-          variants: [createVariant({ variantType: group.variantType || "" })],
+          variants: [
+            createVariant({
+              variantType: group.variantType || "",
+              nestedSizeEnabled: Boolean(
+                copiedConfig?.nestedSizeEnabled &&
+                  !isSizeVariantType(group.variantType),
+              ),
+            }),
+          ],
+          sizeConfig: copiedConfig
+            ? {
+                useSizeChart: copiedConfig.useSizeChart,
+                chartId: copiedConfig.chartId ?? "",
+                selectedSizes: copiedConfig.selectedSizes ?? [],
+                subtype: copiedConfig.subtype ?? "",
+              }
+            : { ...emptyProductSizeConfig },
         }));
         setActiveVariantIdx(0);
       })
@@ -354,6 +428,111 @@ export function ProductCreatePage() {
         i === index ? { ...variant, ...patch } : variant,
       ),
     }));
+
+  const updateSizeConfig = (patch: Partial<ProductSizeConfigValue>) =>
+    setForm((current) => ({
+      ...current,
+      sizeConfig: { ...current.sizeConfig, ...patch },
+    }));
+
+  const handleCategoryChange = (categoryId: string) => {
+    setForm((current) => ({
+      ...current,
+      categoryId,
+      sizeConfig: { ...emptyProductSizeConfig },
+      singleVariant: {
+        ...current.singleVariant,
+        nestedSizeEnabled: false,
+        sizes: [],
+      },
+      variants: current.variants.map((variant) => ({
+        ...variant,
+        nestedSizeEnabled: false,
+        sizes: [],
+      })),
+    }));
+  };
+
+  const brandOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const values = [
+      ...(options.popularBrands ?? []),
+      ...options.brands,
+      ...(form.brand.trim() ? [form.brand.trim()] : []),
+    ];
+    return values
+      .filter((brand) => {
+        const key = brand.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((brand) => ({ value: brand, label: brand }));
+  }, [options.popularBrands, options.brands, form.brand]);
+
+  const selectedSizesKey = form.sizeConfig.selectedSizes.join("|");
+  const nestedFlagsKey = [form.singleVariant, ...form.variants]
+    .map((variant) => (variant.nestedSizeEnabled ? "1" : "0"))
+    .join("|");
+
+  useEffect(() => {
+    setForm((current) => {
+      const labels = current.sizeConfig.selectedSizes;
+      let changed = false;
+
+      const syncVariant = (variant: VariantState): VariantState => {
+        const active = Boolean(
+          current.sizeConfig.useSizeChart &&
+            variant.nestedSizeEnabled &&
+            !isSizeVariantType(current.variantType || variant.variantType),
+        );
+        if (!active) {
+          if (variant.sizes.length === 0) return variant;
+          changed = true;
+          return { ...variant, sizes: [] };
+        }
+        const existing = new Map(
+          variant.sizes.map((entry) => [entry.label, entry]),
+        );
+        const sizes = labels.map((label) => {
+          const previous = existing.get(label);
+          return previous
+            ? { ...previous, label }
+            : {
+                label,
+                quantity: 0,
+                lowStockThreshold: Number(variant.lowStockThreshold) || 0,
+                sellingPrice: Number(variant.sellingPrice) || 0,
+                actualPrice: Number(variant.actualPrice) || 0,
+              };
+        });
+        const quantity = sizes.reduce(
+          (sum, entry) => sum + (Number(entry.quantity) || 0),
+          0,
+        );
+        const same =
+          quantity === variant.quantity &&
+          sizes.length === variant.sizes.length &&
+          sizes.every((entry, index) => {
+            const previous = variant.sizes[index];
+            return (
+              previous &&
+              previous.label === entry.label &&
+              previous.quantity === entry.quantity &&
+              previous.lowStockThreshold === entry.lowStockThreshold
+            );
+          });
+        if (same) return variant;
+        changed = true;
+        return { ...variant, sizes, quantity };
+      };
+
+      const singleVariant = syncVariant(current.singleVariant);
+      const variants = current.variants.map(syncVariant);
+      if (!changed) return current;
+      return { ...current, singleVariant, variants };
+    });
+  }, [selectedSizesKey, nestedFlagsKey]);
 
   const categoryGroups = useMemo(() => {
     const groups = new Map<string, ProductCategoryOption[]>();
@@ -448,7 +627,13 @@ export function ProductCreatePage() {
     setForm((current) => ({
       ...current,
       variantType: type,
-      variants: current.variants.map((variant) => ({ ...variant, variantType: type })),
+      variants: current.variants.map((variant) => ({
+        ...variant,
+        variantType: type,
+        ...(isSizeVariantType(type)
+          ? { nestedSizeEnabled: false, sizes: [] }
+          : {}),
+      })),
     }));
   };
 
@@ -459,7 +644,20 @@ export function ProductCreatePage() {
       return next;
     });
     if (!enabled) {
-      update({ hasVariants: false });
+      update({
+        hasVariants: false,
+        sizeConfig: { ...emptyProductSizeConfig },
+        singleVariant: {
+          ...form.singleVariant,
+          nestedSizeEnabled: false,
+          sizes: [],
+        },
+        variants: form.variants.map((variant) => ({
+          ...variant,
+          nestedSizeEnabled: false,
+          sizes: [],
+        })),
+      });
       return;
     }
 
@@ -516,7 +714,38 @@ export function ProductCreatePage() {
       if (variant.images.length > 5) {
         next[`${prefix}images`] = "Use at most 5 images.";
       }
+      const nestedActive = Boolean(
+        form.sizeConfig.useSizeChart &&
+          variant.nestedSizeEnabled &&
+          !isSizeVariantType(form.variantType),
+      );
+      if (nestedActive) {
+        if (
+          variant.sizes.some(
+            (entry) => !Number(entry.sellingPrice) || entry.sellingPrice <= 0,
+          )
+        ) {
+          next[`${prefix}sizes`] =
+            "Add a selling price for every selected size.";
+        } else if (
+          variant.sizes.some(
+            (entry) =>
+              entry.actualPrice > 0 && entry.actualPrice < entry.sellingPrice,
+          )
+        ) {
+          next[`${prefix}sizes`] =
+            "Size MRP must be at least the size selling price.";
+        }
+      }
     });
+
+    if (form.hasVariants && form.sizeConfig.useSizeChart) {
+      if (!form.sizeConfig.chartId) {
+        next.sizeChart = "Select a size chart.";
+      } else if (form.sizeConfig.selectedSizes.length === 0) {
+        next.sizeChart = "Select at least one available size.";
+      }
+    }
 
     if (form.hasVariants) {
       const values = form.variants.map((variant) =>
@@ -528,6 +757,23 @@ export function ProductCreatePage() {
     }
 
     return next;
+  };
+
+  // Re-check on blur so a corrected field stops showing its error ring.
+  const revalidateOnBlur = () => {
+    setErrors((current) => {
+      if (Object.keys(current).length === 0) return current;
+      const nextFound = validate();
+      const next = { ...current };
+      let changed = false;
+      for (const key of Object.keys(current)) {
+        if (!nextFound[key]) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
   };
 
   const buildPayload = (status: "DRAFT" | "PUBLISHED") => {
@@ -545,21 +791,65 @@ export function ProductCreatePage() {
       return specs;
     };
 
-    const toVariant = (variant: VariantState) => ({
-      variantType: form.variantType.trim(),
-      variantValue: variant.variantValue.trim(),
-      name: `${form.title.trim()}${
-        variant.variantValue.trim() ? ` - ${variant.variantValue.trim()}` : ""
-      }`,
-      actualPrice: Number(variant.actualPrice) || 0,
-      sellingPrice: Number(variant.sellingPrice) || 0,
-      returnPeriodDays: variant.returnPeriodDays,
-      specifications: toSpecs(variant),
-      variantStatus: variant.variantStatus,
-      quantity: Number(variant.quantity) || 0,
-      lowStockThreshold: Number(variant.lowStockThreshold) || 0,
-      imageCount: variant.images.length,
-    });
+    const allVariants = form.hasVariants
+      ? form.variants
+      : [form.singleVariant];
+    const resolveNested = (variant: VariantState) =>
+      Boolean(
+        form.hasVariants &&
+          form.sizeConfig.useSizeChart &&
+          variant.nestedSizeEnabled &&
+          !isSizeVariantType(form.variantType || variant.variantType),
+      );
+    const nestedSizesEnabled = allVariants.some(resolveNested);
+
+    const toVariant = (variant: VariantState) => {
+      const variantNested = resolveNested(variant);
+      return {
+        variantType: (form.variantType || variant.variantType).trim(),
+        variantValue: variant.variantValue.trim(),
+        name: `${form.title.trim()}${
+          variant.variantValue.trim() ? ` - ${variant.variantValue.trim()}` : ""
+        }`,
+        actualPrice: Number(variant.actualPrice) || 0,
+        sellingPrice: Number(variant.sellingPrice) || 0,
+        returnPeriodDays: variant.returnPeriodDays,
+        specifications: toSpecs(variant),
+        nestedSizeEnabled: variantNested,
+        quantity: variantNested
+          ? variant.sizes.reduce(
+              (sum, entry) => sum + (Number(entry.quantity) || 0),
+              0,
+            )
+          : Number(variant.quantity) || 0,
+        lowStockThreshold: Number(variant.lowStockThreshold) || 0,
+        ...(variantNested
+          ? {
+              sizes: variant.sizes.map((entry) => ({
+                label: entry.label,
+                quantity: Number(entry.quantity) || 0,
+                lowStockThreshold: Number(entry.lowStockThreshold) || 0,
+                sellingPrice: Number(entry.sellingPrice) || 0,
+                actualPrice: Number(entry.actualPrice) || 0,
+              })),
+            }
+          : {}),
+        imageCount: variant.images.length,
+      };
+    };
+
+    const sizeConfig =
+      form.hasVariants && form.sizeConfig.useSizeChart
+      ? {
+          useSizeChart: true,
+          chartId: form.sizeConfig.chartId,
+          selectedSizes: form.sizeConfig.selectedSizes,
+          nestedSizeEnabled: nestedSizesEnabled,
+          ...(form.sizeConfig.subtype
+            ? { subtype: form.sizeConfig.subtype }
+            : {}),
+        }
+      : undefined;
 
     const manufacturer: Record<string, Record<string, string>> = {};
     form.manufacturer
@@ -588,6 +878,7 @@ export function ProductCreatePage() {
       warranty,
       hasVariants: form.hasVariants,
       status,
+      ...(sizeConfig ? { sizeConfig } : {}),
       ...(targetGroupId ? { groupId: targetGroupId } : {}),
       ...(form.hasVariants
         ? { variants: form.variants.map(toVariant) }
@@ -613,6 +904,17 @@ export function ProductCreatePage() {
 
     setSaving(status);
 
+    const uploadProgress = useUploadProgress.getState();
+    const hasFiles = (form.hasVariants
+      ? form.variants
+      : [form.singleVariant]
+    ).some((variant) => variant.images.some((image) => image.file));
+    if (hasFiles) {
+      uploadProgress.start(
+        status === "PUBLISHED" ? "Publishing product" : "Saving draft",
+      );
+    }
+
     try {
       const payload = buildPayload(status);
       const uploadVariants = form.hasVariants
@@ -630,7 +932,14 @@ export function ProductCreatePage() {
 
       await api.post("/dashboard/products", body, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (event) => {
+          if (!event.total) return;
+          uploadProgress.setProgress(
+            Math.round((event.loaded / event.total) * 90),
+          );
+        },
       });
+      if (hasFiles) uploadProgress.finish();
 
       toast.success(
         status === "PUBLISHED"
@@ -640,6 +949,7 @@ export function ProductCreatePage() {
       router.push("/products");
       router.refresh();
     } catch (error) {
+      if (hasFiles) uploadProgress.finish();
       toast.error(
         getErrorMessage(error, "Could not save the product. Please try again."),
       );
@@ -651,8 +961,75 @@ export function ProductCreatePage() {
     ? Math.min(activeVariantIdx, Math.max(form.variants.length - 1, 0))
     : -1;
 
+  const renderSizeChartSection = (
+    variant: VariantState,
+    onNestedChange: (enabled: boolean) => void,
+  ) => {
+    if (!form.hasVariants) return null;
+    return (
+    <div data-invalid={Boolean(errors.sizeChart)}>
+      <ProductSizeChartSection
+        categoryId={form.categoryId}
+        categoryLabel={categoryLabel}
+        brand={form.brand}
+        value={form.sizeConfig}
+        onChange={updateSizeConfig}
+        nestedSizeEnabled={Boolean(
+          variant.nestedSizeEnabled &&
+            !isSizeVariantType(form.variantType || variant.variantType),
+        )}
+        onNestedSizeEnabledChange={onNestedChange}
+        variantType={form.variantType || variant.variantType}
+      />
+      {errors.sizeChart && (
+        <p className="mt-1.5 text-[11px] font-medium text-destructive">
+          {errors.sizeChart}
+        </p>
+      )}
+    </div>
+    );
+  };
+
+  const renderActionButtons = () => (
+    <>
+      <button
+        type="button"
+        onClick={() => handleSave("DRAFT")}
+        disabled={saving !== null}
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {saving === "DRAFT" ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Save className="h-3.5 w-3.5" />
+        )}
+        {saving === "DRAFT" ? "Saving..." : "Save Draft"}
+      </button>
+      <button
+        type="button"
+        onClick={() => handleSave("PUBLISHED")}
+        disabled={saving !== null}
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {saving === "PUBLISHED" ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Plus className="h-3.5 w-3.5" />
+        )}
+        {saving === "PUBLISHED" ? "Publishing..." : "Publish Product"}
+      </button>
+    </>
+  );
+
   return (
-    <div className="space-y-6 pb-12">
+    <div
+      className="space-y-6 pb-12"
+      onBlurCapture={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (next && event.currentTarget.contains(next)) return;
+        revalidateOnBlur();
+      }}
+    >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <Link
@@ -674,33 +1051,8 @@ export function ProductCreatePage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleSave("DRAFT")}
-            disabled={saving !== null}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {saving === "DRAFT" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Save className="h-3.5 w-3.5" />
-            )}
-            {saving === "DRAFT" ? "Saving..." : "Save Draft"}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSave("PUBLISHED")}
-            disabled={saving !== null}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {saving === "PUBLISHED" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Plus className="h-3.5 w-3.5" />
-            )}
-            {saving === "PUBLISHED" ? "Publishing..." : "Publish Product"}
-          </button>
+        <div ref={topActionsRef} className="flex items-center gap-2">
+          {renderActionButtons()}
         </div>
       </div>
 
@@ -762,19 +1114,12 @@ export function ProductCreatePage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Brand" error={errors.brand} required>
-                <input
-                  type="text"
-                  list="marketly-brand-list"
+                <BrandSelect
                   value={form.brand}
-                  onChange={(event) => update({ brand: event.target.value })}
-                  placeholder="Brand name"
-                  className={cn(inputClass, errors.brand && "border-destructive")}
+                  options={brandOptions}
+                  loading={optionsLoading}
+                  onChange={(value) => update({ brand: value })}
                 />
-                <datalist id="marketly-brand-list">
-                  {options.brands.map((brand) => (
-                    <option key={brand} value={brand} />
-                  ))}
-                </datalist>
               </Field>
 
               <Field label="Category" error={errors.categoryId} required>
@@ -782,7 +1127,7 @@ export function ProductCreatePage() {
                   value={form.categoryId}
                   groups={categoryGroups}
                   loading={optionsLoading}
-                  onChange={(value) => update({ categoryId: value })}
+                  onChange={handleCategoryChange}
                 />
               </Field>
             </div>
@@ -977,8 +1322,8 @@ export function ProductCreatePage() {
                             className={cn(
                               "cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition",
                               form.variantType === type
-                                ? "border-accent bg-accent/15 text-accent-foreground"
-                                : "border-border bg-card text-foreground hover:border-accent/50 hover:bg-muted",
+                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                : "border-border bg-card text-foreground hover:border-primary/50 hover:bg-muted",
                             )}
                           >
                             {type}
@@ -1049,6 +1394,14 @@ export function ProductCreatePage() {
               errorPrefix="single-"
               onDuplicate={undefined}
               onRemove={undefined}
+              nestedSizeEnabled={Boolean(
+                form.singleVariant.nestedSizeEnabled &&
+                  !isSizeVariantType(form.singleVariant.variantType),
+              )}
+              sizeChart={renderSizeChartSection(
+                form.singleVariant,
+                (enabled) => updateSingle({ nestedSizeEnabled: enabled }),
+              )}
             />
           )}
 
@@ -1143,6 +1496,22 @@ export function ProductCreatePage() {
                             ? () => removeVariant(selectedVariantIndex)
                             : undefined
                         }
+                        nestedSizeEnabled={Boolean(
+                          form.variants[selectedVariantIndex]
+                            ?.nestedSizeEnabled &&
+                            !isSizeVariantType(
+                              form.variantType ||
+                                form.variants[selectedVariantIndex]
+                                  ?.variantType,
+                            ),
+                        )}
+                        sizeChart={renderSizeChartSection(
+                          form.variants[selectedVariantIndex]!,
+                          (enabled) =>
+                            updateVariant(selectedVariantIndex, {
+                              nestedSizeEnabled: enabled,
+                            }),
+                        )}
                       />
                     </div>
                   )}
@@ -1196,8 +1565,23 @@ export function ProductCreatePage() {
                 </div>
               </CardContent>
             </Card>
+
+            {!topActionsVisible && !bottomActionsVisible && (
+              <Card className="border-border shadow-sm">
+                <CardContent className="flex flex-col gap-2 p-3">
+                  {renderActionButtons()}
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
+      </div>
+
+      <div
+        ref={bottomActionsRef}
+        className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4"
+      >
+        {renderActionButtons()}
       </div>
     </div>
   );
@@ -1230,7 +1614,9 @@ function MarketplacePreview({
 
   const shownImage = images[activeImage] ?? cover;
   const inStock =
-    (variant?.quantity ?? 0) > 0 && variant?.variantStatus !== "OUT_OF_STOCK";
+    Boolean(variant) &&
+    deriveStockStatus(variant!.quantity, variant!.lowStockThreshold) !==
+      "OUT_OF_STOCK";
   const specPreview = useMemo(() => {
     const rows: { key: string; value: string }[] = [];
     for (const section of variant?.specifications ?? []) {
@@ -1438,6 +1824,8 @@ function VariantEditor({
   errorPrefix,
   onDuplicate,
   onRemove,
+  nestedSizeEnabled = false,
+  sizeChart,
 }: {
   data: VariantState;
   title: string;
@@ -1447,9 +1835,62 @@ function VariantEditor({
   errorPrefix: string;
   onDuplicate?: () => void;
   onRemove?: () => void;
+  nestedSizeEnabled?: boolean;
+  sizeChart?: React.ReactNode;
 }) {
   const priceError = errors[`${errorPrefix}price`];
   const valueError = errors[`${errorPrefix}value`];
+  const sizesError = errors[`${errorPrefix}sizes`];
+  const derivedStatus = deriveStockStatus(
+    data.quantity,
+    data.lowStockThreshold,
+  );
+
+  const updateSizeRow = (
+    label: string,
+    patch: Partial<VariantSizeState>,
+  ) => {
+    const sizes = data.sizes.map((entry) =>
+      entry.label === label ? { ...entry, ...patch } : entry,
+    );
+    const editsPrice = "sellingPrice" in patch || "actualPrice" in patch;
+    onChange({
+      sizes,
+      quantity: sizes.reduce(
+        (sum, entry) => sum + (Number(entry.quantity) || 0),
+        0,
+      ),
+      ...(editsPrice ? { samePriceForSizes: false } : {}),
+    });
+  };
+
+  const updateVariantPrice = (
+    patch: Partial<Pick<VariantState, "sellingPrice" | "actualPrice">>,
+  ) => {
+    onChange({
+      ...patch,
+      ...(data.samePriceForSizes
+        ? {
+            sizes: data.sizes.map((entry) => ({ ...entry, ...patch })),
+          }
+        : {}),
+    });
+  };
+
+  const setSamePriceForSizes = (checked: boolean) => {
+    onChange({
+      samePriceForSizes: checked,
+      ...(checked
+        ? {
+            sizes: data.sizes.map((entry) => ({
+              ...entry,
+              sellingPrice: data.sellingPrice,
+              actualPrice: data.actualPrice,
+            })),
+          }
+        : {}),
+    });
+  };
 
   return (
     <div className="space-y-5">
@@ -1463,7 +1904,7 @@ function VariantEditor({
             <span className="text-[11px] text-muted-foreground">
               Variant type
             </span>
-            <Badge className="bg-accent/10 text-[10px] text-accent">
+            <Badge className="bg-primary/10 text-[10px] text-primary">
               {variantType}
             </Badge>
           </div>
@@ -1520,7 +1961,9 @@ function VariantEditor({
               min="0"
               value={data.actualPrice || ""}
               onChange={(event) =>
-                onChange({ actualPrice: Number(event.target.value) || 0 })
+                updateVariantPrice({
+                  actualPrice: Number(event.target.value) || 0,
+                })
               }
               placeholder="e.g. 4999"
               className={inputClass}
@@ -1532,7 +1975,9 @@ function VariantEditor({
               min="0"
               value={data.sellingPrice || ""}
               onChange={(event) =>
-                onChange({ sellingPrice: Number(event.target.value) || 0 })
+                updateVariantPrice({
+                  sellingPrice: Number(event.target.value) || 0,
+                })
               }
               placeholder="e.g. 3999"
               className={cn(inputClass, priceError && "border-destructive")}
@@ -1591,6 +2036,8 @@ function VariantEditor({
         </Field>
       </Section>
 
+      {sizeChart}
+
       <Section
         icon={Boxes}
         title="Inventory"
@@ -1608,43 +2055,73 @@ function VariantEditor({
             </div>
           </Field>
 
-          <Field label="Stock status">
-            <div className="relative">
-              <select
-                value={data.variantStatus}
-                onChange={(event) =>
-                  onChange({
-                    variantStatus: event.target.value as StockStatus,
-                  })
-                }
-                className={cn(
-                  inputClass,
-                  "cursor-pointer appearance-none bg-background pr-9",
-                )}
-              >
-                <option value="IN_STOCK">In stock</option>
-                <option value="LOW_STOCK">Low stock</option>
-                <option value="OUT_OF_STOCK">Out of stock</option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Field
+            label="Stock status"
+            hint="Calculated automatically from stock levels."
+          >
+            <div
+              aria-readonly="true"
+              className="flex cursor-not-allowed items-center justify-between rounded-xl border border-border bg-muted/50 px-3.5 py-2.5"
+            >
+              <span className="flex items-center gap-2 text-xs font-medium text-foreground">
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    derivedStatus === "IN_STOCK"
+                      ? "bg-emerald-500"
+                      : derivedStatus === "LOW_STOCK"
+                        ? "bg-amber-500"
+                        : "bg-destructive",
+                  )}
+                />
+                {stockStatusLabel[derivedStatus]}
+              </span>
+              <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                Auto
+              </span>
             </div>
           </Field>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Quantity">
-            <input
-              type="number"
-              min="0"
-              value={data.quantity || ""}
-              onChange={(event) =>
-                onChange({ quantity: Number(event.target.value) || 0 })
-              }
-              placeholder="0"
-              className={inputClass}
-            />
+          <Field
+            label="Quantity"
+            hint={
+              nestedSizeEnabled
+                ? "Calculated from the size quantities below."
+                : undefined
+            }
+          >
+            {nestedSizeEnabled ? (
+              <div className="flex cursor-not-allowed items-center justify-between rounded-xl border border-border bg-muted/50 px-3.5 py-2.5">
+                <span className="text-sm font-semibold text-foreground">
+                  {data.quantity}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  Sum of sizes
+                </span>
+              </div>
+            ) : (
+              <input
+                type="number"
+                min="0"
+                value={data.quantity || ""}
+                onChange={(event) =>
+                  onChange({ quantity: Number(event.target.value) || 0 })
+                }
+                placeholder="0"
+                className={inputClass}
+              />
+            )}
           </Field>
-          <Field label="Low stock alert">
+          <Field
+            label="Low stock alert"
+            hint={
+              nestedSizeEnabled
+                ? "Used as the default alert level for newly added sizes."
+                : undefined
+            }
+          >
             <input
               type="number"
               min="0"
@@ -1657,6 +2134,147 @@ function VariantEditor({
             />
           </Field>
         </div>
+
+        {nestedSizeEnabled && (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-semibold text-foreground">
+                Size-level stock
+              </p>
+              <Badge
+                variant="secondary"
+                className="bg-primary/10 text-[9px] font-semibold uppercase tracking-wide text-primary"
+              >
+                Nested
+              </Badge>
+              <p className="text-[11px] text-muted-foreground">
+                Each selected size has its own price, quantity, and status.
+              </p>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={data.samePriceForSizes}
+                onChange={(event) =>
+                  setSamePriceForSizes(event.target.checked)
+                }
+                className="mt-0.5 h-4 w-4 cursor-pointer accent-primary"
+              />
+              <span>
+                <span className="block text-xs font-medium text-foreground">
+                  Same price for all sizes
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  Copies the variant selling price and MRP to every selected
+                  size. Editing a size price turns this off.
+                </span>
+              </span>
+            </label>
+
+            {sizesError && (
+              <p className="text-xs text-destructive">{sizesError}</p>
+            )}
+
+            {data.sizes.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-3 text-[11px] text-muted-foreground">
+                Select available sizes in the Size Chart section to add
+                size-level stock.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-border">
+                <div className="min-w-[800px]">
+                  <div className="grid grid-cols-[minmax(100px,1fr)_120px_120px_110px_140px_120px] gap-2 border-b border-border bg-muted/40 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span>Size</span>
+                    <span>Selling price</span>
+                    <span>MRP</span>
+                    <span>Quantity</span>
+                    <span>Low stock alert</span>
+                    <span>Status</span>
+                  </div>
+                  {data.sizes.map((entry) => {
+                    const sizeStatus = deriveStockStatus(
+                      entry.quantity,
+                      entry.lowStockThreshold,
+                    );
+                    return (
+                      <div
+                        key={entry.label}
+                        className="grid grid-cols-[minmax(100px,1fr)_120px_120px_110px_140px_120px] items-center gap-2 border-b border-border/60 px-3 py-2 last:border-b-0"
+                      >
+                        <span className="truncate text-xs font-medium text-foreground">
+                          {entry.label}
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={entry.sellingPrice || ""}
+                          onChange={(event) =>
+                            updateSizeRow(entry.label, {
+                              sellingPrice: Number(event.target.value) || 0,
+                            })
+                          }
+                          placeholder="0"
+                          aria-label={`${entry.label} selling price`}
+                          className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          value={entry.actualPrice || ""}
+                          onChange={(event) =>
+                            updateSizeRow(entry.label, {
+                              actualPrice: Number(event.target.value) || 0,
+                            })
+                          }
+                          placeholder="0"
+                          aria-label={`${entry.label} MRP`}
+                          className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          value={entry.quantity || ""}
+                          onChange={(event) =>
+                            updateSizeRow(entry.label, {
+                              quantity: Number(event.target.value) || 0,
+                            })
+                          }
+                          placeholder="0"
+                          aria-label={`${entry.label} quantity`}
+                          className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          value={entry.lowStockThreshold || ""}
+                          onChange={(event) =>
+                            updateSizeRow(entry.label, {
+                              lowStockThreshold:
+                                Number(event.target.value) || 0,
+                            })
+                          }
+                          placeholder="5"
+                          aria-label={`${entry.label} low stock alert`}
+                          className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary"
+                        />
+                        <span
+                          aria-readonly="true"
+                          className={cn(
+                            "inline-flex w-fit cursor-not-allowed items-center rounded-full px-2 py-0.5 text-[10px] font-medium",
+                            stockStatusTone[sizeStatus],
+                          )}
+                        >
+                          {stockStatusLabel[sizeStatus]}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Section>
 
       <Section
@@ -2241,6 +2859,160 @@ function CategorySelect({
                   ))}
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BrandSelect({
+  value,
+  options,
+  loading,
+  onChange,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  loading: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOutside = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) {
+        setOpen(false);
+        setSearch("");
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, []);
+
+  const query = search.trim().toLowerCase();
+  const filtered = query
+    ? options.filter((option) => option.label.toLowerCase().includes(query))
+    : options;
+  const trimmed = search.trim();
+  const exact = options.find(
+    (option) => option.label.toLowerCase() === query,
+  );
+  const showCustom = trimmed.length > 0 && !exact;
+
+  const select = (next: string) => {
+    onChange(next);
+    setOpen(false);
+    setSearch("");
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => !loading && setOpen((current) => !current)}
+        disabled={loading}
+        className={cn(
+          inputClass,
+          "flex cursor-pointer items-center justify-between text-left disabled:cursor-not-allowed",
+          open && "border-accent ring-2 ring-accent/15",
+        )}
+      >
+        {loading ? (
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Loading brands...
+          </span>
+        ) : (
+          <span
+            className={cn(
+              "truncate",
+              value ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {value || "Select a brand"}
+          </span>
+        )}
+        <ChevronDown
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute z-50 mt-1 flex max-h-80 w-full flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-xl shadow-black/5 dark:shadow-black/30">
+          <div className="flex items-center gap-2 border-b border-border bg-muted/30 px-3 py-2">
+            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  if (exact) select(exact.value);
+                  else if (showCustom) select(trimmed);
+                }
+                if (event.key === "Escape") {
+                  setOpen(false);
+                  setSearch("");
+                }
+              }}
+              placeholder="Search or type a new brand..."
+              autoFocus
+              className="w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="cursor-pointer text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {filtered.length === 0 && !showCustom ? (
+              <p className="px-4 py-6 text-center text-xs text-muted-foreground">
+                No brands found
+              </p>
+            ) : (
+              filtered.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => select(option.value)}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-left text-xs transition",
+                    value === option.value
+                      ? "bg-accent/10 font-medium text-accent-foreground"
+                      : "text-foreground hover:bg-muted",
+                  )}
+                >
+                  {value === option.value && <Check className="h-3 w-3" />}
+                  {option.label}
+                </button>
+              ))
+            )}
+            {showCustom && (
+              <button
+                type="button"
+                onClick={() => select(trimmed)}
+                className="flex w-full cursor-pointer items-center gap-1.5 border-t border-border px-3 py-2 text-left text-xs text-foreground transition hover:bg-muted"
+              >
+                <Plus className="h-3 w-3 shrink-0" />
+                <span className="truncate">Use “{trimmed}”</span>
+                <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                  New brand
+                </span>
+              </button>
             )}
           </div>
         </div>

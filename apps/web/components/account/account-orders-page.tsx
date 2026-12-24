@@ -38,6 +38,7 @@ interface BuyerOrderItem {
   id: string;
   name: string;
   variantName: string | null;
+  sizeLabel: string | null;
   image: string | null;
   quantity: number;
   total: number;
@@ -462,6 +463,17 @@ export function AccountOrdersPage() {
                                   <p className="max-w-[180px] truncate text-[11px] font-medium">
                                     {item.name}
                                   </p>
+                                  {(item.variantName || item.sizeLabel) && (
+                                    <p className="max-w-[180px] truncate text-[10px] text-muted-foreground">
+                                      {item.variantName}
+                                      {item.variantName && item.sizeLabel
+                                        ? " · "
+                                        : ""}
+                                      {item.sizeLabel
+                                        ? `Size: ${item.sizeLabel}`
+                                        : ""}
+                                    </p>
+                                  )}
                                   <p className="text-[10px] text-muted-foreground">
                                     Qty {item.quantity} · {formatINR(item.total)}
                                   </p>

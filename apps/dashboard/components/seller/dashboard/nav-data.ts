@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, ClipboardList, Users, Package, Palette, BarChart3,
   Megaphone, Wallet, Truck, ShieldCheck, Settings, Puzzle, Sparkles,
-  CircleHelp, BookOpen, MessageSquare, Store, type LucideIcon,
+  CircleHelp, BookOpen, MessageSquare, Store, Ruler, type LucideIcon,
 } from "lucide-react";
 
 export interface SimpleNavItem {
@@ -38,6 +38,7 @@ export const collapsibleNavGroups: CollapsibleNavGroup[] = [
     icon: Package, label: "Products",
     items: [
       { label: "All Products", path: "/products" },
+      { label: "Size Charts", path: "/products/size-charts" },
       { label: "Categories", path: "/products/categories" },
       { label: "Inventory", path: "/inventory" },
       { label: "Brands", path: "/brands" },

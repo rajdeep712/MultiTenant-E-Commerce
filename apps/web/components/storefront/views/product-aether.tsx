@@ -151,13 +151,15 @@ function AetherProductDetail({
     <>
       <ProductDetailsView
         product={product}
+        productSlug={productSlug}
         relatedProducts={relatedProducts}
         wishlistIds={ctx.wishlistIds}
         onBack={ctx.goShop}
-        onAddToCart={(p, quantity, selectedVariants, variantId) =>
+        onAddToCart={(p, quantity, selectedVariants, variantId, sizeLabel) =>
           ctx.addToCart(p as RenderAetherProduct, quantity, {
             selectedVariants,
             variantId,
+            sizeLabel,
           })
         }
         onToggleWishlist={(p, event) =>

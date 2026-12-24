@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Ruler,
   ShieldCheck,
   ShoppingBag,
   Star,
@@ -22,7 +23,10 @@ import { MarketplaceNavigation } from "./marketplace-navigation";
 import { ProductDetailSkeleton } from "./marketplace-skeleton";
 import { StoreBanner } from "./store-banner";
 import { Button } from "@/components/ui/button";
-import { useMarketplaceProduct } from "@/hooks/use-marketplace";
+import {
+  useMarketplaceProduct,
+  useProductSizeGuide,
+} from "@/hooks/use-marketplace";
 import { useProductReviews } from "@/hooks/use-product-reviews";
 import { useWishlistToggle } from "@/hooks/use-wishlist-toggle";
 import { useCartStore } from "@/stores/cart-store";
@@ -31,8 +35,13 @@ import { trackEvent } from "@/lib/analytics";
 import { trackCategoryClick } from "@/lib/category-track";
 import { ReviewDialog } from "./review-dialog";
 import { ReviewsSection } from "./reviews-section";
+import {
+  SizeGuideDialog,
+  useSizeGuideSelection,
+} from "./size-guide-dialog";
 import { cn } from "@/lib/utils";
 import { formatINR, toHttps } from "@/lib/format";
+import { effectiveSizePrices } from "@/lib/size-price";
 import type { ProductReviewsPage } from "@/lib/review-types";
 import type {
   MarketplaceProductDetail,
@@ -368,15 +377,40 @@ function PurchasePanel({
   );
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [titleExpanded, setTitleExpanded] = useState(false);
   const [titleOverflowing, setTitleOverflowing] = useState(false);
   const [titleEl, setTitleEl] = useState<HTMLElement | null>(null);
   const addItem = useCartStore((s) => s.addItem);
+  const sizeGuide = useProductSizeGuide(detail.slug);
+  const guideSelection = useSizeGuideSelection(
+    sizeGuide.data,
+    variant?.variantId,
+  );
+  const selectedSize = guideSelection.nestedEnabled
+    ? guideSelection.selectedSize
+    : null;
+  const activePrices = effectiveSizePrices(variant, selectedSize);
 
-  const inStock =
+  const parentInStock =
     variant != null &&
     variant.variantStatus !== "OUT_OF_STOCK" &&
     variant.quantity > 0;
+  const nestedStockMissing =
+    guideSelection.nestedEnabled && !guideSelection.selectedStock?.available;
+  const inStock = parentInStock && !nestedStockMissing;
+  const maxQuantity = guideSelection.nestedEnabled
+    ? Math.min(
+        guideSelection.selectedStock?.quantity ?? 0,
+        variant?.quantity ?? 0,
+      )
+    : (variant?.quantity ?? 0);
+  const showSizeGuideTrigger =
+    Boolean(sizeGuide.data) ||
+    sizeGuide.loading ||
+    Boolean(sizeGuide.error);
+  const guidePending =
+    !sizeGuide.data && !sizeGuide.notFound && !sizeGuide.error;
   const variantGroups = hasChoices ? groupVariantsByType(detail.variants) : [];
 
   useEffect(() => {
@@ -384,6 +418,12 @@ function PurchasePanel({
     setAdding(false);
     setAdded(false);
   }, [variant?.variantId]);
+
+  useEffect(() => {
+    setQuantity((current) =>
+      Math.min(current, Math.max(1, maxQuantity)),
+    );
+  }, [maxQuantity]);
 
   useEffect(() => {
     if (!titleEl || titleExpanded) return;
@@ -401,22 +441,25 @@ function PurchasePanel({
   }, [titleEl, titleExpanded, detail.title]);
 
   const handleAdd = async () => {
-    if (!variant || !inStock || adding) return;
+    if (!variant || !inStock || adding || guidePending) return;
 
     setAdding(true);
 
     try {
       await addItem({
         variantId: variant.variantId,
+        sizeLabel: selectedSize,
         quantity,
-        maxQuantity: variant.quantity,
+        maxQuantity: guideSelection.nestedEnabled
+          ? maxQuantity
+          : variant.quantity,
         variantStatus: variant.variantStatus,
         returnPeriodDays: variant.returnPeriodDays,
         variant: {
           name: variant.name,
           variantValue: variant.variantValue,
-          sellingPrice: variant.sellingPrice,
-          actualPrice: variant.actualPrice,
+          sellingPrice: activePrices.sellingPrice,
+          actualPrice: activePrices.actualPrice,
           image: variant.images[0] ? toHttps(variant.images[0].url) : null,
         },
         group: {
@@ -442,7 +485,35 @@ function PurchasePanel({
       ? renderValue((detail.warranty as Record<string, unknown>)["Warranty Summary"])
       : "—";
 
+  const selectNestedSize = (label: string) => {
+    guideSelection.selectSize(label);
+    setQuantity(1);
+  };
+
+  let stockLabel = "Out of stock";
+  let stockLow = false;
+  if (inStock && variant) {
+    if (guideSelection.nestedEnabled && guideSelection.selectedStock) {
+      stockLow = guideSelection.selectedStock.lowStock;
+      stockLabel = stockLow
+        ? `${guideSelection.selectedStock.label}: Only ${guideSelection.selectedStock.quantity} left`
+        : `${guideSelection.selectedStock.label}: In stock`;
+    } else {
+      stockLow = variant.quantity <= 10;
+      stockLabel = stockLow
+        ? `Only ${variant.quantity} left in stock`
+        : "In stock";
+    }
+  } else if (guideSelection.nestedEnabled) {
+    stockLabel =
+      guideSelection.sizes.length > 0 &&
+      !guideSelection.sizes.some((size) => size.available)
+        ? "Out of stock in all sizes"
+        : "Select an available size";
+  }
+
   return (
+    <>
     <div className="flex flex-col gap-5">
       <div>
         <p className="text-xs font-mono uppercase tracking-[0.2em] text-muted-foreground mb-2">
@@ -492,15 +563,15 @@ function PurchasePanel({
       {/* Price */}
       <div className="flex flex-wrap items-end gap-3">
         <span className="text-3xl font-display">
-          {formatINR(variant?.sellingPrice ?? 0)}
+          {formatINR(activePrices.sellingPrice)}
         </span>
-        {variant && variant.actualPrice > variant.sellingPrice && (
+        {variant && activePrices.actualPrice > activePrices.sellingPrice && (
           <>
             <span className="text-base text-muted-foreground line-through mb-1">
-              {formatINR(variant.actualPrice)}
+              {formatINR(activePrices.actualPrice)}
             </span>
             <span className="text-sm font-medium text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full mb-1">
-              Save {formatINR(variant.actualPrice - variant.sellingPrice)}
+              Save {formatINR(activePrices.actualPrice - activePrices.sellingPrice)}
             </span>
           </>
         )}
@@ -539,20 +610,93 @@ function PurchasePanel({
         </div>
       )}
 
+      {guideSelection.nestedEnabled && (
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-xs font-mono uppercase tracking-[0.15em] text-muted-foreground">
+              {guideSelection.variant?.name || "Size"}
+            </p>
+            <button
+              type="button"
+              onClick={() => setSizeGuideOpen(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-foreground underline underline-offset-4 transition hover:opacity-75"
+            >
+              <Ruler className="h-3.5 w-3.5" />
+              Size guide
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {guideSelection.sizes.map((size) => {
+              const selected = guideSelection.selectedSize === size.label;
+              return (
+                <button
+                  key={size.label}
+                  type="button"
+                  onClick={() => selectNestedSize(size.label)}
+                  disabled={!size.available}
+                  aria-pressed={selected}
+                  title={
+                    size.available
+                      ? `${size.label}${size.lowStock ? ` · Only ${size.quantity} left` : ""}`
+                      : `${size.label} · Out of stock`
+                  }
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm leading-snug transition-colors disabled:cursor-not-allowed",
+                    selected
+                      ? "border-foreground bg-foreground text-background"
+                      : size.available
+                        ? "border-foreground/15 text-foreground hover:border-foreground/40"
+                        : "border-foreground/10 text-muted-foreground/45 line-through",
+                  )}
+                >
+                  {size.label}
+                  {size.available && size.lowStock && (
+                    <span
+                      className={cn(
+                        "text-[10px] font-normal",
+                        selected
+                          ? "text-background/70"
+                          : "text-amber-600 dark:text-amber-400",
+                      )}
+                    >
+                      {size.quantity} left
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {guideSelection.sizes.length > 0 &&
+            !guideSelection.sizes.some((size) => size.available) && (
+              <p className="mt-2 text-xs font-medium text-red-600">
+                This option is out of stock in every size.
+              </p>
+            )}
+        </div>
+      )}
+
       {/* Stock */}
       <div className="flex items-center gap-2 text-sm">
         <span
           className={cn(
             "w-2 h-2 rounded-full",
-            inStock ? "bg-emerald-500" : "bg-red-500",
+            !inStock
+              ? "bg-red-500"
+              : stockLow
+                ? "bg-amber-500"
+                : "bg-emerald-500",
           )}
         />
-        <span className={inStock ? "text-emerald-600" : "text-red-600"}>
-          {inStock
-            ? variant && variant.quantity <= 10
-              ? `Only ${variant.quantity} left in stock`
-              : "In stock"
-            : "Out of stock"}
+        <span
+          className={cn(
+            !inStock
+              ? "text-red-600"
+              : stockLow
+                ? "text-amber-600"
+                : "text-emerald-600",
+          )}
+        >
+          {stockLabel}
         </span>
         {variant?.sku && (
           <span className="text-xs text-muted-foreground ml-auto font-mono">
@@ -561,13 +705,24 @@ function PurchasePanel({
         )}
       </div>
 
+      {showSizeGuideTrigger && !guideSelection.nestedEnabled && (
+        <button
+          type="button"
+          onClick={() => setSizeGuideOpen(true)}
+          className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-xs font-medium text-foreground underline underline-offset-4 transition hover:opacity-75"
+        >
+          <Ruler className="h-3.5 w-3.5" />
+          Size guide
+        </button>
+      )}
+
       {/* Quantity + actions */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center border border-foreground/15 rounded-full">
           <button
             type="button"
             onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-            disabled={!inStock}
+            disabled={!inStock || quantity <= 1}
             className="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-40"
             aria-label="Decrease quantity"
           >
@@ -576,8 +731,12 @@ function PurchasePanel({
           <span className="w-8 text-center text-sm">{quantity}</span>
           <button
             type="button"
-            onClick={() => setQuantity((q) => Math.min(99, q + 1))}
-            disabled={!inStock}
+            onClick={() =>
+              setQuantity((q) =>
+                Math.min(Math.max(1, maxQuantity), q + 1),
+              )
+            }
+            disabled={!inStock || quantity >= maxQuantity}
             className="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-40"
             aria-label="Increase quantity"
           >
@@ -587,7 +746,7 @@ function PurchasePanel({
 
         <Button
           onClick={handleAdd}
-          disabled={!inStock || adding}
+          disabled={!inStock || adding || guidePending}
           className="flex-1 min-w-[180px] h-11 rounded-full gap-2"
         >
           {adding ? (
@@ -683,6 +842,19 @@ function PurchasePanel({
         </div>
       </div>
     </div>
+    <SizeGuideDialog
+      open={sizeGuideOpen}
+      onOpenChange={setSizeGuideOpen}
+      guide={sizeGuide.data}
+      loading={sizeGuide.loading}
+      error={sizeGuide.error}
+      notFound={sizeGuide.notFound}
+      onRetry={() => void sizeGuide.reload()}
+      activeVariantId={variant?.variantId}
+      selectedSize={guideSelection.selectedSize}
+      onSelectSize={selectNestedSize}
+    />
+    </>
   );
 }
 

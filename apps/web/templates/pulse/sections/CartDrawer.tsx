@@ -150,10 +150,16 @@ export default function CartDrawer({
                           </h4>
                           <p className="text-xs text-gray-500 mt-1">
                             {item.variantLabel
-                              ? <span>{item.variantLabel}</span>
+                              ? (
+                                <span>
+                                  {item.variantLabel}
+                                  {item.sizeLabel ? ` · Size: ${item.sizeLabel}` : ''}
+                                </span>
+                              )
                               : <>
                                   {item.color && <span className="mr-2">Color: {item.color}</span>}
-                                  {item.size && <span>Size: {item.size}</span>}
+                                  {item.size && <span className="mr-2">Size: {item.size}</span>}
+                                  {item.sizeLabel && <span>Size: {item.sizeLabel}</span>}
                                 </>
                             }
                           </p>

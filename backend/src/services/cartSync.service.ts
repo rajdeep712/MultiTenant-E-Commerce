@@ -47,6 +47,7 @@ const replaceCartSnapshot = async (
         data: validItems.map((item) => ({
           cartId: cart.id,
           variantId: item.variantId,
+          sizeLabel: item.sizeLabel,
           quantity: clampQuantity(item.quantity),
           createdAt: new Date(item.addedAt),
         })),
@@ -64,6 +65,7 @@ const replaceCartSnapshot = async (
         userId: scope.userId,
         storeId: scope.storeId,
         variantId: item.variantId,
+        sizeLabel: item.sizeLabel,
         quantity: clampQuantity(item.quantity),
         createdAt: new Date(item.addedAt),
       })),

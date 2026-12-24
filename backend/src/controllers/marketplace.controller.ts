@@ -23,6 +23,7 @@ import {
   type CategoryAudience,
 } from "../services/categoryTaxonomy.service.js";
 import { CATEGORY_LEAF_SLUG_SET } from "../config/categoryTaxonomy.js";
+import { getProductSizeGuideBySlug } from "../services/sizeChart.service.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
 const first = (value: unknown): string | undefined =>
@@ -62,6 +63,34 @@ const parseBrands = (value: unknown): string[] => {
 
 const resolveCategoryAudience = (req: Request): CategoryAudience =>
   req.user?.userId ? "authenticated" : "guest";
+
+export const getPublicProductSizeGuideController = async (
+  req: Request,
+  res: Response,
+) => {
+  const slug = first(req.params.slug)?.trim();
+  if (!slug) {
+    return res
+      .status(400)
+      .json(errorResponse("Product slug is required.", "INVALID_SLUG", 400));
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  const data = await getProductSizeGuideBySlug(slug);
+  if (!data) {
+    return res
+      .status(404)
+      .json(
+        errorResponse(
+          "No size guide is available for this product.",
+          "SIZE_GUIDE_NOT_FOUND",
+          404,
+        ),
+      );
+  }
+  return res
+    .status(200)
+    .json(successResponse("Product size guide fetched.", data));
+};
 
 export const getMarketplaceCategoriesController = async (
   req: Request,

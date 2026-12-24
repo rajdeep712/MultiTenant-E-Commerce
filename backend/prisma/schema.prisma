@@ -119,6 +119,7 @@ model Store {
   analyticsEvents     StoreAnalyticsEvent[]
   coupons             Coupon[]
   couponRedemptions   CouponRedemption[]
+  sizeCharts          SizeChart[]
 
   @@index([ownerId])
   @@index([slug])
@@ -155,13 +156,14 @@ model CartItem {
   id        String         @id @default(cuid())
   cartId    String
   variantId String
+  sizeLabel String         @default("")
   quantity  Int            @default(1)
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
   cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
   variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
-  @@unique([cartId, variantId])
+  @@unique([cartId, variantId, sizeLabel])
   @@index([variantId])
 }
 
@@ -170,6 +172,7 @@ model StoreCartItem {
   userId    String
   storeId   String
   variantId String
+  sizeLabel String         @default("")
   quantity  Int            @default(1)
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
@@ -177,7 +180,7 @@ model StoreCartItem {
   store     Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
   variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, storeId, variantId])
+  @@unique([userId, storeId, variantId, sizeLabel])
   @@index([userId, storeId])
   @@index([storeId])
   @@index([variantId])
@@ -276,33 +279,34 @@ model Category {
 }
 
 model ProductGroup {
-  id             String           @id @default(cuid())
+  id             String              @id @default(cuid())
   storeId        String
   categoryId     String
   title          String
-  slug           String           @unique
+  slug           String              @unique
   brand          String
   seoTitle       String?
   seoDescription String?
   description    String?
-  shippingWeight Decimal          @db.Decimal(10, 2)
-  averageRating  Float            @default(0)
-  totalRatings   Int              @default(0)
-  totalReviews   Int              @default(0)
+  shippingWeight Decimal             @db.Decimal(10, 2)
+  averageRating  Float               @default(0)
+  totalRatings   Int                 @default(0)
+  totalReviews   Int                 @default(0)
   tags           String[]
-  searchKeywords String[]         @default([])
+  searchKeywords String[]            @default([])
   manufacturer   Json?
   warranty       Json?
-  hasVariants    Boolean          @default(false)
-  status         ProductStatus    @default(DRAFT)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  category       Category         @relation(fields: [categoryId], references: [id])
-  store          Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  hasVariants    Boolean             @default(false)
+  status         ProductStatus       @default(DRAFT)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  category       Category            @relation(fields: [categoryId], references: [id])
+  store          Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
   reviews        ProductReview[]
   variants       ProductVariant[]
   wishlistItems  WishlistItem[]
   searchState    ProductSearchState?
+  sizeConfig     ProductSizeConfig?
 
   @@index([storeId])
   @@index([categoryId])
@@ -311,46 +315,47 @@ model ProductGroup {
 }
 
 model ProductSearchState {
-  productGroupId     String       @id
+  productGroupId      String       @id
   embeddedContentHash String?
-  embeddingVersion   String?
-  embeddingBytes     Bytes?
+  embeddingVersion    String?
+  embeddingBytes      Bytes?
   embeddingDimensions Int?
-  embeddedAt         DateTime?
-  lastError          String?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
-  productGroup       ProductGroup @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  embeddedAt          DateTime?
+  lastError           String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  productGroup        ProductGroup @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
 }
 
 model SearchIndexTask {
-  productGroupId String   @id
-  revision       Int      @default(1)
-  attempts       Int      @default(0)
-  availableAt    DateTime @default(now())
+  productGroupId String    @id
+  revision       Int       @default(1)
+  attempts       Int       @default(0)
+  availableAt    DateTime  @default(now())
   lockedAt       DateTime?
   lastError      String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([availableAt, lockedAt])
 }
 
 model ProductVariant {
-  id               String          @id @default(cuid())
+  id               String                 @id @default(cuid())
   productGroupId   String
   sku              String
   name             String
   variantType      String?
   variantValue     String?
-  actualPrice      Decimal         @db.Decimal(10, 2)
-  sellingPrice     Decimal         @db.Decimal(10, 2)
-  returnPeriodDays Int             @default(7)
+  actualPrice      Decimal                @db.Decimal(10, 2)
+  sellingPrice     Decimal                @db.Decimal(10, 2)
+  returnPeriodDays Int                    @default(7)
   specifications   Json?
-  status           ProductStatus   @default(PUBLISHED)
-  variantStatus    VariantStatus   @default(IN_STOCK)
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  status           ProductStatus          @default(PUBLISHED)
+  variantStatus    VariantStatus          @default(IN_STOCK)
+  nestedSizeEnabled Boolean               @default(false)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
   inventory        Inventory?
   orderItems       OrderItem[]
   images           ProductImage[]
@@ -358,7 +363,8 @@ model ProductVariant {
   storeCartItems   StoreCartItem[]
   checkoutItems    CheckoutItem[]
   couponVariants   CouponVariant[]
-  productGroup     ProductGroup    @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  productGroup     ProductGroup           @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  sizeInventories  VariantSizeInventory[]
 
   @@index([productGroupId])
   @@index([sku])
@@ -428,6 +434,7 @@ model OrderItem {
   id               String          @id @default(cuid())
   orderId          String
   variantId        String?
+  sizeLabel        String          @default("")
   quantity         Int
   unitPrice        Decimal
   total            Decimal
@@ -507,6 +514,7 @@ model CheckoutItem {
   checkoutId       String
   checkoutStoreId  String
   variantId        String?
+  sizeLabel        String          @default("")
   productGroupId   String
   title            String
   variantName      String
@@ -1037,4 +1045,147 @@ enum SellerDocumentType {
   TRADE_LICENSE
   TRADEMARK_CERTIFICATE
   COI
+}
+
+enum SizeChartSourceType {
+  BRAND_OFFICIAL
+  PLATFORM_STANDARD
+  PUBLIC_REFERENCE
+  ADMIN_IMPORTED
+  DEVELOPMENT_EXAMPLE
+  CUSTOM
+}
+
+enum SizeChartVerification {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum SizeChartBasis {
+  BODY
+  GARMENT
+  PRODUCT_DIMENSIONS
+}
+
+enum SizeChartStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum SizeChartFieldType {
+  NUMBER
+  TEXT
+}
+
+model SizeChart {
+  id                String                 @id @default(cuid())
+  storeId           String?
+  seedKey           String?                @unique
+  name              String
+  description       String?
+  categorySlug      String?
+  templateKey       String
+  sizeSystem        String
+  subtype           String?
+  brand             String?
+  fit               String?                @default("REGULAR")
+  market            String                 @default("IN")
+  sourceType        SizeChartSourceType    @default(CUSTOM)
+  sourceUrl         String?
+  sourceLabel       String?
+  verification      SizeChartVerification  @default(UNVERIFIED)
+  verificationNotes String?
+  verifiedAt        DateTime?
+  basis             SizeChartBasis         @default(BODY)
+  unit              String                 @default("cm")
+  version           Int                    @default(1)
+  status            SizeChartStatus        @default(ACTIVE)
+  isPlatform        Boolean                @default(false)
+  notes             String?
+  clonedFromId      String?
+  createdByUserId   String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  store             Store?                 @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  fields            SizeChartField[]
+  rows              SizeChartRow[]
+  productConfigs    ProductSizeConfig[]
+  variantSizes      VariantSizeInventory[]
+
+  @@index([storeId])
+  @@index([categorySlug])
+  @@index([brand])
+  @@index([isPlatform, status])
+}
+
+model SizeChartField {
+  id        String             @id @default(cuid())
+  chartId   String
+  key       String
+  label     String
+  unit      String?
+  basis     SizeChartBasis     @default(BODY)
+  fieldType SizeChartFieldType @default(NUMBER)
+  required  Boolean            @default(false)
+  helpText  String?
+  sortOrder Int                @default(0)
+  chart     SizeChart          @relation(fields: [chartId], references: [id], onDelete: Cascade)
+
+  @@unique([chartId, key])
+  @@index([chartId])
+}
+
+model SizeChartRow {
+  id         String    @id @default(cuid())
+  chartId    String
+  label      String
+  values     Json
+  isFreeSize Boolean   @default(false)
+  sortOrder  Int       @default(0)
+  chart      SizeChart @relation(fields: [chartId], references: [id], onDelete: Cascade)
+
+  @@unique([chartId, label])
+  @@index([chartId])
+}
+
+model ProductSizeConfig {
+  id                String       @id @default(cuid())
+  productGroupId    String       @unique
+  chartId           String?
+  chartVersion      Int?
+  useSizeChart      Boolean      @default(false)
+  templateKey       String?
+  sizeSystem        String?
+  subtype           String?
+  selectedSizes     String[]     @default([])
+  nestedSizeEnabled Boolean      @default(false)
+  chartSnapshot     Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  productGroup      ProductGroup @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  chart             SizeChart?   @relation(fields: [chartId], references: [id], onDelete: SetNull)
+
+  @@index([chartId])
+}
+
+model VariantSizeInventory {
+  id                String         @id @default(cuid())
+  productVariantId  String
+  chartId           String?
+  sizeLabel         String
+  quantity          Int            @default(0)
+  lowStockThreshold Int            @default(5)
+  variantStatus     VariantStatus  @default(OUT_OF_STOCK)
+  sortOrder         Int            @default(0)
+  sellingPrice      Decimal?       @db.Decimal(10, 2)
+  actualPrice       Decimal?       @db.Decimal(10, 2)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  productVariant    ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+  chart             SizeChart?     @relation(fields: [chartId], references: [id], onDelete: SetNull)
+
+  @@unique([productVariantId, sizeLabel])
+  @@index([productVariantId])
+  @@index([chartId])
 }

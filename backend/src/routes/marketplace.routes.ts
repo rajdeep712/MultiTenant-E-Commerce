@@ -5,6 +5,7 @@ import {
   getMarketplaceHomeController,
   getMarketplaceProductController,
   getMarketplaceProductsController,
+  getPublicProductSizeGuideController,
   getMarketplaceSearchResultsController,
   getMarketplaceSearchSuggestController,
   getMarketplaceSellerStatesController,
@@ -43,6 +44,10 @@ marketplaceRouter.get(
   "/product-groups/batch",
   detailCacheHeaders,
   getMarketplaceGroupsBatchController,
+);
+marketplaceRouter.get(
+  "/products/:slug/size-guide",
+  getPublicProductSizeGuideController,
 );
 marketplaceRouter.get(
   "/products/:slug",

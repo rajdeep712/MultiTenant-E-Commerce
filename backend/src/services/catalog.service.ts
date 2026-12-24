@@ -1,6 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { deriveStockStatus } from "../utils/stockStatus.js";
 import { syncProductCacheAndSearch } from "./product-cache.service.js";
 
 export type CategorySort = "products" | "name" | "stock" | "sales";
@@ -70,6 +71,13 @@ export interface BrandOverview {
   };
 }
 
+export interface InventorySizeStock {
+  sizeLabel: string;
+  quantity: number;
+  lowStockThreshold: number;
+  variantStatus: string;
+}
+
 export interface InventoryRow {
   id: string;
   name: string;
@@ -87,6 +95,7 @@ export interface InventoryRow {
   variantStatus: string;
   image: string | null;
   stockUpdatedAt: string;
+  sizes: InventorySizeStock[];
 }
 
 export interface InventoryPage {
@@ -541,6 +550,31 @@ export const getInventoryPage = async (
     stockValue: 0,
   };
   const total = rows[0]?.total ?? 0;
+  const sizeRows =
+    rows.length > 0
+      ? await prisma.variantSizeInventory.findMany({
+          where: { productVariantId: { in: rows.map((row) => row.id) } },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          select: {
+            productVariantId: true,
+            sizeLabel: true,
+            quantity: true,
+            lowStockThreshold: true,
+            variantStatus: true,
+          },
+        })
+      : [];
+  const sizesByVariant = new Map<string, InventorySizeStock[]>();
+  for (const entry of sizeRows) {
+    const list = sizesByVariant.get(entry.productVariantId) ?? [];
+    list.push({
+      sizeLabel: entry.sizeLabel,
+      quantity: entry.quantity,
+      lowStockThreshold: entry.lowStockThreshold,
+      variantStatus: entry.variantStatus,
+    });
+    sizesByVariant.set(entry.productVariantId, list);
+  }
 
   return {
     variants: rows.map((row) => ({
@@ -560,6 +594,7 @@ export const getInventoryPage = async (
       variantStatus: row.variantStatus,
       image: row.image,
       stockUpdatedAt: new Date(row.stockUpdatedAt).toISOString(),
+      sizes: sizesByVariant.get(row.id) ?? [],
     })),
     total,
     page,
@@ -569,10 +604,32 @@ export const getInventoryPage = async (
   };
 };
 
+interface InventorySizeUpdate {
+  sizeLabel: string;
+  quantity: number;
+  lowStockThreshold: number;
+}
+
+const normalizeInventoryNumber = (value: number, label: string): number => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    throw new AppError(
+      `${label} must be a valid number.`,
+      "INVALID_INVENTORY",
+      400,
+    );
+  }
+  return Math.max(0, Math.trunc(parsed));
+};
+
 export const updateVariantInventory = async (
   storeId: string,
   variantId: string,
-  data: { quantity: number; lowStockThreshold: number },
+  data: {
+    quantity: number;
+    lowStockThreshold: number;
+    sizes?: InventorySizeUpdate[];
+  },
 ) => {
   const variant = await prisma.productVariant.findFirst({
     where: { id: variantId, productGroup: { storeId } },
@@ -580,6 +637,16 @@ export const updateVariantInventory = async (
       id: true,
       productGroupId: true,
       productGroup: { select: { slug: true } },
+      inventory: { select: { quantity: true, lowStockThreshold: true } },
+      sizeInventories: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          sizeLabel: true,
+          quantity: true,
+          lowStockThreshold: true,
+          variantStatus: true,
+        },
+      },
     },
   });
 
@@ -587,16 +654,122 @@ export const updateVariantInventory = async (
     throw new AppError("Product not found.", "PRODUCT_NOT_FOUND", 404);
   }
 
-  const quantity = Math.max(0, Math.trunc(data.quantity));
-  const lowStockThreshold = Math.max(0, Math.trunc(data.lowStockThreshold));
-  const variantStatus =
-    quantity <= 0
-      ? "OUT_OF_STOCK"
-      : quantity <= lowStockThreshold
-        ? "LOW_STOCK"
-        : "IN_STOCK";
+  const nested = variant.sizeInventories.length > 0;
+  let quantity: number;
+  let lowStockThreshold: number;
+  let variantStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+  let sizes: Array<
+    InventorySizeUpdate & {
+      variantStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+    }
+  > = [];
+
+  if (nested) {
+    if (!data.sizes || data.sizes.length === 0) {
+      throw new AppError(
+        "This product uses size-level inventory. Update stock for each size.",
+        "SIZE_STOCK_REQUIRED",
+        400,
+      );
+    }
+
+    const configured = new Set(
+      variant.sizeInventories.map((entry) => entry.sizeLabel),
+    );
+    const incoming = new Map<string, InventorySizeUpdate>();
+    for (const entry of data.sizes) {
+      const sizeLabel =
+        typeof entry.sizeLabel === "string" ? entry.sizeLabel.trim() : "";
+      if (!sizeLabel) {
+        throw new AppError(
+          "A size label is required for every size stock entry.",
+          "SIZE_STOCK_INVALID",
+          400,
+        );
+      }
+      if (!configured.has(sizeLabel)) {
+        throw new AppError(
+          `Size "${sizeLabel}" is not configured for this variant.`,
+          "SIZE_STOCK_UNKNOWN",
+          400,
+        );
+      }
+      if (incoming.has(sizeLabel)) {
+        throw new AppError(
+          `Duplicate stock entry for size "${sizeLabel}".`,
+          "SIZE_STOCK_DUPLICATE",
+          400,
+        );
+      }
+      incoming.set(sizeLabel, {
+        sizeLabel,
+        quantity: normalizeInventoryNumber(entry.quantity, "Size quantity"),
+        lowStockThreshold: normalizeInventoryNumber(
+          entry.lowStockThreshold,
+          "Size low-stock threshold",
+        ),
+      });
+    }
+
+    if (incoming.size !== configured.size) {
+      throw new AppError(
+        "Provide stock values for every configured size.",
+        "SIZE_STOCK_INCOMPLETE",
+        400,
+      );
+    }
+
+    sizes = variant.sizeInventories.map((existing) => {
+      const entry = incoming.get(existing.sizeLabel)!;
+      return {
+        ...entry,
+        variantStatus: deriveStockStatus(
+          entry.quantity,
+          entry.lowStockThreshold,
+        ),
+      };
+    });
+    quantity = sizes.reduce((sum, entry) => sum + entry.quantity, 0);
+    lowStockThreshold = normalizeInventoryNumber(
+      data.lowStockThreshold,
+      "Low-stock threshold",
+    );
+    variantStatus = deriveStockStatus(quantity, lowStockThreshold);
+  } else {
+    if (data.sizes && data.sizes.length > 0) {
+      throw new AppError(
+        "This product does not use size-level inventory.",
+        "SIZE_STOCK_NOT_SUPPORTED",
+        400,
+      );
+    }
+    quantity = normalizeInventoryNumber(data.quantity, "Quantity");
+    lowStockThreshold = normalizeInventoryNumber(
+      data.lowStockThreshold,
+      "Low-stock threshold",
+    );
+    variantStatus = deriveStockStatus(quantity, lowStockThreshold);
+  }
 
   const result = await prisma.$transaction(async (tx) => {
+    if (nested) {
+      for (const entry of sizes) {
+        await tx.variantSizeInventory.update({
+          where: {
+            productVariantId_sizeLabel: {
+              productVariantId: variantId,
+              sizeLabel: entry.sizeLabel,
+            },
+          },
+          data: {
+            quantity: entry.quantity,
+            lowStockThreshold: entry.lowStockThreshold,
+            variantStatus: entry.variantStatus,
+          },
+        });
+      }
+    }
+
     const inventory = await tx.inventory.upsert({
       where: { productVariantId: variantId },
       update: { quantity, lowStockThreshold },
@@ -614,6 +787,12 @@ export const updateVariantInventory = async (
       lowStockThreshold: inventory.lowStockThreshold,
       variantStatus,
       updatedAt: inventory.updatedAt.toISOString(),
+      sizes: sizes.map((entry) => ({
+        sizeLabel: entry.sizeLabel,
+        quantity: entry.quantity,
+        lowStockThreshold: entry.lowStockThreshold,
+        variantStatus: entry.variantStatus,
+      })),
     };
   });
 

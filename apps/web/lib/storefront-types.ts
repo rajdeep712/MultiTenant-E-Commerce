@@ -10,6 +10,14 @@ export interface StorefrontStore {
   preset: string;
 }
 
+export interface StorefrontVariantSize {
+  label: string;
+  quantity: number;
+  variantStatus: string;
+  sellingPrice: number;
+  actualPrice: number;
+}
+
 export interface StorefrontProductVariant {
   variantId: string;
   sku: string;
@@ -22,6 +30,7 @@ export interface StorefrontProductVariant {
   returnPeriodDays: number;
   variantStatus: string;
   quantity: number;
+  sizes: StorefrontVariantSize[];
   image: string | null;
 }
 

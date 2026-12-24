@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Star, Heart, ShoppingBag, PackageOpen, RefreshCw, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StoreHoverCard } from "./store-hover-card";
@@ -11,6 +13,7 @@ import {
 } from "./marketplace-skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { useWishlistToggle } from "@/hooks/use-wishlist-toggle";
+import { fetchProductSizeGuide } from "@/hooks/use-marketplace";
 import { useCartStore } from "@/stores/cart-store";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
@@ -130,6 +133,7 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
   const [selected, setSelected] = useState(0);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+  const router = useRouter();
   const addItem = useCartStore((s) => s.addItem);
   const { isWishlisted, isBusy, toggleWishlist } = useWishlistToggle(
     group.groupId,
@@ -148,6 +152,16 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
 
     setAdding(true);
     try {
+      const guide = await fetchProductSizeGuide(group.slug);
+      const nestedVariant =
+        guide?.variants.find((entry) => entry.id === variant.variantId) ??
+        (guide?.variants.length === 1 ? guide.variants[0] : null);
+      if (nestedVariant?.nestedSizeEnabled) {
+        toast.info("Select a size to add this item.");
+        router.push(`/products/${group.slug}`);
+        return;
+      }
+
       await addItem({
         variantId: variant.variantId,
         quantity: 1,
@@ -174,6 +188,7 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
       window.setTimeout(() => setAdded(false), 1600);
     } catch {
       setAdded(false);
+      toast.error("Couldn't add this item to your cart.");
     } finally {
       setAdding(false);
     }

@@ -51,6 +51,7 @@ export interface CartItem {
   size?: string;
   selectedVariants?: Record<string, string>;
   variantId?: string;
+  sizeLabel?: string | null;
   unitPrice?: number;
   variantLabel?: string;
   variantImage?: string | null;

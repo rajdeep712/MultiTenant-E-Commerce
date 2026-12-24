@@ -7,6 +7,24 @@ import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { AppError } from "../utils/appError.js";
 import { getTaxonomyCategoryOrder } from "../config/categoryTaxonomy.js";
 import {
+  getCategorySizeConfig,
+  POPULAR_BRANDS,
+} from "../config/sizeChartCatalog.js";
+import { deriveStockStatus, type StockStatus } from "../utils/stockStatus.js";
+import {
+  effectiveSizePrices,
+  isSizeVariantType,
+  sizePriceOverride,
+} from "../utils/sizePricing.js";
+import type {
+  ProductSizeConfigInput,
+  VariantSizeInput,
+} from "../utils/sizeChartSchema.js";
+import {
+  resolveProductSizeConfig,
+  type ResolvedProductSizeConfig,
+} from "./sizeChart.service.js";
+import {
   syncProductCacheAndSearch,
   syncProductCacheBatch,
 } from "./product-cache.service.js";
@@ -22,9 +40,10 @@ interface VariantInput {
   sellingPrice: number;
   returnPeriodDays?: 0 | 7 | 14;
   specifications?: Record<string, Record<string, string>>;
-  variantStatus?: "IN_STOCK" | "OUT_OF_STOCK" | "LOW_STOCK";
   quantity?: number;
   lowStockThreshold?: number;
+  nestedSizeEnabled?: boolean;
+  sizes?: VariantSizeInput[];
   imageCount?: number;
 }
 
@@ -44,7 +63,274 @@ interface CreateProductInput {
   groupId?: string;
   singleVariant?: VariantInput;
   variants?: VariantInput[];
+  sizeConfig?: ProductSizeConfigInput;
 }
+
+type StockSizeConfig = Pick<ResolvedProductSizeConfig, "selectedSizes">;
+
+const variantUsesNestedSizes = (variant: {
+  variantType?: string | null;
+  nestedSizeEnabled?: boolean | null;
+}): boolean =>
+  Boolean(variant.nestedSizeEnabled && !isSizeVariantType(variant.variantType));
+
+const normalizeVariantType = (value?: string | null): string =>
+  (value ?? "").trim().toLowerCase();
+
+const assertUniformVariantTypes = (
+  variants: Array<{ variantType?: string | null }>,
+) => {
+  if (variants.length <= 1) return;
+  const expected = normalizeVariantType(variants[0].variantType);
+  const mismatch = variants.some(
+    (variant) => normalizeVariantType(variant.variantType) !== expected,
+  );
+  if (mismatch) {
+    throw new AppError(
+      "All variants in a product must use the same variant type.",
+      "VARIANT_TYPE_MISMATCH",
+      400,
+    );
+  }
+};
+
+const assertNestedStockAvailable = (
+  requested: boolean,
+  sizeConfig:
+    | {
+        useSizeChart?: boolean;
+        selectedSizes: string[];
+      }
+    | null
+    | undefined,
+  nestedSizeAllowed: boolean,
+) => {
+  if (!requested) return;
+  if (!sizeConfig?.useSizeChart || sizeConfig.selectedSizes.length === 0) {
+    throw new AppError(
+      "Select at least one size before enabling size-level stock.",
+      "SIZE_CHART_SIZES_REQUIRED",
+      400,
+    );
+  }
+  if (!nestedSizeAllowed) {
+    throw new AppError(
+      "Size-level stock is not available for this product's chart.",
+      "NESTED_SIZE_STOCK_UNSUPPORTED",
+      400,
+    );
+  }
+};
+
+interface ResolvedVariantStock {
+  quantity: number;
+  lowStockThreshold: number;
+  variantStatus: StockStatus;
+  sizes: Array<{
+    label: string;
+    quantity: number;
+    lowStockThreshold: number;
+    variantStatus: StockStatus;
+    sortOrder: number;
+    sellingPrice: number;
+    actualPrice: number;
+    sellingPriceOverride: number | null;
+    actualPriceOverride: number | null;
+  }>;
+}
+
+const roundMoney = (value: number): number => Math.round(value * 100) / 100;
+
+const resolveVariantStock = (
+  variant: {
+    variantType?: string | null;
+    nestedSizeEnabled?: boolean;
+    quantity?: number;
+    lowStockThreshold?: number;
+    sizes?: VariantSizeInput[];
+    sellingPrice?: number;
+    actualPrice?: number;
+  },
+  sizeConfig: StockSizeConfig | null | undefined,
+): ResolvedVariantStock => {
+  const threshold = Math.max(0, Math.trunc(variant.lowStockThreshold ?? 5));
+
+  if (!variantUsesNestedSizes(variant)) {
+    const quantity = Math.max(0, Math.trunc(variant.quantity ?? 0));
+    return {
+      quantity,
+      lowStockThreshold: threshold,
+      variantStatus: deriveStockStatus(quantity, threshold),
+      sizes: [],
+    };
+  }
+
+  if (!sizeConfig || sizeConfig.selectedSizes.length === 0) {
+    throw new AppError(
+      "Select at least one size before enabling size-level stock.",
+      "SIZE_CHART_SIZES_REQUIRED",
+      400,
+    );
+  }
+
+  const incoming = new Map<string, VariantSizeInput>();
+  for (const entry of variant.sizes ?? []) {
+    const label = entry.label.trim();
+    if (!sizeConfig.selectedSizes.includes(label)) {
+      throw new AppError(
+        `Size "${label}" is not enabled on this product.`,
+        "SIZE_CHART_SIZE_INVALID",
+        400,
+      );
+    }
+    if (incoming.has(label)) {
+      throw new AppError(
+        `Duplicate stock entry for size "${label}".`,
+        "SIZE_STOCK_DUPLICATE",
+        400,
+      );
+    }
+    incoming.set(label, entry);
+  }
+
+  const baseSellingPrice = Math.max(
+    0,
+    roundMoney(variant.sellingPrice ?? 0),
+  );
+  const baseActualPrice = Math.max(
+    0,
+    roundMoney(variant.actualPrice ?? baseSellingPrice),
+  );
+
+  const sizes = sizeConfig.selectedSizes.map((label, index) => {
+    const entry = incoming.get(label);
+    const quantity = Math.max(0, Math.trunc(entry?.quantity ?? 0));
+    const sizeThreshold = Math.max(
+      0,
+      Math.trunc(entry?.lowStockThreshold ?? threshold),
+    );
+    const prices = effectiveSizePrices(
+      {
+        sellingPrice: baseSellingPrice,
+        actualPrice: baseActualPrice,
+      },
+      {
+        sellingPrice: entry?.sellingPrice,
+        actualPrice: entry?.actualPrice,
+      },
+    );
+    return {
+      label,
+      quantity,
+      lowStockThreshold: sizeThreshold,
+      variantStatus: deriveStockStatus(quantity, sizeThreshold),
+      sortOrder: index,
+      sellingPrice: prices.sellingPrice,
+      actualPrice: prices.actualPrice,
+      sellingPriceOverride: sizePriceOverride(
+        entry?.sellingPrice,
+        baseSellingPrice,
+      ),
+      actualPriceOverride: sizePriceOverride(
+        entry?.actualPrice,
+        baseActualPrice,
+      ),
+    };
+  });
+  const quantity = sizes.reduce((sum, entry) => sum + entry.quantity, 0);
+
+  return {
+    quantity,
+    lowStockThreshold: threshold,
+    variantStatus: deriveStockStatus(quantity, threshold),
+    sizes,
+  };
+};
+
+const sizeConfigData = (config: ResolvedProductSizeConfig) => ({
+  chartId: config.chartId,
+  chartVersion: config.chartVersion,
+  useSizeChart: config.useSizeChart,
+  templateKey: config.templateKey,
+  sizeSystem: config.sizeSystem,
+  subtype: config.subtype,
+  selectedSizes: config.selectedSizes,
+  nestedSizeEnabled: config.nestedSizeEnabled,
+  chartSnapshot: config.chartSnapshot,
+});
+
+const syncProductSizeConfigSummary = async (
+  tx: Prisma.TransactionClient,
+  groupId: string,
+) => {
+  const nestedCount = await tx.productVariant.count({
+    where: { productGroupId: groupId, nestedSizeEnabled: true },
+  });
+  await tx.productSizeConfig.updateMany({
+    where: { productGroupId: groupId },
+    data: { nestedSizeEnabled: nestedCount > 0 },
+  });
+};
+
+const mapSizeConfigResponse = (
+  config:
+    | {
+        useSizeChart: boolean;
+        chartId: string | null;
+        chartVersion: number | null;
+        templateKey: string | null;
+        sizeSystem: string | null;
+        subtype: string | null;
+        selectedSizes: string[];
+        nestedSizeEnabled: boolean;
+        chartSnapshot: Prisma.JsonValue | typeof Prisma.JsonNull | null;
+      }
+    | null
+    | undefined,
+) => {
+  if (!config) return null;
+  return {
+    useSizeChart: config.useSizeChart,
+    chartId: config.chartId,
+    chartVersion: config.chartVersion,
+    templateKey: config.templateKey,
+    sizeSystem: config.sizeSystem,
+    subtype: config.subtype,
+    selectedSizes: config.selectedSizes,
+    nestedSizeEnabled: config.nestedSizeEnabled,
+    chart:
+      config.chartSnapshot && typeof config.chartSnapshot === "object"
+        ? config.chartSnapshot
+        : null,
+  };
+};
+
+const mapVariantSizes = (
+  sizes:
+    | Array<{
+        sizeLabel: string;
+        quantity: number;
+        lowStockThreshold: number;
+        sortOrder: number;
+        sellingPrice?: unknown;
+        actualPrice?: unknown;
+      }>
+    | null
+    | undefined,
+  variantPrices: { sellingPrice: unknown; actualPrice: unknown },
+) =>
+  (sizes ?? []).map((entry) => {
+    const prices = effectiveSizePrices(variantPrices, entry);
+    return {
+      label: entry.sizeLabel,
+      quantity: entry.quantity,
+      lowStockThreshold: entry.lowStockThreshold,
+      variantStatus: deriveStockStatus(entry.quantity, entry.lowStockThreshold),
+      sortOrder: entry.sortOrder,
+      sellingPrice: prices.sellingPrice,
+      actualPrice: prices.actualPrice,
+    };
+  });
 
 function slugify(text: string): string {
   return text
@@ -76,10 +362,14 @@ export const createProduct = async (
     );
   }
 
+  let existingGroupType = "";
   if (data.groupId) {
     const target = await prisma.productGroup.findFirst({
       where: { id: data.groupId, storeId },
-      select: { id: true },
+      select: {
+        id: true,
+        variants: { select: { variantType: true } },
+      },
     });
     if (!target) {
       return errorResponse(
@@ -88,6 +378,10 @@ export const createProduct = async (
         404,
       );
     }
+    existingGroupType =
+      target.variants
+        .map((variant) => normalizeVariantType(variant.variantType))
+        .find(Boolean) ?? "";
   } else {
     const existing = await prisma.productGroup.findUnique({ where: { slug } });
     if (existing) {
@@ -108,6 +402,89 @@ export const createProduct = async (
   if (variants.length === 0) {
     return errorResponse("At least one variant is required.", "NO_VARIANTS", 400);
   }
+
+  if (!data.hasVariants && data.sizeConfig?.useSizeChart) {
+    return errorResponse(
+      "Turn on variants before using a size chart.",
+      "SIZE_CHART_REQUIRES_VARIANTS",
+      400,
+    );
+  }
+
+  if (
+    variants.some(
+      (variant) =>
+        normalizeVariantType(variant.variantType) !==
+        normalizeVariantType(variants[0].variantType),
+    )
+  ) {
+    return errorResponse(
+      "All variants in a product must use the same variant type.",
+      "VARIANT_TYPE_MISMATCH",
+      400,
+    );
+  }
+
+  if (
+    existingGroupType &&
+    variants.some(
+      (variant) =>
+        normalizeVariantType(variant.variantType) !== existingGroupType,
+    )
+  ) {
+    return errorResponse(
+      "New variants must use the same variant type as this product.",
+      "VARIANT_TYPE_MISMATCH",
+      400,
+    );
+  }
+
+  if (
+    variants.some((variant) => isSizeVariantType(variant.variantType)) &&
+    data.sizeConfig?.useSizeChart
+  ) {
+    return errorResponse(
+      "Size charts cannot be used when the variant type is Size.",
+      "SIZE_CHART_UNSUPPORTED_FOR_SIZE_VARIANT",
+      400,
+    );
+  }
+
+  const resolvedSizeConfig = await resolveProductSizeConfig(
+    storeId,
+    category.slug,
+    data.sizeConfig,
+  );
+  const fallbackNestedSizeEnabled = Boolean(
+    resolvedSizeConfig?.nestedSizeEnabled,
+  );
+  const variantNestedFlags = variants.map((variant) =>
+    Boolean(
+      !isSizeVariantType(variant.variantType) &&
+        (variant.nestedSizeEnabled ?? fallbackNestedSizeEnabled),
+    ),
+  );
+  const variantStocks = variants.map((variant, index) => {
+    const nestedSizeEnabled = variantNestedFlags[index];
+    assertNestedStockAvailable(
+      nestedSizeEnabled,
+      resolvedSizeConfig,
+      Boolean(resolvedSizeConfig?.nestedSizeAllowed),
+    );
+    return resolveVariantStock(
+      {
+        ...variant,
+        nestedSizeEnabled,
+      },
+      resolvedSizeConfig,
+    );
+  });
+  const effectiveSizeConfig = resolvedSizeConfig
+    ? {
+        ...resolvedSizeConfig,
+        nestedSizeEnabled: variantNestedFlags.some(Boolean),
+      }
+    : null;
 
   // Upload all images to Cloudinary grouped by variant index
   const uploadedGrouped: { url: string; publicId: string }[][] = [];
@@ -160,8 +537,20 @@ export const createProduct = async (
           },
         });
 
+    if (effectiveSizeConfig) {
+      await tx.productSizeConfig.upsert({
+        where: { productGroupId: group.id },
+        update: sizeConfigData(effectiveSizeConfig),
+        create: {
+          productGroupId: group.id,
+          ...sizeConfigData(effectiveSizeConfig),
+        },
+      });
+    }
+
     for (let vi = 0; vi < variants.length; vi++) {
       const v = variants[vi];
+      const stock = variantStocks[vi];
       const variantName =
         v.name ||
         (v.variantValue ? `${data.title} - ${v.variantValue}` : data.title);
@@ -177,7 +566,8 @@ export const createProduct = async (
           sellingPrice: v.sellingPrice,
           returnPeriodDays: v.returnPeriodDays ?? 7,
           specifications: (v.specifications || undefined) as any,
-          variantStatus: v.variantStatus || "IN_STOCK",
+          nestedSizeEnabled: variantNestedFlags[vi],
+          variantStatus: stock.variantStatus,
           // Each variant keeps its own status. A DRAFT product must not
           // create PUBLISHED variants.
           status: data.status || "DRAFT",
@@ -187,10 +577,26 @@ export const createProduct = async (
       await tx.inventory.create({
         data: {
           productVariantId: variant.id,
-          quantity: v.quantity ?? 0,
-          lowStockThreshold: v.lowStockThreshold ?? 5,
+          quantity: stock.quantity,
+          lowStockThreshold: stock.lowStockThreshold,
         },
       });
+
+      if (stock.sizes.length > 0) {
+        await tx.variantSizeInventory.createMany({
+          data: stock.sizes.map((entry) => ({
+            productVariantId: variant.id,
+            chartId: resolvedSizeConfig?.chartId ?? null,
+            sizeLabel: entry.label,
+            quantity: entry.quantity,
+            lowStockThreshold: entry.lowStockThreshold,
+            variantStatus: entry.variantStatus,
+            sortOrder: entry.sortOrder,
+            sellingPrice: entry.sellingPriceOverride,
+            actualPrice: entry.actualPriceOverride,
+          })),
+        });
+      }
 
       const images = uploadedGrouped[vi] || [];
       for (let ii = 0; ii < images.length; ii++) {
@@ -205,6 +611,13 @@ export const createProduct = async (
       }
     }
 
+    if (effectiveSizeConfig) {
+      if (data.groupId) {
+        await syncGroupSizeInventories(tx, group.id, effectiveSizeConfig);
+      }
+      await syncProductSizeConfigSummary(tx, group.id);
+    }
+
     await syncProductGroups(tx, [group.id]);
 
     return tx.productGroup.findUnique({
@@ -214,9 +627,11 @@ export const createProduct = async (
           include: {
             images: { orderBy: { createdAt: "asc" } },
             inventory: true,
+            sizeInventories: { orderBy: { sortOrder: "asc" } },
           },
           orderBy: { createdAt: "asc" },
         },
+        sizeConfig: true,
         category: true,
       },
     });
@@ -250,6 +665,16 @@ export interface ProductListOptions {
   maxPrice?: number;
 }
 
+export interface ProductVariantListSize {
+  label: string;
+  quantity: number;
+  lowStockThreshold: number;
+  variantStatus: StockStatus;
+  sortOrder: number;
+  sellingPrice: number;
+  actualPrice: number;
+}
+
 export interface ProductVariantRow {
   id: string;
   groupId: string;
@@ -270,6 +695,7 @@ export interface ProductVariantRow {
   variantStatus: string;
   image: string | null;
   createdAt: string;
+  sizes: ProductVariantListSize[];
 }
 
 export interface ProductListPage {
@@ -438,6 +864,17 @@ export const getProducts = async (
           inventory: {
             select: { quantity: true, lowStockThreshold: true },
           },
+          sizeInventories: {
+            orderBy: { sortOrder: "asc" },
+            select: {
+              sizeLabel: true,
+              quantity: true,
+              lowStockThreshold: true,
+              sortOrder: true,
+              sellingPrice: true,
+              actualPrice: true,
+            },
+          },
           images: {
             orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
             take: 1,
@@ -504,6 +941,10 @@ export const getProducts = async (
       variantStatus: row.variantStatus,
       image: row.images[0]?.url ?? null,
       createdAt: row.createdAt.toISOString(),
+      sizes: mapVariantSizes(row.sizeInventories, {
+        sellingPrice: row.sellingPrice,
+        actualPrice: row.actualPrice,
+      }),
     };
   });
 
@@ -564,6 +1005,7 @@ export const getProductOptions = async (storeId: string) => {
       parentName: category.parent?.name ?? null,
     })),
     brands: brands.map((row) => row.brand),
+    popularBrands: POPULAR_BRANDS,
     store: store
       ? { name: store.name, slug: store.slug, logo: store.logo }
       : null,
@@ -807,10 +1249,12 @@ export interface UpdateVariantInput {
   sellingPrice: number;
   returnPeriodDays: 0 | 7 | 14;
   specifications: Record<string, Record<string, string>>;
-  variantStatus: "IN_STOCK" | "OUT_OF_STOCK" | "LOW_STOCK";
   quantity: number;
   lowStockThreshold: number;
+  nestedSizeEnabled?: boolean;
+  sizes?: VariantSizeInput[];
   keepImages: string[];
+  sizeConfig?: ProductSizeConfigInput;
 }
 
 const imageSelect = {
@@ -832,15 +1276,21 @@ export const getVariantDetail = async (storeId: string, variantId: string) => {
     where: { id: variantId, productGroup: { storeId } },
     include: {
       inventory: true,
+      sizeInventories: { orderBy: { sortOrder: "asc" } },
       images: imageSelect,
       productGroup: {
         include: {
+          sizeConfig: true,
           category: {
             select: { name: true, parent: { select: { name: true } } },
           },
           variants: {
             orderBy: { createdAt: "asc" },
-            include: { inventory: true, images: imageSelect },
+            include: {
+              inventory: true,
+              images: imageSelect,
+              sizeInventories: { orderBy: { sortOrder: "asc" } },
+            },
           },
         },
       },
@@ -852,6 +1302,8 @@ export const getVariantDetail = async (storeId: string, variantId: string) => {
   }
 
   const group = variant.productGroup;
+  const quantity = variant.inventory?.quantity ?? 0;
+  const lowStockThreshold = variant.inventory?.lowStockThreshold ?? 5;
 
   return {
     id: variant.id,
@@ -884,23 +1336,33 @@ export const getVariantDetail = async (storeId: string, variantId: string) => {
       string,
       Record<string, string>
     >,
-    variantStatus: variant.variantStatus,
-    quantity: variant.inventory?.quantity ?? 0,
-    lowStockThreshold: variant.inventory?.lowStockThreshold ?? 5,
+    variantStatus: deriveStockStatus(quantity, lowStockThreshold),
+    quantity,
+    lowStockThreshold,
+    nestedSizeEnabled: variantUsesNestedSizes(variant),
+    sizes: mapVariantSizes(variant.sizeInventories, variant),
+    sizeConfig: mapSizeConfigResponse(group.sizeConfig),
     images: mapImages(variant.images),
-    variants: group.variants.map((row) => ({
-      id: row.id,
-      variantValue: row.variantValue ?? "",
-      actualPrice: Number(row.actualPrice),
-      sellingPrice: Number(row.sellingPrice),
-      variantStatus: row.variantStatus,
-      specifications: (row.specifications ?? {}) as Record<
-        string,
-        Record<string, string>
-      >,
-      quantity: row.inventory?.quantity ?? 0,
-      images: mapImages(row.images),
-    })),
+    variants: group.variants.map((row) => {
+      const rowQuantity = row.inventory?.quantity ?? 0;
+      const rowThreshold = row.inventory?.lowStockThreshold ?? 5;
+      return {
+        id: row.id,
+        variantValue: row.variantValue ?? "",
+        actualPrice: Number(row.actualPrice),
+        sellingPrice: Number(row.sellingPrice),
+        nestedSizeEnabled: variantUsesNestedSizes(row),
+        variantStatus: deriveStockStatus(rowQuantity, rowThreshold),
+        specifications: (row.specifications ?? {}) as Record<
+          string,
+          Record<string, string>
+        >,
+        quantity: rowQuantity,
+        lowStockThreshold: rowThreshold,
+        sizes: mapVariantSizes(row.sizeInventories, row),
+        images: mapImages(row.images),
+      };
+    }),
   };
 };
 
@@ -911,13 +1373,23 @@ export const getGroupDetail = async (storeId: string, groupId: string) => {
       category: {
         select: { name: true, parent: { select: { name: true } } },
       },
-      variants: { orderBy: { createdAt: "asc" }, take: 1 },
+      sizeConfig: true,
+      variants: {
+        orderBy: { createdAt: "asc" },
+        take: 1,
+        include: {
+          inventory: true,
+          sizeInventories: { orderBy: { sortOrder: "asc" } },
+        },
+      },
     },
   });
 
   if (!group) {
     throw new AppError("Product group not found.", "PRODUCT_GROUP_NOT_FOUND", 404);
   }
+
+  const firstVariant = group.variants[0];
 
   return {
     id: group.id,
@@ -938,7 +1410,15 @@ export const getGroupDetail = async (storeId: string, groupId: string) => {
     warranty: (group.warranty ?? {}) as Record<string, string>,
     status: group.status,
     hasVariants: group.hasVariants,
-    variantType: group.variants[0]?.variantType ?? "",
+    variantType: firstVariant?.variantType ?? "",
+    nestedSizeEnabled: firstVariant
+      ? variantUsesNestedSizes(firstVariant)
+      : false,
+    sizeConfig: mapSizeConfigResponse(group.sizeConfig),
+    sizes: mapVariantSizes(firstVariant?.sizeInventories, {
+      sellingPrice: firstVariant?.sellingPrice ?? 0,
+      actualPrice: firstVariant?.actualPrice ?? 0,
+    }),
   };
 };
 
@@ -959,6 +1439,122 @@ const stableJson = (value: unknown): string => {
 const compactJson = (value: Record<string, unknown>) =>
   Object.keys(value).length > 0 ? value : null;
 
+const clearGroupNestedSizes = async (
+  tx: Prisma.TransactionClient,
+  groupId: string,
+) => {
+  await tx.productVariant.updateMany({
+    where: { productGroupId: groupId },
+    data: { nestedSizeEnabled: false },
+  });
+  await tx.variantSizeInventory.deleteMany({
+    where: { productVariant: { productGroupId: groupId } },
+  });
+};
+
+const syncGroupSizeInventories = async (
+  tx: Prisma.TransactionClient,
+  groupId: string,
+  config: Pick<
+    ResolvedProductSizeConfig,
+    "chartId" | "selectedSizes" | "nestedSizeAllowed"
+  >,
+  currentVariant?: { id: string; stock: ResolvedVariantStock },
+) => {
+  if (!config.nestedSizeAllowed) {
+    await clearGroupNestedSizes(tx, groupId);
+    return;
+  }
+
+  const variants = await tx.productVariant.findMany({
+    where: { productGroupId: groupId },
+    include: { inventory: true, sizeInventories: true },
+  });
+
+  for (const variant of variants) {
+    const existingSizes = new Map(
+      variant.sizeInventories.map((entry) => [entry.sizeLabel, entry]),
+    );
+    const inventory = variant.inventory;
+    const nestedSizeEnabled = variantUsesNestedSizes(variant);
+    if (variant.nestedSizeEnabled !== nestedSizeEnabled) {
+      await tx.productVariant.update({
+        where: { id: variant.id },
+        data: { nestedSizeEnabled },
+      });
+    }
+    const stock =
+      currentVariant?.id === variant.id
+        ? currentVariant.stock
+        : resolveVariantStock(
+            {
+              variantType: variant.variantType,
+              nestedSizeEnabled,
+              quantity: inventory?.quantity ?? 0,
+              lowStockThreshold: inventory?.lowStockThreshold ?? 5,
+              sellingPrice: Number(variant.sellingPrice),
+              actualPrice: Number(variant.actualPrice),
+              sizes: nestedSizeEnabled
+                ? config.selectedSizes.map((label) => ({
+                    label,
+                    quantity: existingSizes.get(label)?.quantity ?? 0,
+                    lowStockThreshold:
+                      existingSizes.get(label)?.lowStockThreshold ??
+                      inventory?.lowStockThreshold ??
+                      5,
+                    sellingPrice:
+                      existingSizes.get(label)?.sellingPrice == null
+                        ? undefined
+                        : Number(existingSizes.get(label)?.sellingPrice),
+                    actualPrice:
+                      existingSizes.get(label)?.actualPrice == null
+                        ? undefined
+                        : Number(existingSizes.get(label)?.actualPrice),
+                  }))
+                : [],
+            },
+            config,
+          );
+
+    await tx.inventory.upsert({
+      where: { productVariantId: variant.id },
+      update: {
+        quantity: stock.quantity,
+        lowStockThreshold: stock.lowStockThreshold,
+      },
+      create: {
+        productVariantId: variant.id,
+        quantity: stock.quantity,
+        lowStockThreshold: stock.lowStockThreshold,
+      },
+    });
+    if (variant.variantStatus !== stock.variantStatus) {
+      await tx.productVariant.update({
+        where: { id: variant.id },
+        data: { variantStatus: stock.variantStatus },
+      });
+    }
+    await tx.variantSizeInventory.deleteMany({
+      where: { productVariantId: variant.id },
+    });
+    if (stock.sizes.length > 0) {
+      await tx.variantSizeInventory.createMany({
+        data: stock.sizes.map((entry) => ({
+          productVariantId: variant.id,
+          chartId: config.chartId,
+          sizeLabel: entry.label,
+          quantity: entry.quantity,
+          lowStockThreshold: entry.lowStockThreshold,
+          variantStatus: entry.variantStatus,
+          sortOrder: entry.sortOrder,
+          sellingPrice: entry.sellingPriceOverride,
+          actualPrice: entry.actualPriceOverride,
+        })),
+      });
+    }
+  }
+};
+
 export const updateVariant = async (
   storeId: string,
   variantId: string,
@@ -969,7 +1565,21 @@ export const updateVariant = async (
   // form, so the backend works out the difference by itself.
   const existing = await prisma.productVariant.findFirst({
     where: { id: variantId, productGroup: { storeId } },
-    include: { images: imageSelect, inventory: true, productGroup: true },
+    include: {
+      images: imageSelect,
+      inventory: true,
+      sizeInventories: { orderBy: { sortOrder: "asc" } },
+      productGroup: {
+        include: {
+          variants: { select: { id: true, variantType: true } },
+          sizeConfig: {
+            include: {
+              chart: { select: { basis: true } },
+            },
+          },
+        },
+      },
+    },
   });
 
   if (!existing) {
@@ -978,7 +1588,7 @@ export const updateVariant = async (
 
   const category = await prisma.category.findUnique({
     where: { id: data.categoryId },
-    select: { id: true, type: true },
+    select: { id: true, type: true, slug: true },
   });
   if (!category) {
     throw new AppError("Category not found.", "CATEGORY_NOT_FOUND", 404);
@@ -990,6 +1600,132 @@ export const updateVariant = async (
       400,
     );
   }
+
+  const existingConfig = existing.productGroup.sizeConfig;
+  const hasConfigInput = data.sizeConfig !== undefined;
+  const hasSiblingVariants = existing.productGroup.variants.some(
+    (variant) => variant.id !== variantId,
+  );
+  const siblingType = existing.productGroup.variants
+    .filter((variant) => variant.id !== variantId)
+    .map((variant) => normalizeVariantType(variant.variantType))
+    .find(Boolean);
+  if (
+    !hasSiblingVariants &&
+    data.sizeConfig?.useSizeChart &&
+    existing.productGroup.hasVariants === false
+  ) {
+    throw new AppError(
+      "Turn on variants before using a size chart.",
+      "SIZE_CHART_REQUIRES_VARIANTS",
+      400,
+    );
+  }
+  if (
+    siblingType &&
+    normalizeVariantType(data.variantType) !== siblingType
+  ) {
+    throw new AppError(
+      "All variants in a product must use the same variant type.",
+      "VARIANT_TYPE_MISMATCH",
+      400,
+    );
+  }
+  if (
+    isSizeVariantType(data.variantType) &&
+    data.sizeConfig?.useSizeChart
+  ) {
+    throw new AppError(
+      "Size charts cannot be used when the variant type is Size.",
+      "SIZE_CHART_UNSUPPORTED_FOR_SIZE_VARIANT",
+      400,
+    );
+  }
+  const resolvedConfigUpdate = hasConfigInput
+    ? await resolveProductSizeConfig(storeId, category.slug, data.sizeConfig)
+    : undefined;
+  const activeSizeConfig = hasConfigInput
+    ? (resolvedConfigUpdate ?? null)
+    : existingConfig;
+  const existingNestedSizeAllowed = Boolean(
+    existingConfig?.useSizeChart &&
+      existingConfig.chart &&
+      existingConfig.chart.basis !== "PRODUCT_DIMENSIONS" &&
+      getCategorySizeConfig(category.slug)?.supportsNestedSizes,
+  );
+  const activeNestedSizeAllowed = hasConfigInput
+    ? Boolean(resolvedConfigUpdate?.nestedSizeAllowed)
+    : existingNestedSizeAllowed;
+  const fallbackNestedSizeEnabled = hasConfigInput
+    ? Boolean(resolvedConfigUpdate?.nestedSizeEnabled)
+    : existing.nestedSizeEnabled;
+  const requestedNestedSizeEnabled = Boolean(
+    (data.nestedSizeEnabled ?? fallbackNestedSizeEnabled) &&
+      !isSizeVariantType(data.variantType),
+  );
+  assertNestedStockAvailable(
+    requestedNestedSizeEnabled,
+    activeSizeConfig,
+    activeNestedSizeAllowed,
+  );
+  const effectiveNestedSizeEnabled = requestedNestedSizeEnabled;
+  const effectiveStockConfig: StockSizeConfig | null = activeSizeConfig
+    ? { selectedSizes: activeSizeConfig.selectedSizes }
+    : null;
+  const stock = resolveVariantStock(
+    {
+      variantType: data.variantType,
+      nestedSizeEnabled: effectiveNestedSizeEnabled,
+      quantity: data.quantity,
+      lowStockThreshold: data.lowStockThreshold,
+      sellingPrice: data.sellingPrice,
+      actualPrice: data.actualPrice,
+      sizes:
+        data.sizes ??
+        existing.sizeInventories
+          .filter(
+            (entry) =>
+              !effectiveStockConfig ||
+              effectiveStockConfig.selectedSizes.includes(entry.sizeLabel),
+          )
+          .map((entry) => ({
+            label: entry.sizeLabel,
+            quantity: entry.quantity,
+            lowStockThreshold: entry.lowStockThreshold,
+            sellingPrice:
+              entry.sellingPrice == null
+                ? undefined
+                : Number(entry.sellingPrice),
+            actualPrice:
+              entry.actualPrice == null ? undefined : Number(entry.actualPrice),
+          })),
+    },
+    effectiveStockConfig,
+  );
+  const nestedFlagChanged =
+    effectiveNestedSizeEnabled !== existing.nestedSizeEnabled;
+  const existingSizesNormalized = existing.sizeInventories.map((entry) => ({
+    label: entry.sizeLabel,
+    quantity: entry.quantity,
+    lowStockThreshold: entry.lowStockThreshold,
+    variantStatus: deriveStockStatus(entry.quantity, entry.lowStockThreshold),
+    sortOrder: entry.sortOrder,
+    sellingPriceOverride:
+      entry.sellingPrice == null ? null : roundMoney(Number(entry.sellingPrice)),
+    actualPriceOverride:
+      entry.actualPrice == null ? null : roundMoney(Number(entry.actualPrice)),
+  }));
+  const stockSizesNormalized = stock.sizes.map((entry) => ({
+    label: entry.label,
+    quantity: entry.quantity,
+    lowStockThreshold: entry.lowStockThreshold,
+    variantStatus: entry.variantStatus,
+    sortOrder: entry.sortOrder,
+    sellingPriceOverride: entry.sellingPriceOverride,
+    actualPriceOverride: entry.actualPriceOverride,
+  }));
+  const sizesChanged =
+    stableJson(existingSizesNormalized) !== stableJson(stockSizesNormalized);
 
   const keepOrder = new Map(
     data.keepImages.map((publicId, index) => [publicId, index]),
@@ -1056,6 +1792,9 @@ export const updateVariant = async (
   if ((data.variantValue || null) !== existing.variantValue) {
     variantData.variantValue = data.variantValue || null;
   }
+  if (nestedFlagChanged) {
+    variantData.nestedSizeEnabled = effectiveNestedSizeEnabled;
+  }
   if (data.actualPrice !== Number(existing.actualPrice)) {
     variantData.actualPrice = data.actualPrice;
   }
@@ -1071,8 +1810,8 @@ export const updateVariant = async (
   ) {
     variantData.specifications = data.specifications as Prisma.InputJsonValue;
   }
-  if (data.variantStatus !== existing.variantStatus) {
-    variantData.variantStatus = data.variantStatus;
+  if (stock.variantStatus !== existing.variantStatus) {
+    variantData.variantStatus = stock.variantStatus;
   }
   // The status belongs to this variant only. The group status is synced from
   // all its variants below.
@@ -1081,8 +1820,8 @@ export const updateVariant = async (
   const inventory = existing.inventory;
   const inventoryChanged =
     !inventory ||
-    inventory.quantity !== data.quantity ||
-    inventory.lowStockThreshold !== data.lowStockThreshold;
+    inventory.quantity !== stock.quantity ||
+    inventory.lowStockThreshold !== stock.lowStockThreshold;
 
   const coversToFix = kept.filter(
     (image, index) => image.isCover !== (index === 0),
@@ -1094,6 +1833,8 @@ export const updateVariant = async (
     Object.keys(groupData).length > 0 ||
     Object.keys(variantData).length > 0 ||
     inventoryChanged ||
+    hasConfigInput ||
+    sizesChanged ||
     imagesChanged;
 
   if (!hasChanges) {
@@ -1101,6 +1842,7 @@ export const updateVariant = async (
       id: existing.id,
       images: mapImages(existing.images),
       quantity: inventory?.quantity ?? 0,
+      sizes: mapVariantSizes(existing.sizeInventories, existing),
     });
   }
 
@@ -1109,6 +1851,23 @@ export const updateVariant = async (
   );
 
   const result = await prisma.$transaction(async (tx) => {
+    if (hasConfigInput) {
+      if (resolvedConfigUpdate) {
+        await tx.productSizeConfig.upsert({
+          where: { productGroupId: existing.productGroupId },
+          update: sizeConfigData(resolvedConfigUpdate),
+          create: {
+            productGroupId: existing.productGroupId,
+            ...sizeConfigData(resolvedConfigUpdate),
+          },
+        });
+      } else {
+        await tx.productSizeConfig.deleteMany({
+          where: { productGroupId: existing.productGroupId },
+        });
+      }
+    }
+
     if (Object.keys(groupData).length > 0) {
       await tx.productGroup.update({
         where: { id: existing.productGroupId },
@@ -1126,17 +1885,59 @@ export const updateVariant = async (
       }
     }
 
-    if (inventoryChanged) {
+    const syncHandlesInventories = Boolean(
+      hasConfigInput &&
+        resolvedConfigUpdate?.useSizeChart &&
+        resolvedConfigUpdate.nestedSizeAllowed,
+    );
+
+    if (hasConfigInput) {
+      if (syncHandlesInventories && resolvedConfigUpdate) {
+        await syncGroupSizeInventories(
+          tx,
+          existing.productGroupId,
+          resolvedConfigUpdate,
+          { id: variantId, stock },
+        );
+      } else {
+        await clearGroupNestedSizes(tx, existing.productGroupId);
+      }
+      await syncProductSizeConfigSummary(tx, existing.productGroupId);
+    } else if (nestedFlagChanged || sizesChanged) {
+      await tx.variantSizeInventory.deleteMany({
+        where: { productVariantId: variantId },
+      });
+      if (stock.sizes.length > 0) {
+        await tx.variantSizeInventory.createMany({
+          data: stock.sizes.map((entry) => ({
+            productVariantId: variantId,
+            chartId: existingConfig?.chartId ?? null,
+            sizeLabel: entry.label,
+            quantity: entry.quantity,
+            lowStockThreshold: entry.lowStockThreshold,
+            variantStatus: entry.variantStatus,
+            sortOrder: entry.sortOrder,
+            sellingPrice: entry.sellingPriceOverride,
+            actualPrice: entry.actualPriceOverride,
+          })),
+        });
+      }
+      if (nestedFlagChanged) {
+        await syncProductSizeConfigSummary(tx, existing.productGroupId);
+      }
+    }
+
+    if (inventoryChanged && !syncHandlesInventories) {
       await tx.inventory.upsert({
         where: { productVariantId: variantId },
         update: {
-          quantity: data.quantity,
-          lowStockThreshold: data.lowStockThreshold,
+          quantity: stock.quantity,
+          lowStockThreshold: stock.lowStockThreshold,
         },
         create: {
           productVariantId: variantId,
-          quantity: data.quantity,
-          lowStockThreshold: data.lowStockThreshold,
+          quantity: stock.quantity,
+          lowStockThreshold: stock.lowStockThreshold,
         },
       });
     }
@@ -1167,7 +1968,11 @@ export const updateVariant = async (
 
     return tx.productVariant.findUnique({
       where: { id: variantId },
-      include: { images: imageSelect, inventory: true },
+      include: {
+        images: imageSelect,
+        inventory: true,
+        sizeInventories: { orderBy: { sortOrder: "asc" } },
+      },
     });
   });
 

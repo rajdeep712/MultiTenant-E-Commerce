@@ -374,6 +374,7 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                             <p className="text-[10px] text-muted-foreground">
                               {item.brand ? `${item.brand} · ` : ""}
                               {item.sku ?? "—"}
+                              {item.sizeLabel ? ` · Size ${item.sizeLabel}` : ""}
                               {item.returnPeriodDays > 0
                                 ? ` · ${item.returnPeriodDays}-day return`
                                 : " · non-returnable"}
@@ -575,7 +576,9 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                         {item.productTitle ?? item.name}
                       </p>
                       <p className="text-[10px] text-muted-foreground">
-                        {item.sku ?? "—"} · Qty {item.quantity}
+                        {item.sku ?? "—"}
+                        {item.sizeLabel ? ` · Size ${item.sizeLabel}` : ""} · Qty{" "}
+                        {item.quantity}
                       </p>
                       {refund.reason && (
                         <p className="mt-1 text-[10px] text-muted-foreground">

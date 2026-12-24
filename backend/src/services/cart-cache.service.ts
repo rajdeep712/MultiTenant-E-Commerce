@@ -1,5 +1,6 @@
 import { cacheRedis } from "../lib/cache.js";
 import prisma from "../db/prisma.js";
+import { effectiveSizePrices } from "../utils/sizePricing.js";
 
 export const MAX_CART_QUANTITY = 99;
 const CART_KEY_PREFIX = "marketly:v1:cart:v2:";
@@ -31,6 +32,7 @@ export const isCartScope = (value: unknown): value is CartScope => {
 
 export interface CartCacheItem {
   variantId: string;
+  sizeLabel: string;
   quantity: number;
   addedAt: number;
 }
@@ -48,6 +50,15 @@ export interface CartMutationResult {
   state: CartCacheState;
 }
 
+export interface CartSizeInventoryMetadata {
+  sizeLabel: string;
+  quantity: number;
+  lowStockThreshold: number;
+  variantStatus: string;
+  sellingPrice: number;
+  actualPrice: number;
+}
+
 export interface CartVariantMetadata {
   variantId: string;
   productGroupId: string;
@@ -58,6 +69,7 @@ export interface CartVariantMetadata {
   variantStatus: string;
   returnPeriodDays: number;
   stock: number;
+  sizeInventories: CartSizeInventoryMetadata[];
   variantPublishStatus: string;
   productStatus: string;
   coverImageUrl: string | null;
@@ -73,6 +85,7 @@ export interface CartVariantMetadata {
 
 export interface CartLineResult {
   variantId: string;
+  sizeLabel: string | null;
   quantity: number;
   maxQuantity: number;
   variantStatus: string;
@@ -125,10 +138,59 @@ export const cartRedisKey = (scope: CartScope): string =>
 const variantMetadataKey = (variantId: string): string =>
   `${VARIANT_META_PREFIX}${variantId}`;
 
+export const normalizeSizeLabel = (value: unknown): string =>
+  typeof value === "string" ? value.trim() : "";
+
+export const cartCacheItemField = (
+  variantId: string,
+  sizeLabel?: string | null,
+): string => {
+  const label = normalizeSizeLabel(sizeLabel);
+  return label ? `${variantId}::${encodeURIComponent(label)}` : variantId;
+};
+
+const parseCartCacheItemField = (
+  field: string,
+): { variantId: string; sizeLabel: string } => {
+  const separator = field.indexOf("::");
+  if (separator === -1) return { variantId: field, sizeLabel: "" };
+  return {
+    variantId: field.slice(0, separator),
+    sizeLabel: normalizeSizeLabel(
+      decodeURIComponent(field.slice(separator + 2)),
+    ),
+  };
+};
+
+export const sizeInventoryForMetadata = (
+  metadata: CartVariantMetadata,
+  sizeLabel: string,
+): CartSizeInventoryMetadata | undefined => {
+  const label = normalizeSizeLabel(sizeLabel);
+  if (!label) return undefined;
+  return metadata.sizeInventories.find((entry) => entry.sizeLabel === label);
+};
+
 export const availableStockForMetadata = (
   metadata: CartVariantMetadata,
-): number =>
-  Math.max(0, Math.min(Math.floor(metadata.stock), MAX_CART_QUANTITY));
+  sizeLabel?: string | null,
+): number => {
+  const label = normalizeSizeLabel(sizeLabel);
+  if (metadata.sizeInventories.length > 0) {
+    const entry = sizeInventoryForMetadata(metadata, label);
+    if (!entry || entry.variantStatus === "OUT_OF_STOCK") return 0;
+    return Math.max(
+      0,
+      Math.min(
+        Math.floor(entry.quantity),
+        Math.floor(metadata.stock),
+        MAX_CART_QUANTITY,
+      ),
+    );
+  }
+  if (label) return 0;
+  return Math.max(0, Math.min(Math.floor(metadata.stock), MAX_CART_QUANTITY));
+};
 
 export const isMetadataPublished = (
   metadata: CartVariantMetadata,
@@ -327,13 +389,13 @@ end
 local changed = 0
 for i = 1, #entries do
   local entry = entries[i]
-  local variantId = entry.variantId
+  local itemKey = entry.key
   local qty = math.floor(tonumber(entry.quantity) or 0)
   local available = math.floor(tonumber(entry.available) or 0)
-  if type(variantId) == 'string' and variantId ~= '' and qty >= 1 and available >= 1 then
+  if type(itemKey) == 'string' and itemKey ~= '' and qty >= 1 and available >= 1 then
     if available > maxQty then available = maxQty end
     if qty > maxQty then qty = maxQty end
-    local raw = redis.call('HGET', key, variantId)
+    local raw = redis.call('HGET', key, itemKey)
     local targetQty = nil
     local addedAt = nil
     if raw then
@@ -353,7 +415,7 @@ for i = 1, #entries do
     if targetQty < 1 then targetQty = 1 end
     if targetQty > maxQty then targetQty = maxQty end
     local value = '{"quantity":' .. string.format('%.0f', targetQty) .. ',"addedAt":' .. string.format('%.0f', addedAt) .. '}'
-    redis.call('HSET', key, variantId, value)
+    redis.call('HSET', key, itemKey, value)
     changed = 1
   end
 end
@@ -413,7 +475,9 @@ const parseCartHash = (
         quantity >= 1 &&
         Number.isFinite(addedAt)
       ) {
-        items.push({ variantId: field, quantity, addedAt });
+        const { variantId, sizeLabel } = parseCartCacheItemField(field);
+        if (!variantId) continue;
+        items.push({ variantId, sizeLabel, quantity, addedAt });
       }
     } catch {
       continue;
@@ -421,7 +485,10 @@ const parseCartHash = (
   }
 
   items.sort(
-    (a, b) => a.addedAt - b.addedAt || a.variantId.localeCompare(b.variantId),
+    (a, b) =>
+      a.addedAt - b.addedAt ||
+      a.variantId.localeCompare(b.variantId) ||
+      a.sizeLabel.localeCompare(b.sizeLabel),
   );
 
   return { exists, version, items };
@@ -469,6 +536,7 @@ const runMutation = async (
 const assignAddedAt = (
   rows: Array<{
     variantId: string;
+    sizeLabel: string;
     quantity: number;
     createdAt: Date;
   }>,
@@ -480,6 +548,7 @@ const assignAddedAt = (
     lastAddedAt = addedAt;
     return {
       variantId: row.variantId,
+      sizeLabel: row.sizeLabel,
       quantity: Math.max(1, Math.floor(row.quantity)),
       addedAt,
     };
@@ -496,7 +565,12 @@ const loadPostgresCartSnapshot = async (
         id: true,
         items: {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: { variantId: true, quantity: true, createdAt: true },
+          select: {
+            variantId: true,
+            sizeLabel: true,
+            quantity: true,
+            createdAt: true,
+          },
         },
       },
     });
@@ -507,7 +581,12 @@ const loadPostgresCartSnapshot = async (
   const items = await prisma.storeCartItem.findMany({
     where: { userId: scope.userId, storeId: scope.storeId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { variantId: true, quantity: true, createdAt: true },
+    select: {
+      variantId: true,
+      sizeLabel: true,
+      quantity: true,
+      createdAt: true,
+    },
   });
   return { hasCart: items.length > 0, items: assignAddedAt(items) };
 };
@@ -531,7 +610,7 @@ const hydrateCartFromPostgres = async (
   const args: string[] = [String(version), String(CART_TTL_SECONDS)];
   for (const item of snapshot.items) {
     args.push(
-      item.variantId,
+      cartCacheItemField(item.variantId, item.sizeLabel),
       JSON.stringify({ quantity: item.quantity, addedAt: item.addedAt }),
     );
   }
@@ -577,11 +656,12 @@ export const getCachedCartVersion = async (
 export const addCartItemToCache = async (
   scope: CartScope,
   variantId: string,
+  sizeLabel: string | null | undefined,
   quantity: number,
   availableStock: number,
 ): Promise<CartCacheState> => {
   const result = await runMutation(scope, ADD_SCRIPT, [
-    variantId,
+    cartCacheItemField(variantId, sizeLabel),
     String(quantity),
     String(Math.max(0, Math.min(availableStock, MAX_CART_QUANTITY))),
     String(Date.now()),
@@ -594,11 +674,12 @@ export const addCartItemToCache = async (
 export const updateCartItemInCache = async (
   scope: CartScope,
   variantId: string,
+  sizeLabel: string | null | undefined,
   quantity: number,
   availableStock: number,
 ): Promise<CartMutationResult> => {
   return runMutation(scope, UPDATE_SCRIPT, [
-    variantId,
+    cartCacheItemField(variantId, sizeLabel),
     String(quantity),
     String(Math.max(0, Math.min(availableStock, MAX_CART_QUANTITY))),
     String(CART_TTL_SECONDS),
@@ -608,13 +689,13 @@ export const updateCartItemInCache = async (
 
 export const removeCartItemsFromCache = async (
   scope: CartScope,
-  variantIds: string[],
+  itemFields: string[],
   options: { forceBump?: boolean } = {},
 ): Promise<CartMutationResult> => {
   return runMutation(scope, REMOVE_SCRIPT, [
     String(CART_TTL_SECONDS),
     options.forceBump ? "1" : "0",
-    ...variantIds,
+    ...itemFields,
   ]);
 };
 
@@ -629,10 +710,21 @@ export const clearCartInCache = async (
 
 export const mergeCartItemsInCache = async (
   scope: CartScope,
-  entries: Array<{ variantId: string; quantity: number; available: number }>,
+  entries: Array<{
+    variantId: string;
+    sizeLabel?: string | null;
+    quantity: number;
+    available: number;
+  }>,
 ): Promise<CartMutationResult> => {
   return runMutation(scope, MERGE_SCRIPT, [
-    JSON.stringify(entries),
+    JSON.stringify(
+      entries.map((entry) => ({
+        key: cartCacheItemField(entry.variantId, entry.sizeLabel),
+        quantity: entry.quantity,
+        available: entry.available,
+      })),
+    ),
     String(CART_TTL_SECONDS),
     String(Date.now()),
     String(MAX_CART_QUANTITY),
@@ -648,18 +740,46 @@ const parseVariantMetadata = (
     const parsed = JSON.parse(raw) as Partial<CartVariantMetadata>;
     if (
       parsed.variantId !== expectedVariantId ||
+      typeof parsed.productGroupId !== "string" ||
       typeof parsed.name !== "string" ||
       typeof parsed.variantStatus !== "string" ||
       typeof parsed.returnPeriodDays !== "number" ||
+      !Number.isFinite(parsed.returnPeriodDays) ||
       typeof parsed.stock !== "number" ||
+      !Number.isFinite(parsed.stock) ||
       typeof parsed.sellingPrice !== "number" ||
+      !Number.isFinite(parsed.sellingPrice) ||
       typeof parsed.actualPrice !== "number" ||
+      !Number.isFinite(parsed.actualPrice) ||
       typeof parsed.variantPublishStatus !== "string" ||
       typeof parsed.productStatus !== "string" ||
+      !Array.isArray(parsed.sizeInventories) ||
       !parsed.group ||
       typeof parsed.group.storeId !== "string"
     ) {
       return null;
+    }
+    for (const entry of parsed.sizeInventories) {
+      const size = entry as Partial<CartSizeInventoryMetadata>;
+      if (
+        typeof size.sizeLabel !== "string" ||
+        size.sizeLabel.trim().length === 0 ||
+        typeof size.quantity !== "number" ||
+        !Number.isFinite(size.quantity) ||
+        size.quantity < 0 ||
+        typeof size.lowStockThreshold !== "number" ||
+        !Number.isFinite(size.lowStockThreshold) ||
+        size.lowStockThreshold < 0 ||
+        typeof size.variantStatus !== "string" ||
+        typeof size.sellingPrice !== "number" ||
+        !Number.isFinite(size.sellingPrice) ||
+        size.sellingPrice < 0 ||
+        typeof size.actualPrice !== "number" ||
+        !Number.isFinite(size.actualPrice) ||
+        size.actualPrice < 0
+      ) {
+        return null;
+      }
     }
     return parsed as CartVariantMetadata;
   } catch {
@@ -677,6 +797,17 @@ const metadataSelect = {
   returnPeriodDays: true,
   status: true,
   inventory: { select: { quantity: true } },
+  sizeInventories: {
+    orderBy: { sortOrder: "asc" },
+    select: {
+      sizeLabel: true,
+      quantity: true,
+      lowStockThreshold: true,
+      variantStatus: true,
+      sellingPrice: true,
+      actualPrice: true,
+    },
+  },
   images: { select: { url: true, isCover: true } },
   productGroup: {
     select: {
@@ -700,6 +831,7 @@ type VariantMetadataRow = {
   returnPeriodDays: number;
   status: string;
   inventory: { quantity: number } | null;
+  sizeInventories: CartSizeInventoryMetadata[];
   images: { url: string; isCover: boolean }[];
   productGroup: {
     id: string;
@@ -752,6 +884,17 @@ export const getVariantMetadata = async (
       variantStatus: row.variantStatus,
       returnPeriodDays: row.returnPeriodDays,
       stock: Math.max(0, row.inventory?.quantity ?? 0),
+      sizeInventories: row.sizeInventories.map((entry) => {
+        const prices = effectiveSizePrices(row, entry);
+        return {
+          sizeLabel: entry.sizeLabel,
+          quantity: Math.max(0, entry.quantity),
+          lowStockThreshold: entry.lowStockThreshold,
+          variantStatus: entry.variantStatus,
+          sellingPrice: prices.sellingPrice,
+          actualPrice: prices.actualPrice,
+        };
+      }),
       variantPublishStatus: row.status,
       productStatus: row.productGroup.status,
       coverImageUrl: toHttps(cover?.url),
@@ -835,9 +978,15 @@ export const buildCartResult = (
     const meta = metadata.get(entry.variantId);
     if (!meta) continue;
 
-    const selling = Number(meta.sellingPrice);
-    const actual = Number(meta.actualPrice);
-    const stock = Math.max(0, meta.stock);
+    const nested = meta.sizeInventories.length > 0;
+    const sizeEntry = nested
+      ? sizeInventoryForMetadata(meta, entry.sizeLabel)
+      : undefined;
+    const { sellingPrice: selling, actualPrice: actual } = effectiveSizePrices(
+      meta,
+      sizeEntry,
+    );
+    const stock = availableStockForMetadata(meta, entry.sizeLabel);
     const maxQuantity = Math.min(stock, MAX_CART_QUANTITY);
     const quantity = Math.max(
       1,
@@ -849,9 +998,12 @@ export const buildCartResult = (
 
     items.push({
       variantId: entry.variantId,
+      sizeLabel: normalizeSizeLabel(entry.sizeLabel) || null,
       quantity,
       maxQuantity,
-      variantStatus: meta.variantStatus,
+      variantStatus: nested
+        ? (sizeEntry?.variantStatus ?? "OUT_OF_STOCK")
+        : meta.variantStatus,
       returnPeriodDays: meta.returnPeriodDays,
       variant: {
         name: meta.name,

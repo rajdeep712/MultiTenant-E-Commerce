@@ -13,6 +13,7 @@ export interface BuyerOrderItem {
   id: string;
   name: string;
   variantName: string | null;
+  sizeLabel: string | null;
   sku: string | null;
   image: string | null;
   quantity: number;
@@ -320,6 +321,7 @@ export const getBuyerOrders = async (
           id: item.id,
           name: item.variant?.productGroup.title ?? item.variant?.name ?? "Item",
           variantName: item.variant?.name ?? null,
+          sizeLabel: item.sizeLabel || null,
           sku: item.variant?.sku ?? null,
           image: item.variant?.images[0]?.url ?? null,
           quantity: item.quantity,
@@ -710,6 +712,7 @@ export const getBuyerOrderDetail = async (
       id: item.id,
       name: item.variant?.productGroup.title ?? item.variant?.name ?? "Item",
       variantName: item.variant?.name ?? null,
+      sizeLabel: item.sizeLabel || null,
       sku: item.variant?.sku ?? null,
       image: item.variant?.images[0]?.url ?? null,
       quantity: item.quantity,

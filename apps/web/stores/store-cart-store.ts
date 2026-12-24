@@ -3,7 +3,12 @@
 import { create } from "zustand";
 
 import { api } from "@/lib/api";
-import type { CartLine } from "@/lib/cart-types";
+import {
+  cartLineKey,
+  normalizeSizeLabel,
+  withSizeLabelQuery,
+  type CartLine,
+} from "@/lib/cart-types";
 import type { StorefrontStore } from "@/lib/storefront-types";
 
 export type StoreCartStatus = "idle" | "loading" | "ready" | "error";
@@ -34,13 +39,19 @@ interface StoreCartState {
     storeId: string,
     variantId: string,
     quantity: number,
+    sizeLabel?: string | null,
   ) => Promise<void>;
   updateQuantity: (
     storeId: string,
     variantId: string,
+    sizeLabel: string | null | undefined,
     quantity: number,
   ) => Promise<void>;
-  removeItem: (storeId: string, variantId: string) => Promise<void>;
+  removeItem: (
+    storeId: string,
+    variantId: string,
+    sizeLabel?: string | null,
+  ) => Promise<void>;
   clear: (storeId: string) => Promise<void>;
   reset: () => void;
 }
@@ -58,8 +69,8 @@ const emptyState = {
 export const useStoreCartStore = create<StoreCartState>((set, get) => {
   let loadToken = 0;
 
-  const setBusy = (variantId: string, value: boolean) =>
-    set((state) => ({ busy: { ...state.busy, [variantId]: value } }));
+  const setBusy = (lineKey: string, value: boolean) =>
+    set((state) => ({ busy: { ...state.busy, [lineKey]: value } }));
 
   const apply = (storeId: string, payload: StoreCartPayload) => {
     if (get().storeId !== storeId) return;
@@ -110,41 +121,57 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => {
       }
     },
 
-    addItem: async (storeId, variantId, quantity) => {
-      setBusy(variantId, true);
+    addItem: async (storeId, variantId, quantity, sizeLabel) => {
+      const normalizedSize = normalizeSizeLabel(sizeLabel);
+      const lineKey = cartLineKey(variantId, normalizedSize);
+      setBusy(lineKey, true);
       try {
         const res = await api.post<StoreCartEnvelope>(
           `/store-carts/${encodeURIComponent(storeId)}/items`,
-          { variantId, quantity },
+          {
+            variantId,
+            quantity,
+            sizeLabel: normalizedSize || undefined,
+          },
         );
         if (res.data.success) apply(storeId, res.data.data);
       } finally {
-        setBusy(variantId, false);
+        setBusy(lineKey, false);
       }
     },
 
-    updateQuantity: async (storeId, variantId, quantity) => {
-      setBusy(variantId, true);
+    updateQuantity: async (storeId, variantId, sizeLabel, quantity) => {
+      const normalizedSize = normalizeSizeLabel(sizeLabel);
+      const lineKey = cartLineKey(variantId, normalizedSize);
+      setBusy(lineKey, true);
       try {
         const res = await api.patch<StoreCartEnvelope>(
-          `/store-carts/${encodeURIComponent(storeId)}/items/${encodeURIComponent(variantId)}`,
+          withSizeLabelQuery(
+            `/store-carts/${encodeURIComponent(storeId)}/items/${encodeURIComponent(variantId)}`,
+            normalizedSize,
+          ),
           { quantity },
         );
         if (res.data.success) apply(storeId, res.data.data);
       } finally {
-        setBusy(variantId, false);
+        setBusy(lineKey, false);
       }
     },
 
-    removeItem: async (storeId, variantId) => {
-      setBusy(variantId, true);
+    removeItem: async (storeId, variantId, sizeLabel) => {
+      const normalizedSize = normalizeSizeLabel(sizeLabel);
+      const lineKey = cartLineKey(variantId, normalizedSize);
+      setBusy(lineKey, true);
       try {
         const res = await api.delete<StoreCartEnvelope>(
-          `/store-carts/${encodeURIComponent(storeId)}/items/${encodeURIComponent(variantId)}`,
+          withSizeLabelQuery(
+            `/store-carts/${encodeURIComponent(storeId)}/items/${encodeURIComponent(variantId)}`,
+            normalizedSize,
+          ),
         );
         if (res.data.success) apply(storeId, res.data.data);
       } finally {
-        setBusy(variantId, false);
+        setBusy(lineKey, false);
       }
     },
 

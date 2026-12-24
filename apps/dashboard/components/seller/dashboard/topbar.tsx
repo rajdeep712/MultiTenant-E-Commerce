@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Search, ChevronRight, Sun, Moon } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { NotificationsMenu } from "@/components/seller/dashboard/notifications-menu";
+import { UploadProgressBar } from "@/components/seller/dashboard/upload-progress-bar";
 import { useDashboard } from "@/stores/dashboard-store";
 
 const BREADCRUMB_MAP: Record<string, string> = {
@@ -40,7 +41,7 @@ export function DashboardTopbar() {
   const parentTitle = parentPath ? BREADCRUMB_MAP[parentPath] : null;
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-card/95 backdrop-blur-md px-4 py-3 md:px-6">
+    <header className="relative sticky top-0 z-30 flex items-center justify-between border-b border-border bg-card/95 backdrop-blur-md px-4 py-3 md:px-6">
       <div className="flex items-center gap-3">
         <SidebarTrigger className="lg:flex text-foreground" />
 
@@ -80,6 +81,7 @@ export function DashboardTopbar() {
         <NotificationsMenu />
 
       </div>
+      <UploadProgressBar />
     </header>
   );
 }

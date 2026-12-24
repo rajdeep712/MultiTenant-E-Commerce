@@ -151,14 +151,16 @@ function PulseProductDetail({
     <>
       <ProductDetailsView
         product={product}
+        productSlug={productSlug}
         relatedProducts={relatedProducts}
         wishlistIds={ctx.wishlistIds}
         onBack={ctx.goShop}
-        onAddToCart={(p, quantity, color, size, variantId) =>
+        onAddToCart={(p, quantity, color, size, variantId, sizeLabel) =>
           ctx.addToCart(p as RenderPulseProduct, quantity, {
             color,
             size,
             variantId,
+            sizeLabel,
           })
         }
         onToggleWishlist={(p, event) =>

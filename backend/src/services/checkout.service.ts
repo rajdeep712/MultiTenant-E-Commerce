@@ -14,18 +14,22 @@ import type {
   CashfreeVendorSplit,
 } from "../integrations/cashfree/types.js";
 import { AppError } from "../utils/appError.js";
+import { effectiveSizePrices } from "../utils/sizePricing.js";
 import { createOrderNotification } from "./notification.service.js";
 import { refreshStoreDailyStatsForOrdersSafely } from "./storeDailyStat.service.js";
 import { searchSyncQueue } from "../queues/searchSync.queue.js";
 import { refreshProductStockCaches } from "./product-cache.service.js";
 import {
   CartCacheUnavailableError,
+  cartCacheItemField,
   cartScopeDbKey,
+  normalizeSizeLabel,
   readCachedCartState,
   removeCartItemsFromCache,
   type CartScope,
 } from "./cart-cache.service.js";
 import { scheduleCartSync } from "./cartSync.service.js";
+import { deriveStockStatus } from "../utils/stockStatus.js";
 
 const CURRENCY = "INR";
 const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
@@ -106,6 +110,16 @@ interface CheckoutCreationInput {
 const checkoutVariantInclude =
   Prisma.validator<Prisma.ProductVariantInclude>()({
     inventory: { select: { quantity: true } },
+    sizeInventories: {
+      select: {
+        sizeLabel: true,
+        quantity: true,
+        lowStockThreshold: true,
+        variantStatus: true,
+        sellingPrice: true,
+        actualPrice: true,
+      },
+    },
     images: {
       orderBy: { isCover: "desc" },
       select: { url: true, isCover: true },
@@ -137,9 +151,20 @@ type CheckoutVariant = Prisma.ProductVariantGetPayload<{
 
 interface CheckoutSourceItem {
   variantId: string;
+  sizeLabel: string;
   quantity: number;
   variant: CheckoutVariant;
 }
+
+const checkoutItemPrices = (item: CheckoutSourceItem) => {
+  const label = normalizeSizeLabel(item.sizeLabel);
+  const sizeEntry = label
+    ? item.variant.sizeInventories.find(
+        (entry) => entry.sizeLabel === label,
+      )
+    : undefined;
+  return effectiveSizePrices(item.variant, sizeEntry);
+};
 
 const currentCashfreeEnv = (): string =>
   getCashfreeEnvironment().toUpperCase();
@@ -173,6 +198,7 @@ export interface CheckoutStoreSummary {
 
 export interface CheckoutCouponItemAllocation {
   variantId: string;
+  sizeLabel: string | null;
   eligible: boolean;
   discountAmount: number;
 }
@@ -344,6 +370,7 @@ const loadCachedCheckoutItems = async (
     return [
       {
         variantId: entry.variantId,
+        sizeLabel: normalizeSizeLabel(entry.sizeLabel),
         quantity: entry.quantity,
         variant,
       },
@@ -421,9 +448,14 @@ const loadCheckoutSourceItems = async (
 };
 
 const assertCheckoutItemsAvailable = (items: CheckoutSourceItem[]) => {
+  const requiredByVariant = new Map<
+    string,
+    { quantity: number; title: string; variant: CheckoutVariant }
+  >();
+
   for (const item of items) {
     const variant = item.variant;
-    const stock = variant.inventory?.quantity ?? 0;
+    const sizeLabel = normalizeSizeLabel(item.sizeLabel);
 
     if (
       variant.status !== "PUBLISHED" ||
@@ -436,12 +468,78 @@ const assertCheckoutItemsAvailable = (items: CheckoutSourceItem[]) => {
       );
     }
 
-    if (
-      variant.variantStatus === "OUT_OF_STOCK" ||
-      stock < item.quantity
-    ) {
+    const nested = variant.sizeInventories.length > 0;
+    if (nested) {
+      if (!sizeLabel) {
+        throw new AppError(
+          `Select a size for ${variant.productGroup.title}.`,
+          "SIZE_SELECTION_REQUIRED",
+          409,
+        );
+      }
+
+      const sizeEntry = variant.sizeInventories.find(
+        (entry) => entry.sizeLabel === sizeLabel,
+      );
+      if (!sizeEntry) {
+        throw new AppError(
+          `The selected size for ${variant.productGroup.title} is no longer available.`,
+          "SIZE_NOT_FOUND",
+          409,
+        );
+      }
+
+      const stock = Math.max(
+        0,
+        Math.min(sizeEntry.quantity, variant.inventory?.quantity ?? 0),
+      );
+      if (sizeEntry.variantStatus === "OUT_OF_STOCK" || stock < item.quantity) {
+        throw new AppError(
+          `Only ${stock} unit(s) of ${variant.productGroup.title} (${sizeLabel}) are available.`,
+          "INSUFFICIENT_STOCK",
+          409,
+        );
+      }
+    } else {
+      if (sizeLabel) {
+        throw new AppError(
+          `${variant.productGroup.title} does not use size-level stock.`,
+          "SIZE_NOT_FOUND",
+          409,
+        );
+      }
+
+      const stock = Math.max(0, variant.inventory?.quantity ?? 0);
+      if (variant.variantStatus === "OUT_OF_STOCK" || stock < item.quantity) {
+        throw new AppError(
+          `Only ${stock} unit(s) of ${variant.productGroup.title} are available.`,
+          "INSUFFICIENT_STOCK",
+          409,
+        );
+      }
+    }
+
+    const existing = requiredByVariant.get(item.variantId);
+    if (existing) {
+      existing.quantity += item.quantity;
+    } else {
+      requiredByVariant.set(item.variantId, {
+        quantity: item.quantity,
+        title: variant.productGroup.title,
+        variant,
+      });
+    }
+  }
+
+  for (const required of requiredByVariant.values()) {
+    if (required.variant.sizeInventories.length === 0) continue;
+    const parentStock = Math.max(
+      0,
+      required.variant.inventory?.quantity ?? 0,
+    );
+    if (parentStock < required.quantity) {
       throw new AppError(
-        `Only ${stock} unit(s) of ${variant.productGroup.title} are available.`,
+        `Only ${parentStock} unit(s) of ${required.title} are available.`,
         "INSUFFICIENT_STOCK",
         409,
       );
@@ -471,7 +569,7 @@ const groupCheckoutItems = (
   for (const item of items) {
     const store = item.variant.productGroup.store;
     const existing = groups.get(store.id);
-    const lineTotal = Number(item.variant.sellingPrice) * item.quantity;
+    const lineTotal = checkoutItemPrices(item).sellingPrice * item.quantity;
 
     if (existing) {
       existing.items.push(item);
@@ -569,7 +667,7 @@ const evaluateCouponForGroup = (
   const eligibleItems = group.items.filter((_, index) => itemEligible[index]);
   const eligibleSubtotalPaise = eligibleItems.reduce(
     (sum, item) =>
-      sum + toPaise(Number(item.variant.sellingPrice) * item.quantity),
+      sum + toPaise(checkoutItemPrices(item).sellingPrice * item.quantity),
     0,
   );
 
@@ -596,7 +694,7 @@ const evaluateCouponForGroup = (
     discountPaise,
     group.items.map((item, index) =>
       itemEligible[index]
-        ? toPaise(Number(item.variant.sellingPrice) * item.quantity)
+        ? toPaise(checkoutItemPrices(item).sellingPrice * item.quantity)
         : 0,
     ),
   );
@@ -621,6 +719,7 @@ const evaluateCouponForGroup = (
       discountAmount: round2(discountPaise / 100),
       itemAllocations: group.items.map((item, index) => ({
         variantId: item.variantId,
+        sizeLabel: normalizeSizeLabel(item.sizeLabel) || null,
         eligible: itemEligible[index] ?? false,
         discountAmount: round2((itemDiscountsPaise[index] ?? 0) / 100),
       })),
@@ -788,7 +887,8 @@ export const createCheckout = async ({
   assertCheckoutItemsAvailable(scopedItems);
 
   const subtotal = scopedItems.reduce(
-    (sum, item) => sum + Number(item.variant.sellingPrice) * item.quantity,
+    (sum, item) =>
+      sum + checkoutItemPrices(item).sellingPrice * item.quantity,
     0,
   );
   const shipping = shippingForSubtotal(subtotal);
@@ -890,30 +990,32 @@ export const createCheckout = async ({
         });
 
         await tx.checkoutItem.createMany({
-          data: group.items.map((item, itemIndex) => ({
-            checkoutId,
-            checkoutStoreId: checkoutStore.id,
-            variantId: item.variantId,
-            productGroupId: item.variant.productGroupId,
-            title: item.variant.productGroup.title,
-            variantName: item.variant.name,
-            sku: item.variant.sku,
-            image:
-              item.variant.images.find((image) => image.isCover)?.url ??
-              item.variant.images[0]?.url ??
-              null,
-            sellingPrice: item.variant.sellingPrice,
-            actualPrice: item.variant.actualPrice,
-            quantity: item.quantity,
-            lineTotal: round2(
-              Number(item.variant.sellingPrice) * item.quantity,
-            ),
-            discountAmount: round2(
-              (group.itemDiscountsPaise[itemIndex] ?? 0) / 100,
-            ),
-            couponEligible: group.itemEligible[itemIndex] ?? false,
-            returnPeriodDays: item.variant.returnPeriodDays,
-          })),
+          data: group.items.map((item, itemIndex) => {
+            const prices = checkoutItemPrices(item);
+            return {
+              checkoutId,
+              checkoutStoreId: checkoutStore.id,
+              variantId: item.variantId,
+              sizeLabel: normalizeSizeLabel(item.sizeLabel),
+              productGroupId: item.variant.productGroupId,
+              title: item.variant.productGroup.title,
+              variantName: item.variant.name,
+              sku: item.variant.sku,
+              image:
+                item.variant.images.find((image) => image.isCover)?.url ??
+                item.variant.images[0]?.url ??
+                null,
+              sellingPrice: prices.sellingPrice,
+              actualPrice: prices.actualPrice,
+              quantity: item.quantity,
+              lineTotal: round2(prices.sellingPrice * item.quantity),
+              discountAmount: round2(
+                (group.itemDiscountsPaise[itemIndex] ?? 0) / 100,
+              ),
+              couponEligible: group.itemEligible[itemIndex] ?? false,
+              returnPeriodDays: item.variant.returnPeriodDays,
+            };
+          }),
         });
       }
     });
@@ -1061,17 +1163,25 @@ interface FinalizePaymentDetails {
   cashfreeOrder?: CashfreeOrderResponse | null;
 }
 
+interface FinalizedCartItem {
+  variantId: string;
+  sizeLabel: string;
+}
+
 interface FinalizedCartCleanup {
   buyerId: string;
   origin: string;
   storeIds: string[];
-  variantIds: string[];
+  items: FinalizedCartItem[];
 }
 
 const cleanupFinalizedCarts = async (
   cleanup: FinalizedCartCleanup,
 ): Promise<void> => {
-  if (cleanup.variantIds.length === 0) return;
+  if (cleanup.items.length === 0) return;
+  const itemFields = cleanup.items.map((item) =>
+    cartCacheItemField(item.variantId, item.sizeLabel),
+  );
 
   const scopes: CartScope[] =
     cleanup.origin === "TENANT"
@@ -1084,7 +1194,7 @@ const cleanupFinalizedCarts = async (
 
   for (const scope of scopes) {
     try {
-      const result = await removeCartItemsFromCache(scope, cleanup.variantIds, {
+      const result = await removeCartItemsFromCache(scope, itemFields, {
         forceBump: true,
       });
       if (result.status === "OK" && result.changed) {
@@ -1218,6 +1328,10 @@ export const finalizeCheckout = async (
       string,
       { quantity: number; title: string }
     >();
+    const requiredByLine = new Map<
+      string,
+      { variantId: string; sizeLabel: string; quantity: number; title: string }
+    >();
     let itemSubtotalPaise = 0;
 
     for (const item of current.items) {
@@ -1260,6 +1374,20 @@ export const finalizeCheckout = async (
         required.quantity += item.quantity;
       } else {
         requiredByVariant.set(item.variantId, {
+          quantity: item.quantity,
+          title: item.title,
+        });
+      }
+
+      const sizeLabel = normalizeSizeLabel(item.sizeLabel);
+      const lineKey = cartCacheItemField(item.variantId, sizeLabel);
+      const requiredLine = requiredByLine.get(lineKey);
+      if (requiredLine) {
+        requiredLine.quantity += item.quantity;
+      } else {
+        requiredByLine.set(lineKey, {
+          variantId: item.variantId,
+          sizeLabel,
           quantity: item.quantity,
           title: item.title,
         });
@@ -1351,21 +1479,76 @@ export const finalizeCheckout = async (
 
     // Stock is checked in the database before any order row is created. The
     // conditional decrement below still protects against concurrent payments.
-    const inventories = await tx.inventory.findMany({
-      where: {
-        productVariantId: { in: [...requiredByVariant.keys()] },
+    const stockVariants = await tx.productVariant.findMany({
+      where: { id: { in: [...requiredByVariant.keys()] } },
+      select: {
+        id: true,
+        inventory: { select: { quantity: true, lowStockThreshold: true } },
+        sizeInventories: {
+          select: {
+            sizeLabel: true,
+            quantity: true,
+            lowStockThreshold: true,
+            variantStatus: true,
+          },
+        },
       },
-      select: { productVariantId: true, quantity: true },
     });
-    const stockByVariant = new Map(
-      inventories.map((inventory) => [
-        inventory.productVariantId,
-        inventory.quantity,
-      ]),
+    const stockVariantsById = new Map(
+      stockVariants.map((variant) => [variant.id, variant]),
     );
 
+    for (const line of requiredByLine.values()) {
+      const variant = stockVariantsById.get(line.variantId);
+      if (!variant) {
+        throw new AppError(
+          "Checkout contains a product that is no longer available.",
+          "CHECKOUT_ITEM_UNAVAILABLE",
+          409,
+        );
+      }
+
+      const nested = variant.sizeInventories.length > 0;
+      if (nested) {
+        if (!line.sizeLabel) {
+          throw new AppError(
+            "Checkout contains an item without a selected size.",
+            "CHECKOUT_SIZE_INVALID",
+            409,
+          );
+        }
+
+        const sizeEntry = variant.sizeInventories.find(
+          (entry) => entry.sizeLabel === line.sizeLabel,
+        );
+        if (!sizeEntry) {
+          throw new AppError(
+            "Checkout contains a size that is no longer available.",
+            "CHECKOUT_SIZE_INVALID",
+            409,
+          );
+        }
+
+        const available = Math.max(0, sizeEntry.quantity);
+        if (line.quantity > available) {
+          throw new AppError(
+            `Only ${available} unit(s) of ${line.title} (${line.sizeLabel}) are available.`,
+            "INSUFFICIENT_STOCK",
+            409,
+          );
+        }
+      } else if (line.sizeLabel) {
+        throw new AppError(
+          "Checkout contains an invalid size selection.",
+          "CHECKOUT_SIZE_INVALID",
+          409,
+        );
+      }
+    }
+
     for (const [variantId, required] of requiredByVariant) {
-      const available = Math.max(0, stockByVariant.get(variantId) ?? 0);
+      const variant = stockVariantsById.get(variantId);
+      const available = Math.max(0, variant?.inventory?.quantity ?? 0);
       if (required.quantity > available) {
         throw new AppError(
           `Only ${available} unit(s) of ${required.title} are available.`,
@@ -1412,6 +1595,7 @@ export const finalizeCheckout = async (
           items: {
             create: items.map((item) => ({
               variantId: item.variantId,
+              sizeLabel: normalizeSizeLabel(item.sizeLabel),
               quantity: item.quantity,
               unitPrice: item.sellingPrice,
               total: item.lineTotal,
@@ -1421,7 +1605,7 @@ export const finalizeCheckout = async (
           },
         },
         include: {
-          items: { select: { id: true, variantId: true } },
+          items: { select: { id: true, variantId: true, sizeLabel: true } },
         },
       });
 
@@ -1463,7 +1647,10 @@ export const finalizeCheckout = async (
               couponId: store.couponId!,
               orderItemId:
                 order.items.find(
-                  (orderItem) => orderItem.variantId === item.variantId,
+                  (orderItem) =>
+                    orderItem.variantId === item.variantId &&
+                    normalizeSizeLabel(orderItem.sizeLabel) ===
+                      normalizeSizeLabel(item.sizeLabel),
                 )?.id ?? null,
               productGroupId: item.productGroupId,
               variantId: item.variantId,
@@ -1501,7 +1688,57 @@ export const finalizeCheckout = async (
       await createOrderNotification(tx, store.storeId, order.id);
     }
 
-    // Orders exist at this point; deduct stock once per variant.
+    // Orders exist at this point; deduct stock once per selected size and once
+    // from the parent aggregate for the variant.
+    for (const line of requiredByLine.values()) {
+      const variant = stockVariantsById.get(line.variantId);
+      if (!variant || variant.sizeInventories.length === 0) continue;
+
+      const updated = await tx.variantSizeInventory.updateMany({
+        where: {
+          productVariantId: line.variantId,
+          sizeLabel: line.sizeLabel,
+          quantity: { gte: line.quantity },
+        },
+        data: { quantity: { decrement: line.quantity } },
+      });
+
+      if (updated.count === 0) {
+        throw new AppError(
+          "Stock changed while completing your payment. Contact support.",
+          "INVENTORY_CONFLICT",
+          409,
+        );
+      }
+
+      const sizeInventory = await tx.variantSizeInventory.findUnique({
+        where: {
+          productVariantId_sizeLabel: {
+            productVariantId: line.variantId,
+            sizeLabel: line.sizeLabel,
+          },
+        },
+        select: { quantity: true, lowStockThreshold: true },
+      });
+
+      if (sizeInventory) {
+        await tx.variantSizeInventory.update({
+          where: {
+            productVariantId_sizeLabel: {
+              productVariantId: line.variantId,
+              sizeLabel: line.sizeLabel,
+            },
+          },
+          data: {
+            variantStatus: deriveStockStatus(
+              sizeInventory.quantity,
+              sizeInventory.lowStockThreshold,
+            ),
+          },
+        });
+      }
+    }
+
     for (const [variantId, required] of requiredByVariant) {
       const updated = await tx.inventory.updateMany({
         where: {
@@ -1521,13 +1758,18 @@ export const finalizeCheckout = async (
 
       const inventory = await tx.inventory.findUnique({
         where: { productVariantId: variantId },
-        select: { quantity: true },
+        select: { quantity: true, lowStockThreshold: true },
       });
 
-      if (inventory && inventory.quantity <= 0) {
+      if (inventory) {
         await tx.productVariant.update({
           where: { id: variantId },
-          data: { variantStatus: "OUT_OF_STOCK" },
+          data: {
+            variantStatus: deriveStockStatus(
+              inventory.quantity,
+              inventory.lowStockThreshold,
+            ),
+          },
         });
       }
     }
@@ -1570,6 +1812,16 @@ export const finalizeCheckout = async (
     const variantIds = current.items
       .map((item) => item.variantId)
       .filter((variantId): variantId is string => Boolean(variantId));
+    const cartItemsToRemove: FinalizedCartItem[] = [];
+    const seenCartLines = new Set<string>();
+    for (const item of current.items) {
+      if (!item.variantId) continue;
+      const sizeLabel = normalizeSizeLabel(item.sizeLabel);
+      const lineKey = cartCacheItemField(item.variantId, sizeLabel);
+      if (seenCartLines.has(lineKey)) continue;
+      seenCartLines.add(lineKey);
+      cartItemsToRemove.push({ variantId: item.variantId, sizeLabel });
+    }
 
     const variantGroups = await tx.productVariant.findMany({
       where: { id: { in: variantIds } },
@@ -1582,23 +1834,29 @@ export const finalizeCheckout = async (
       affectedGroupIds.add(variant.productGroupId);
     }
 
-    if (current.origin === "TENANT") {
-      await tx.storeCartItem.deleteMany({
-        where: {
-          userId: current.buyerId,
-          storeId: { in: current.stores.map((store) => store.storeId) },
-          variantId: { in: variantIds },
-        },
-      });
-    } else {
-      const cart = await tx.cart.findUnique({
-        where: { userId: current.buyerId },
-        select: { id: true },
-      });
-      if (cart) {
-        await tx.cartItem.deleteMany({
-          where: { cartId: cart.id, variantId: { in: variantIds } },
+    const cartLineWhere = cartItemsToRemove.map((item) => ({
+      variantId: item.variantId,
+      sizeLabel: item.sizeLabel,
+    }));
+    if (cartLineWhere.length > 0) {
+      if (current.origin === "TENANT") {
+        await tx.storeCartItem.deleteMany({
+          where: {
+            userId: current.buyerId,
+            storeId: { in: current.stores.map((store) => store.storeId) },
+            OR: cartLineWhere,
+          },
         });
+      } else {
+        const cart = await tx.cart.findUnique({
+          where: { userId: current.buyerId },
+          select: { id: true },
+        });
+        if (cart) {
+          await tx.cartItem.deleteMany({
+            where: { cartId: cart.id, OR: cartLineWhere },
+          });
+        }
       }
     }
 
@@ -1611,7 +1869,7 @@ export const finalizeCheckout = async (
       buyerId: current.buyerId,
       origin: current.origin,
       storeIds: current.stores.map((store) => store.storeId),
-      variantIds,
+      items: cartItemsToRemove,
     };
   });
 
