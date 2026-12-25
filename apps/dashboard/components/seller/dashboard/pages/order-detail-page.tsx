@@ -26,6 +26,7 @@ import {
   formatCurrency,
   formatDate,
   formatDateTime,
+  orderStatusLabel,
   titleCase,
 } from "@/lib/format";
 import type { OrderDetail } from "@/lib/dashboard-types";
@@ -198,7 +199,9 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
             <h1 className="text-xl font-bold text-foreground">
               {data.orderNumber}
             </h1>
-            <OrderStatusBadge status={titleCase(data.status)} />
+            <OrderStatusBadge
+              status={orderStatusLabel(data.status, data.cancelledBy)}
+            />
             <PaymentStatusBadge status={data.paymentStatus} />
             {itemRefundState && (
               <ItemRefundTag
@@ -514,7 +517,12 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                   )}
                   {data.refund.reason && (
                     <p className="pt-1 text-[10px] text-muted-foreground">
-                      Reason: {data.refund.reason}
+                      {data.cancelledBy === "SELLER"
+                        ? "Seller reason"
+                        : data.cancelledBy === "BUYER"
+                          ? "Buyer reason"
+                          : "Reason"}
+                      : {data.refund.reason}
                     </p>
                   )}
                 </div>
@@ -657,7 +665,13 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
             {data.cancelledAt && (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
-                  {data.status === "RETURNED" ? "Return requested" : "Cancelled"}
+                  {data.status === "RETURNED"
+                    ? "Return requested"
+                    : data.cancelledBy === "SELLER"
+                      ? "Cancelled by seller"
+                      : data.cancelledBy === "BUYER"
+                        ? "Cancelled by buyer"
+                        : "Cancelled"}
                 </span>
                 <span className="text-foreground">
                   {formatDateTime(data.cancelledAt)}
@@ -675,7 +689,13 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
             {data.cancellationReason && (
               <div className="flex items-start justify-between gap-4 border-t border-border pt-2">
                 <span className="text-muted-foreground">
-                  {data.status === "RETURNED" ? "Return reason" : "Cancellation reason"}
+                  {data.status === "RETURNED"
+                    ? "Return reason"
+                    : data.cancelledBy === "SELLER"
+                      ? "Seller cancellation reason"
+                      : data.cancelledBy === "BUYER"
+                        ? "Buyer cancellation reason"
+                        : "Cancellation reason"}
                 </span>
                 <span className="text-right text-foreground">
                   {data.cancellationReason}

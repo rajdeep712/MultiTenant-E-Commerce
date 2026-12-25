@@ -7,6 +7,7 @@ export interface ReturnListItem {
   id: string;
   orderNumber: string;
   orderStatus: string;
+  cancelledBy: "SELLER" | "BUYER" | null;
   buyerName: string;
   itemName: string | null;
   itemSku: string | null;
@@ -42,6 +43,8 @@ export const returnRefundSelect = {
     select: {
       orderNumber: true,
       status: true,
+      cancelledBy: true,
+      cancellationReason: true,
       buyer: { select: { name: true } },
     },
   },
@@ -72,10 +75,23 @@ export const serializeReturn = (row: ReturnRefundRow): ReturnListItem => {
         ? `${variant.productGroup.title} · ${variant.name}`
         : null;
 
+  const isCancelled = row.order?.status === "CANCELLED";
+  const cancelledBy =
+    isCancelled &&
+    (row.order?.cancelledBy === "SELLER" ||
+      row.order?.cancelledBy === "BUYER")
+      ? row.order.cancelledBy
+      : null;
+  const cancellationReason = row.order?.cancellationReason?.trim() || null;
+  const reason = isCancelled
+    ? (cancellationReason ?? row.reason)
+    : row.reason;
+
   return {
     id: row.id,
     orderNumber: row.order?.orderNumber ?? "Unknown order",
     orderStatus: row.order?.status ?? "UNKNOWN",
+    cancelledBy,
     buyerName: row.order?.buyer?.name ?? "Guest",
     itemName: itemName || null,
     itemSku: variant?.sku ?? null,
@@ -83,7 +99,7 @@ export const serializeReturn = (row: ReturnRefundRow): ReturnListItem => {
     amount: round2(Number(row.amount)),
     currency: row.currency,
     status: row.status,
-    reason: row.reason,
+    reason,
     reference: row.cfRefundId,
     requestedAt: (row.initiatedAt ?? row.createdAt).toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,

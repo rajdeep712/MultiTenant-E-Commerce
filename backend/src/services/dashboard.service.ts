@@ -440,6 +440,7 @@ export interface OrderListItem {
   items: number;
   amount: number;
   status: string;
+  cancelledBy: "SELLER" | "BUYER" | null;
   paymentStatus: string;
   createdAt: string;
   actions: OrderActions;
@@ -509,6 +510,7 @@ export interface OrderDetail {
   id: string;
   orderNumber: string;
   status: string;
+  cancelledBy: "SELLER" | "BUYER" | null;
   paymentStatus: string;
   createdAt: string;
   updatedAt: string;
@@ -622,6 +624,7 @@ export const getOrders = async (
         orderNumber: true,
         totalAmount: true,
         status: true,
+        cancelledBy: true,
         paymentStatus: true,
         confirmedAt: true,
         confirmedOnceAt: true,
@@ -655,6 +658,10 @@ export const getOrders = async (
         items: order._count.items,
         amount: round2(Number(order.totalAmount)),
         status: order.status,
+        cancelledBy:
+          order.cancelledBy === "SELLER" || order.cancelledBy === "BUYER"
+            ? order.cancelledBy
+            : null,
         paymentStatus: order.paymentStatus,
         createdAt: order.createdAt.toISOString(),
         actions: deriveActions(order),
@@ -678,6 +685,7 @@ export const getOrders = async (
 const orderDetailSelect = {
   orderNumber: true,
   status: true,
+  cancelledBy: true,
   paymentStatus: true,
   createdAt: true,
   updatedAt: true,
@@ -904,6 +912,10 @@ const serializeOrderDetail = (
   id: order.orderNumber,
   orderNumber: order.orderNumber,
   status: order.status,
+  cancelledBy:
+    order.cancelledBy === "SELLER" || order.cancelledBy === "BUYER"
+      ? order.cancelledBy
+      : null,
   paymentStatus: order.paymentStatus,
   createdAt: order.createdAt.toISOString(),
   updatedAt: order.updatedAt.toISOString(),

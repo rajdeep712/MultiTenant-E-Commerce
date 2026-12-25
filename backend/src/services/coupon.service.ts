@@ -141,6 +141,12 @@ interface RawCouponProductStat {
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
+const floorToMinute = (date: Date) =>
+  new Date(Math.floor(date.getTime() / 60000) * 60000);
+
+const sameTimestamp = (left: Date | null, right: Date | null) =>
+  (left?.getTime() ?? null) === (right?.getTime() ?? null);
+
 const uniqueIds = (ids: string[]) => [...new Set(ids)];
 
 const couponStatus = (
@@ -501,21 +507,23 @@ const validateTargets = async (
   return { categoryIds, variantIds };
 };
 
+interface CouponWriteInput {
+  name: string;
+  code: string;
+  description?: string;
+  discountType: "PERCENTAGE" | "FIXED";
+  discountValue: number;
+  maxDiscountAmount?: number | null;
+  scope: "ALL" | "CATEGORIES" | "VARIANTS";
+  categoryIds?: string[];
+  variantIds?: string[];
+  startsAt?: Date | null;
+  endsAt?: Date | null;
+}
+
 export const createCoupon = async (
   storeId: string,
-  data: {
-    name: string;
-    code: string;
-    description?: string;
-    discountType: "PERCENTAGE" | "FIXED";
-    discountValue: number;
-    maxDiscountAmount?: number | null;
-    scope: "ALL" | "CATEGORIES" | "VARIANTS";
-    categoryIds?: string[];
-    variantIds?: string[];
-    startsAt?: Date | null;
-    endsAt?: Date | null;
-  },
+  data: CouponWriteInput,
 ): Promise<CouponListItem> => {
   const targets = await validateTargets(storeId, {
     scope: data.scope,
@@ -578,6 +586,149 @@ export const createCoupon = async (
 
       return tx.coupon.findUniqueOrThrow({
         where: { id: created.id },
+        include: couponInclude,
+      });
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new AppError(
+        "A coupon with this code already exists.",
+        "COUPON_CODE_EXISTS",
+        409,
+      );
+    }
+    throw error;
+  }
+
+  return serializeCoupon(coupon, emptyStats());
+};
+
+export const updateCoupon = async (
+  storeId: string,
+  couponId: string,
+  data: CouponWriteInput,
+): Promise<CouponListItem> => {
+  const existing = await prisma.coupon.findFirst({
+    where: { id: couponId, storeId, deletedAt: null },
+    select: { id: true, startsAt: true, endsAt: true },
+  });
+
+  if (!existing) {
+    throw new AppError("Coupon not found.", "COUPON_NOT_FOUND", 404);
+  }
+
+  const nextStartsAt = data.startsAt ?? null;
+  const nextEndsAt = data.endsAt ?? null;
+  const now = floorToMinute(new Date());
+
+  if (
+    nextStartsAt &&
+    !sameTimestamp(nextStartsAt, existing.startsAt) &&
+    floorToMinute(nextStartsAt).getTime() < now.getTime()
+  ) {
+    throw new AppError(
+      "Start date and time cannot be in the past.",
+      "VALIDATION_ERROR",
+      400,
+    );
+  }
+
+  if (
+    nextEndsAt &&
+    !sameTimestamp(nextEndsAt, existing.endsAt) &&
+    floorToMinute(nextEndsAt).getTime() < now.getTime()
+  ) {
+    throw new AppError(
+      "End date and time cannot be in the past.",
+      "VALIDATION_ERROR",
+      400,
+    );
+  }
+
+  if (
+    nextStartsAt &&
+    nextEndsAt &&
+    nextEndsAt.getTime() <= nextStartsAt.getTime()
+  ) {
+    throw new AppError(
+      "End date must be after the start date.",
+      "VALIDATION_ERROR",
+      400,
+    );
+  }
+
+  const targets = await validateTargets(storeId, {
+    scope: data.scope,
+    categoryIds: data.categoryIds ?? [],
+    variantIds: data.variantIds ?? [],
+  });
+
+  const duplicate = await prisma.coupon.findFirst({
+    where: {
+      storeId,
+      code: data.code,
+      deletedAt: null,
+      id: { not: couponId },
+    },
+    select: { id: true },
+  });
+
+  if (duplicate) {
+    throw new AppError(
+      "A coupon with this code already exists.",
+      "COUPON_CODE_EXISTS",
+      409,
+    );
+  }
+
+  let coupon: CouponWithTargets;
+
+  try {
+    coupon = await prisma.$transaction(async (tx) => {
+      await tx.couponCategory.deleteMany({ where: { couponId } });
+      await tx.couponVariant.deleteMany({ where: { couponId } });
+
+      await tx.coupon.update({
+        where: { id: couponId },
+        data: {
+          name: data.name,
+          code: data.code,
+          description: data.description || null,
+          discountType: data.discountType,
+          discountValue: data.discountValue,
+          maxDiscountAmount:
+            data.discountType === "PERCENTAGE"
+              ? (data.maxDiscountAmount ?? null)
+              : null,
+          scope: data.scope,
+          startsAt: nextStartsAt,
+          endsAt: nextEndsAt,
+        },
+      });
+
+      if (data.scope === "CATEGORIES" && targets.categoryIds.length > 0) {
+        await tx.couponCategory.createMany({
+          data: targets.categoryIds.map((categoryId) => ({
+            couponId,
+            categoryId,
+          })),
+        });
+      }
+
+      if (data.scope === "VARIANTS" && targets.variantIds.length > 0) {
+        await tx.couponVariant.createMany({
+          data: targets.variantIds.map((variantId) => ({
+            couponId,
+            variantId,
+          })),
+        });
+      }
+
+      return tx.coupon.findUniqueOrThrow({
+        where: { id: couponId },
         include: couponInclude,
       });
     });

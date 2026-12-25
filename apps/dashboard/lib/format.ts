@@ -14,6 +14,17 @@ export const formatChange = (change: number): string =>
 export const titleCase = (value: string): string =>
   value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 
+export const orderStatusLabel = (
+  status: string,
+  cancelledBy?: "SELLER" | "BUYER" | null,
+): string => {
+  if (status.toUpperCase() === "CANCELLED") {
+    if (cancelledBy === "SELLER") return "Cancelled by seller";
+    if (cancelledBy === "BUYER") return "Cancelled by buyer";
+  }
+  return titleCase(status);
+};
+
 export const getInitials = (name: string): string => {
   const initials = name
     .trim()

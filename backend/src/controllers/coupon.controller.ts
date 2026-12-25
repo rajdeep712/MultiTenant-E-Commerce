@@ -7,9 +7,14 @@ import {
   searchCouponCategories,
   searchCouponVariants,
   setCouponStatus,
+  updateCoupon,
   type CouponStatusFilter,
 } from "../services/coupon.service.js";
-import { createCouponSchema, updateCouponStatusSchema } from "../utils/couponSchema.js";
+import {
+  createCouponSchema,
+  updateCouponSchema,
+  updateCouponStatusSchema,
+} from "../utils/couponSchema.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 import { formatZodErrors } from "../utils/formatZodErrors.js";
 
@@ -67,6 +72,23 @@ export const createCouponController = async (req: Request, res: Response) => {
 
   const data = await createCoupon(store.id, parsed.data);
   return res.status(201).json(successResponse("Coupon created.", data));
+};
+
+export const updateCouponController = async (req: Request, res: Response) => {
+  const store = req.store;
+  if (!store) return noStore(res);
+
+  const parsed = updateCouponSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return validationError(res, formatZodErrors(parsed.error));
+  }
+
+  const data = await updateCoupon(
+    store.id,
+    String(req.params.couponId),
+    parsed.data,
+  );
+  return res.status(200).json(successResponse("Coupon updated.", data));
 };
 
 export const updateCouponStatusController = async (

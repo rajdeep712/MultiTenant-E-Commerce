@@ -46,6 +46,12 @@ import {
   getAnalyticsSalesSummaryController,
   getAnalyticsSalesHoursController,
   getAnalyticsRefundsController,
+  getCartWishlistSummaryController,
+  getCartWishlistProductsController,
+  getCartWishlistCustomersController,
+  getCartWishlistCustomerItemsController,
+  getOrderAcceptanceSummaryController,
+  getOrderAcceptanceCustomersController,
 } from "../controllers/dashboard.controller.js";
 import {
   getDesignController,
@@ -158,6 +164,30 @@ dashboardRouter.get(
   getAnalyticsSalesHoursController,
 );
 dashboardRouter.get("/analytics/refunds", getAnalyticsRefundsController);
+dashboardRouter.get(
+  "/analytics/cart-wishlist/summary",
+  getCartWishlistSummaryController,
+);
+dashboardRouter.get(
+  "/analytics/cart-wishlist/products",
+  getCartWishlistProductsController,
+);
+dashboardRouter.get(
+  "/analytics/cart-wishlist/customers",
+  getCartWishlistCustomersController,
+);
+dashboardRouter.get(
+  "/analytics/cart-wishlist/customers/:userId/items",
+  getCartWishlistCustomerItemsController,
+);
+dashboardRouter.get(
+  "/analytics/order-acceptance/summary",
+  getOrderAcceptanceSummaryController,
+);
+dashboardRouter.get(
+  "/analytics/order-acceptance/customers",
+  getOrderAcceptanceCustomersController,
+);
 
 dashboardRouter.get("/stats", getStatsController);
 dashboardRouter.get("/revenue-trend", getRevenueTrendController);

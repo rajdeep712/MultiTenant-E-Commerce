@@ -33,6 +33,7 @@ import { useDashboard } from "@/stores/dashboard-store";
 import { cn } from "@/lib/utils";
 import type {
   CouponDiscountType,
+  CouponListItem,
   CouponScope,
   CouponTargetCategory,
   CouponTargetVariant,
@@ -41,7 +42,8 @@ import type {
 interface CouponFormSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: () => void;
+  onSaved: () => void;
+  coupon?: CouponListItem | null;
 }
 
 interface CouponFormState {
@@ -86,7 +88,10 @@ const DISCOUNT_TYPES: { value: CouponDiscountType; label: string }[] = [
 const COUPON_DRAFT_PREFIX = "marketly.dashboard.coupon-draft.v1";
 const COUPON_DRAFT_VERSION = 1;
 
-const draftKey = (storeId: string) => `${COUPON_DRAFT_PREFIX}:${storeId}`;
+const draftKey = (storeId: string, couponId?: string | null) =>
+  couponId
+    ? `${COUPON_DRAFT_PREFIX}:edit:${storeId}:${couponId}`
+    : `${COUPON_DRAFT_PREFIX}:${storeId}`;
 
 const floorToMinute = (date: Date) =>
   new Date(Math.floor(date.getTime() / 60000) * 60000);
@@ -99,6 +104,40 @@ const readDate = (value: unknown) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 };
+
+const formFromCoupon = (coupon: CouponListItem): CouponFormState => ({
+  name: coupon.name,
+  code: coupon.code,
+  description: coupon.description ?? "",
+  discountType: coupon.discountType,
+  discountValue: String(coupon.discountValue),
+  maxDiscountAmount:
+    coupon.maxDiscountAmount != null ? String(coupon.maxDiscountAmount) : "",
+  scope: coupon.scope,
+  categories: coupon.categories,
+  variants: coupon.variants,
+  startsAt: readDate(coupon.startsAt),
+  endsAt: readDate(coupon.endsAt),
+});
+
+const sameIds = (left: Array<{ id: string }>, right: Array<{ id: string }>) => {
+  if (left.length !== right.length) return false;
+  const ids = new Set(left.map((item) => item.id));
+  return right.every((item) => ids.has(item.id));
+};
+
+const sameForm = (left: CouponFormState, right: CouponFormState) =>
+  left.name === right.name &&
+  left.code === right.code &&
+  left.description === right.description &&
+  left.discountType === right.discountType &&
+  left.discountValue === right.discountValue &&
+  left.maxDiscountAmount === right.maxDiscountAmount &&
+  left.scope === right.scope &&
+  sameIds(left.categories, right.categories) &&
+  sameIds(left.variants, right.variants) &&
+  (left.startsAt?.getTime() ?? null) === (right.startsAt?.getTime() ?? null) &&
+  (left.endsAt?.getTime() ?? null) === (right.endsAt?.getTime() ?? null);
 
 const readCategory = (value: unknown): CouponTargetCategory | null => {
   if (!isRecord(value)) return null;
@@ -155,26 +194,12 @@ const readVariant = (value: unknown): CouponTargetVariant | null => {
   };
 };
 
-const hasDraftContent = (form: CouponFormState) => {
-  const empty = initialForm();
-  return (
-    form.name.trim().length > 0 ||
-    form.code.trim().length > 0 ||
-    form.description.trim().length > 0 ||
-    form.discountType !== empty.discountType ||
-    form.discountValue !== empty.discountValue ||
-    form.maxDiscountAmount !== empty.maxDiscountAmount ||
-    form.scope !== empty.scope ||
-    form.categories.length > 0 ||
-    form.variants.length > 0 ||
-    Boolean(form.startsAt) ||
-    Boolean(form.endsAt)
-  );
-};
-
-const readDraft = (storeId: string): CouponFormState | null => {
+const readDraft = (
+  storeId: string,
+  couponId?: string | null,
+): CouponFormState | null => {
   try {
-    const raw = window.localStorage.getItem(draftKey(storeId));
+    const raw = window.localStorage.getItem(draftKey(storeId, couponId));
     if (!raw) return null;
 
     const parsed: unknown = JSON.parse(raw);
@@ -236,10 +261,14 @@ const readDraft = (storeId: string): CouponFormState | null => {
   }
 };
 
-const writeDraft = (storeId: string, form: CouponFormState) => {
+const writeDraft = (
+  storeId: string,
+  form: CouponFormState,
+  couponId?: string | null,
+) => {
   try {
     window.localStorage.setItem(
-      draftKey(storeId),
+      draftKey(storeId, couponId),
       JSON.stringify({
         version: COUPON_DRAFT_VERSION,
         ...form,
@@ -252,9 +281,9 @@ const writeDraft = (storeId: string, form: CouponFormState) => {
   }
 };
 
-const clearDraft = (storeId: string) => {
+const clearDraft = (storeId: string, couponId?: string | null) => {
   try {
-    window.localStorage.removeItem(draftKey(storeId));
+    window.localStorage.removeItem(draftKey(storeId, couponId));
   } catch {
     return;
   }
@@ -291,9 +320,11 @@ function Field({
 export function CouponFormSheet({
   open,
   onOpenChange,
-  onCreated,
+  onSaved,
+  coupon = null,
 }: CouponFormSheetProps) {
   const activeStore = useDashboard((state) => state.activeStore);
+  const isEditing = Boolean(coupon);
   const [form, setForm] = useState<CouponFormState>(initialForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -309,8 +340,10 @@ export function CouponFormSheet({
       return;
     }
 
-    const stored = activeStore ? readDraft(activeStore) : null;
-    const next = stored ?? initialForm();
+    const couponId = coupon?.id ?? null;
+    const baseline = coupon ? formFromCoupon(coupon) : initialForm();
+    const stored = activeStore ? readDraft(activeStore, couponId) : null;
+    const next = stored ?? baseline;
     setForm(next);
     setMountedScopes([next.scope]);
     setErrors({});
@@ -318,7 +351,7 @@ export function CouponFormSheet({
     setDraftRestored(Boolean(stored));
     setDraftStoreId(activeStore || null);
     setHydrated(true);
-  }, [activeStore, open]);
+  }, [activeStore, coupon, open]);
 
   useEffect(() => {
     if (
@@ -330,12 +363,14 @@ export function CouponFormSheet({
       return;
     }
 
-    if (hasDraftContent(form)) {
-      writeDraft(activeStore, form);
+    const couponId = coupon?.id ?? null;
+    const baseline = coupon ? formFromCoupon(coupon) : initialForm();
+    if (sameForm(form, baseline)) {
+      clearDraft(activeStore, couponId);
     } else {
-      clearDraft(activeStore);
+      writeDraft(activeStore, form, couponId);
     }
-  }, [activeStore, draftStoreId, form, hydrated, open]);
+  }, [activeStore, coupon, draftStoreId, form, hydrated, open]);
 
   const update = (patch: Partial<CouponFormState>) =>
     setForm((current) => ({ ...current, ...patch }));
@@ -348,9 +383,11 @@ export function CouponFormSheet({
   };
 
   const discardDraft = () => {
-    if (activeStore) clearDraft(activeStore);
-    setForm(initialForm());
-    setMountedScopes(["ALL"]);
+    const storeId = draftStoreId || activeStore || null;
+    if (storeId) clearDraft(storeId, coupon?.id ?? null);
+    const original = coupon ? formFromCoupon(coupon) : initialForm();
+    setForm(original);
+    setMountedScopes([original.scope]);
     setErrors({});
     setDraftRestored(false);
   };
@@ -395,14 +432,28 @@ export function CouponFormSheet({
       next.variants = "Select at least one product variant.";
     }
 
+    const originalForm = coupon ? formFromCoupon(coupon) : null;
     const now = floorToMinute(new Date());
+    const startsAtChanged =
+      !originalForm ||
+      (form.startsAt?.getTime() ?? null) !==
+        (originalForm.startsAt?.getTime() ?? null);
+    const endsAtChanged =
+      !originalForm ||
+      (form.endsAt?.getTime() ?? null) !==
+        (originalForm.endsAt?.getTime() ?? null);
     if (
       form.startsAt &&
+      startsAtChanged &&
       floorToMinute(form.startsAt).getTime() < now.getTime()
     ) {
       next.startsAt = "Start date and time cannot be in the past.";
     }
-    if (form.endsAt && floorToMinute(form.endsAt).getTime() < now.getTime()) {
+    if (
+      form.endsAt &&
+      endsAtChanged &&
+      floorToMinute(form.endsAt).getTime() < now.getTime()
+    ) {
       next.endsAt = "End date and time cannot be in the past.";
     }
     if (
@@ -423,9 +474,12 @@ export function CouponFormSheet({
 
     setSubmitting(true);
     setErrors({});
+    const failMessage = coupon
+      ? "Could not update this coupon."
+      : "Could not create this coupon.";
 
     try {
-      await api.post("/dashboard/coupons", {
+      const payload = {
         name: form.name.trim(),
         code: form.code.trim(),
         description: form.description.trim(),
@@ -447,15 +501,21 @@ export function CouponFormSheet({
             : [],
         startsAt: form.startsAt?.toISOString() ?? null,
         endsAt: form.endsAt?.toISOString() ?? null,
-      });
+      };
+
+      if (coupon) {
+        await api.patch(`/dashboard/coupons/${coupon.id}`, payload);
+      } else {
+        await api.post("/dashboard/coupons", payload);
+      }
 
       const storeId = draftStoreId || activeStore || null;
-      if (storeId) clearDraft(storeId);
+      if (storeId) clearDraft(storeId, coupon?.id ?? null);
       setHydrated(false);
       setDraftStoreId(null);
       setDraftRestored(false);
-      toast.success("Coupon created.");
-      onCreated();
+      toast.success(coupon ? "Coupon updated." : "Coupon created.");
+      onSaved();
       onOpenChange(false);
     } catch (error) {
       const response = (
@@ -477,9 +537,9 @@ export function CouponFormSheet({
       }
       setErrors({
         ...serverErrors,
-        form: response?.message ?? "Could not create this coupon.",
+        form: response?.message ?? failMessage,
       });
-      toast.error(response?.message ?? "Could not create this coupon.");
+      toast.error(response?.message ?? failMessage);
     } finally {
       setSubmitting(false);
     }
@@ -491,7 +551,7 @@ export function CouponFormSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-hidden p-0 sm:max-w-[42rem]">
+      <SheetContent className="w-full overflow-hidden p-0 sm:max-w-[48rem]">
         <form
           onSubmit={submit}
           className="flex min-h-0 flex-1 flex-col gap-0"
@@ -501,12 +561,12 @@ export function CouponFormSheet({
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted">
                 <TicketPercent className="h-4 w-4" />
               </span>
-              Create coupon
+              {isEditing ? "Edit coupon" : "Create coupon"}
             </SheetTitle>
             <SheetDescription>
-              Set the offer, choose what it applies to, and optionally add a
-              validity window. Unsaved progress stays on this device until the
-              coupon is created.
+              {isEditing
+                ? "Update the offer, target products, or validity window. Unsaved changes stay on this device until you save the coupon."
+                : "Set the offer, choose what it applies to, and optionally add a validity window. Unsaved progress stays on this device until the coupon is created."}
             </SheetDescription>
           </SheetHeader>
 
@@ -521,8 +581,9 @@ export function CouponFormSheet({
               <div className="flex items-start gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
                 <History className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <p className="flex-1">
-                  Unsaved draft restored. Your progress is saved locally until
-                  you create this coupon.
+                  {isEditing
+                    ? "Unsaved changes restored. Your edits are saved locally until you save this coupon."
+                    : "Unsaved draft restored. Your progress is saved locally until you create this coupon."}
                 </p>
                 <button
                   type="button"
@@ -791,7 +852,7 @@ export function CouponFormSheet({
                   {submitting && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   )}
-                  Create coupon
+                  {isEditing ? "Save changes" : "Create coupon"}
                 </Button>
               </div>
             </div>

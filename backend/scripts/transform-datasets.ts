@@ -23,7 +23,38 @@ interface DatasetConfig {
   cloudinaryFolder: string;
   categoryMap?: Record<string, string>;
   classifyBook?: boolean;
+  uniqueSkus?: boolean;
+  weightFallbackByCategory?: Record<string, number>;
 }
+
+const FASHION_WEIGHT_FALLBACK: Record<string, number> = {
+  "Belts & Wallets": 0.15,
+  "Mens-watches": 0.15,
+  "Mens-sunglasses": 0.12,
+  "Mens-fashion accessories": 0.12,
+  "Mens-innerwear": 0.15,
+  "Mens-shirts": 0.3,
+  "T-Shirts": 0.25,
+  "Mens-jeans & trousers": 0.55,
+  "Shorts": 0.3,
+  "Mens-activewear": 0.4,
+  "Mens-jackets & coats": 0.7,
+  "Mens-sweaters & hoodies": 0.55,
+  "Mens-shoes": 0.9,
+  "Mens-sandals & slippers": 0.45,
+  "Ethnic Wear": 0.5,
+  "Dresses": 0.35,
+  "Ethnic Sets": 0.7,
+  "Kurtas & Kurtis": 0.35,
+  "Sarees": 0.45,
+  "Tops & T-Shirts": 0.25,
+  "Womens-shirts": 0.3,
+  "Womens-jeans & trousers": 0.45,
+  "Womens-fashion accessories": 0.18,
+  "Womens-activewear": 0.35,
+  "Womens-shoes": 0.85,
+  "Womens-sandals & slippers": 0.4,
+};
 
 const DATASETS: DatasetConfig[] = [
   {
@@ -136,6 +167,57 @@ const DATASETS: DatasetConfig[] = [
       chain_cleaner_degreaser: "Chain Cleaner & Degreaser",
       sport_glove: "Riding Gloves",
       car_seat_cover: "Car Seat Cover",
+    },
+  },
+  {
+    folder: "Men Fashion",
+    cloudinaryFolder: "Men-Fashion",
+    uniqueSkus: true,
+    weightFallbackByCategory: FASHION_WEIGHT_FALLBACK,
+    categoryMap: {
+      belt: "Belts & Wallets",
+      brief: "Mens-innerwear",
+      cap: "Mens-fashion accessories",
+      cargo: "Mens-jeans & trousers",
+      ethnic_set: "Ethnic Wear",
+      jacket: "Mens-jackets & coats",
+      jean: "Mens-jeans & trousers",
+      sandal: "Mens-sandals & slippers",
+      shirt: "Mens-shirts",
+      shoe: "Mens-shoes",
+      short: "Shorts",
+      slipper_flip_flop: "Mens-sandals & slippers",
+      sock: "Mens-fashion accessories",
+      sunglass: "Mens-sunglasses",
+      sweatshirt: "Mens-sweaters & hoodies",
+      t_shirt: "T-Shirts",
+      track_pant: "Mens-activewear",
+      trouser: "Mens-jeans & trousers",
+      wallet_card_wallet: "Belts & Wallets",
+      watch: "Mens-watches",
+    },
+  },
+  {
+    folder: "Women fashion",
+    cloudinaryFolder: "Women-Fashion",
+    uniqueSkus: true,
+    weightFallbackByCategory: FASHION_WEIGHT_FALLBACK,
+    categoryMap: {
+      blouse: "Tops & T-Shirts",
+      dress: "Dresses",
+      dupatta: "Womens-fashion accessories",
+      ethnic_set: "Ethnic Sets",
+      jumpsuit: "Dresses",
+      kurta: "Kurtas & Kurtis",
+      legging: "Womens-jeans & trousers",
+      lehenga_choli: "Ethnic Sets",
+      patiala: "Womens-jeans & trousers",
+      salwar_kurta_dupatta: "Ethnic Sets",
+      sari: "Sarees",
+      shirt: "Womens-shirts",
+      t_shirt: "Tops & T-Shirts",
+      top: "Tops & T-Shirts",
+      trouser: "Womens-jeans & trousers",
     },
   },
 ];
@@ -473,7 +555,7 @@ const processDataset = async (config: DatasetConfig, limit?: number) => {
       combine.SEO_TITLE ?? first.NAME ?? dirName,
     ).trim();
 
-    let brand = String(first.BRAND ?? "").trim();
+    let brand = String(first.BRAND ?? combine.BRAND ?? "").trim();
     if (!brand) {
       const tags = Array.isArray(combine.TAGS) ? combine.TAGS : [];
       const publisherIndex = tags.findIndex(
@@ -490,19 +572,38 @@ const processDataset = async (config: DatasetConfig, limit?: number) => {
       category = classifyBook(title);
     } else {
       const rawCategory = String(first.CATEGORY ?? "").trim();
-      const mapped = config.categoryMap?.[rawCategory];
-      if (!mapped) {
-        throw new Error(
-          `Unmapped category "${rawCategory}" in ${config.folder}/${dirName}`,
-        );
+      if (rawCategory) {
+        const mapped = config.categoryMap?.[rawCategory];
+        if (!mapped) {
+          throw new Error(
+            `Unmapped category "${rawCategory}" in ${config.folder}/${dirName}`,
+          );
+        }
+        category = mapped;
+      } else {
+        const existingCategory = String(combine.CATEGORY ?? "").trim();
+        const mappedValues = new Set(Object.values(config.categoryMap ?? {}));
+        if (!existingCategory || !mappedValues.has(existingCategory)) {
+          throw new Error(
+            `Unmapped category "${rawCategory}" in ${config.folder}/${dirName}`,
+          );
+        }
+        category = existingCategory;
       }
-      category = mapped;
     }
 
+    const rawVariantCategory =
+      first.VARIANT_CATEGORY !== undefined
+        ? first.VARIANT_CATEGORY
+        : combine.VARIANT_CATEGORY;
+    const variantCategoryText =
+      rawVariantCategory === undefined || rawVariantCategory === null
+        ? ""
+        : String(rawVariantCategory).trim();
     const variantCategory =
-      first.VARIANT_CATEGORY === undefined || first.VARIANT_CATEGORY === null
-        ? null
-        : String(first.VARIANT_CATEGORY);
+      variantCategoryText && variantCategoryText.toLowerCase() !== "null"
+        ? variantCategoryText
+        : null;
 
     const baseSlug = slugify(title) || slugify(dirName) || "product";
     let slug = baseSlug;
@@ -517,6 +618,10 @@ const processDataset = async (config: DatasetConfig, limit?: number) => {
     }
     usedSlugs.add(slug);
 
+    const measuredWeight = computeShippingWeight(variants);
+    const fallbackWeight = config.weightFallbackByCategory?.[category] ?? 0;
+    const shippingWeight = measuredWeight >= 0.02 ? measuredWeight : fallbackWeight;
+
     prepared.push({
       productDir,
       combinePath,
@@ -528,8 +633,35 @@ const processDataset = async (config: DatasetConfig, limit?: number) => {
       category,
       variantCategory,
       slug,
-      shippingWeight: computeShippingWeight(variants),
+      shippingWeight,
     });
+  }
+
+  if (config.uniqueSkus) {
+    const usedSkus = new Set<string>();
+    for (const product of prepared) {
+      for (const variant of product.variants) {
+        const original = String(variant.SKU ?? "").trim();
+        if (!original) continue;
+        let sku = original;
+        if (usedSkus.has(sku)) {
+          const suffix = crypto
+            .createHash("sha1")
+            .update(product.productDir)
+            .digest("hex")
+            .slice(0, 4)
+            .toUpperCase();
+          sku = `${original}-${suffix}`;
+          let index = 2;
+          while (usedSkus.has(sku)) {
+            sku = `${original}-${suffix}-${index}`;
+            index += 1;
+          }
+        }
+        variant.SKU = sku;
+        usedSkus.add(sku);
+      }
+    }
   }
 
   const allVariants = prepared.flatMap((product) => product.variants);

@@ -41,6 +41,21 @@ import {
   OrderActionError,
 } from "../services/dashboard.service.js";
 import {
+  getCartWishlistCustomerItems,
+  getCartWishlistCustomers,
+  getCartWishlistProducts,
+  getCartWishlistSummary,
+  type EngagementChannelFilter,
+  type EngagementCustomerSort,
+  type EngagementProductSort,
+} from "../services/cartWishlistAnalytics.service.js";
+import {
+  getOrderAcceptanceCustomers,
+  getOrderAcceptanceSummary,
+  type OrderRetentionSort,
+  type OrderRetentionStatusFilter,
+} from "../services/orderAcceptanceAnalytics.service.js";
+import {
   getSettlementDetail,
   getSettlements,
 } from "../services/settlement.service.js";
@@ -561,6 +576,77 @@ const parseLimit = (
 ): number =>
   Math.min(Math.max(Number(req.query.limit) || fallback, min), max);
 
+const parseEngagementChannel = (value: unknown): EngagementChannelFilter => {
+  const normalized = typeof value === "string" ? value.toUpperCase() : "ALL";
+  if (
+    normalized === "MARKETPLACE" ||
+    normalized === "STOREFRONT" ||
+    normalized === "WISHLIST"
+  ) {
+    return normalized;
+  }
+  return "ALL";
+};
+
+const parseEngagementProductSort = (
+  value: unknown,
+): EngagementProductSort => {
+  const normalized =
+    typeof value === "string" ? value.toLowerCase() : "interest";
+  if (normalized === "value" || normalized === "age" || normalized === "recent") {
+    return normalized;
+  }
+  return "interest";
+};
+
+const parseEngagementCustomerSort = (
+  value: unknown,
+): EngagementCustomerSort => {
+  const normalized =
+    typeof value === "string" ? value.toLowerCase() : "activity";
+  if (
+    normalized === "value" ||
+    normalized === "age" ||
+    normalized === "recent" ||
+    normalized === "name"
+  ) {
+    return normalized;
+  }
+  return "activity";
+};
+
+const parseRetentionStatus = (
+  value: unknown,
+): OrderRetentionStatusFilter => {
+  const normalized = typeof value === "string" ? value.toUpperCase() : "ALL";
+  if (
+    normalized === "RECOVERED" ||
+    normalized === "RETURNED_NOT_RETAINED" ||
+    normalized === "NEVER_RETURNED"
+  ) {
+    return normalized;
+  }
+  return "ALL";
+};
+
+const parseRetentionSort = (value: unknown): OrderRetentionSort => {
+  const normalized =
+    typeof value === "string" ? value.toLowerCase() : "recent";
+  if (
+    normalized === "value" ||
+    normalized === "cancellations" ||
+    normalized === "name"
+  ) {
+    return normalized;
+  }
+  return "recent";
+};
+
+const parseSearchQuery = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim()
+    ? value.trim().slice(0, 120)
+    : undefined;
+
 export const getAnalyticsOverviewController = async (
   req: Request,
   res: Response,
@@ -957,4 +1043,165 @@ export const getAnalyticsRefundsController = async (
   return res
     .status(200)
     .json(successResponse("Refunds fetched.", data));
+};
+
+export const getCartWishlistSummaryController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getCartWishlistSummary(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Cart and wishlist summary fetched.", data));
+};
+
+export const getCartWishlistProductsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const limit = Math.min(
+    Math.max(Math.floor(Number(req.query.limit)) || 10, 1),
+    20,
+  );
+  const data = await getCartWishlistProducts(storeId, {
+    start: range.start,
+    endExclusive: range.endExclusive,
+    page,
+    limit,
+    search: parseSearchQuery(req.query.search),
+    channel: parseEngagementChannel(req.query.channel),
+    sort: parseEngagementProductSort(req.query.sort),
+  });
+  return res
+    .status(200)
+    .json(successResponse("Cart and wishlist products fetched.", data));
+};
+
+export const getCartWishlistCustomersController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const limit = Math.min(
+    Math.max(Math.floor(Number(req.query.limit)) || 10, 1),
+    20,
+  );
+  const data = await getCartWishlistCustomers(storeId, {
+    start: range.start,
+    endExclusive: range.endExclusive,
+    page,
+    limit,
+    search: parseSearchQuery(req.query.search),
+    channel: parseEngagementChannel(req.query.channel),
+    sort: parseEngagementCustomerSort(req.query.sort),
+  });
+  return res
+    .status(200)
+    .json(successResponse("Cart and wishlist customers fetched.", data));
+};
+
+export const getCartWishlistCustomerItemsController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const userId = String(req.params.userId || "").trim();
+  if (!userId) {
+    return res
+      .status(400)
+      .json(errorResponse("Customer id is required.", "INVALID_CUSTOMER_ID", 400));
+  }
+
+  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const limit = Math.min(
+    Math.max(Math.floor(Number(req.query.limit)) || 10, 1),
+    20,
+  );
+  const data = await getCartWishlistCustomerItems(storeId, userId, {
+    start: range.start,
+    endExclusive: range.endExclusive,
+    page,
+    limit,
+    channel: parseEngagementChannel(req.query.channel),
+  });
+  return res
+    .status(200)
+    .json(successResponse("Customer cart and wishlist items fetched.", data));
+};
+
+export const getOrderAcceptanceSummaryController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const data = await getOrderAcceptanceSummary(
+    storeId,
+    range.start,
+    range.endExclusive,
+  );
+  return res
+    .status(200)
+    .json(successResponse("Order acceptance analytics fetched.", data));
+};
+
+export const getOrderAcceptanceCustomersController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const range = parseAnalyticsRange(req, res);
+  if (!range) return;
+
+  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const limit = Math.min(
+    Math.max(Math.floor(Number(req.query.limit)) || 10, 1),
+    20,
+  );
+  const data = await getOrderAcceptanceCustomers(storeId, {
+    start: range.start,
+    endExclusive: range.endExclusive,
+    page,
+    limit,
+    search: parseSearchQuery(req.query.search),
+    status: parseRetentionStatus(req.query.status),
+    sort: parseRetentionSort(req.query.sort),
+  });
+  return res
+    .status(200)
+    .json(successResponse("Order cancellation customer retention fetched.", data));
 };

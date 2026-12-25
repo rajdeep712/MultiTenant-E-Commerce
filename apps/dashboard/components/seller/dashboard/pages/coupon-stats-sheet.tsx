@@ -148,7 +148,7 @@ export function CouponStatsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-hidden p-0 sm:max-w-[44rem]">
+      <SheetContent className="w-full overflow-hidden p-0 sm:max-w-[50rem]">
         <SheetHeader className="border-b border-border">
           <SheetTitle className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted">

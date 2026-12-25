@@ -23,6 +23,7 @@ export interface OrderListItem {
   items: number;
   amount: number;
   status: string;
+  cancelledBy: "SELLER" | "BUYER" | null;
   paymentStatus: string;
   createdAt: string;
   actions: OrderActions;
@@ -92,6 +93,7 @@ export interface OrderDetail {
   id: string;
   orderNumber: string;
   status: string;
+  cancelledBy: "SELLER" | "BUYER" | null;
   paymentStatus: string;
   createdAt: string;
   updatedAt: string;
@@ -321,6 +323,7 @@ export interface ReturnListItem {
   id: string;
   orderNumber: string;
   orderStatus: string;
+  cancelledBy: "SELLER" | "BUYER" | null;
   buyerName: string;
   itemName: string | null;
   itemSku: string | null;

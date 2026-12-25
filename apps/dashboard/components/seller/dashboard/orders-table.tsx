@@ -9,7 +9,7 @@ import { PaymentStatusBadge } from "@/components/seller/dashboard/payment-status
 import { OrderActionButtons } from "@/components/seller/dashboard/order-action-buttons";
 import { OrderInvoiceDialog } from "@/components/seller/dashboard/order-invoice-dialog";
 import { ItemRefundTag } from "@/components/seller/dashboard/refund-state-tag";
-import { formatCurrency, formatDateTime, titleCase } from "@/lib/format";
+import { formatCurrency, formatDateTime, orderStatusLabel } from "@/lib/format";
 import type { OrderListItem } from "@/lib/dashboard-types";
 import type { OrderActionKind } from "@/hooks/use-order-actions";
 
@@ -112,7 +112,9 @@ export function OrdersTable({ rows, loading, limit, actions }: OrdersTableProps)
                   </td>
                   <td className="p-3">
                     <div className="flex flex-wrap items-center gap-1">
-                      <OrderStatusBadge status={titleCase(o.status)} />
+                      <OrderStatusBadge
+                        status={orderStatusLabel(o.status, o.cancelledBy)}
+                      />
                       {o.itemRefundState && (
                         <ItemRefundTag
                           pending={o.itemRefundState === "PENDING"}

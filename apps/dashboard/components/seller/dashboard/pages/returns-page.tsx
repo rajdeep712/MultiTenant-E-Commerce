@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/seller/dashboard/empty-state";
 import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
 import { ReturnDetailDialog } from "@/components/seller/dashboard/return-detail-dialog";
 import { useWidget } from "@/hooks/use-widget";
-import { formatCurrency, formatDate, titleCase } from "@/lib/format";
+import { formatCurrency, formatDate, orderStatusLabel, titleCase } from "@/lib/format";
 import type { ReturnListItem, ReturnsPage as ReturnsPageData } from "@/lib/dashboard-types";
 
 const statusClass = (status: string) => {
@@ -25,9 +25,23 @@ const statusClass = (status: string) => {
 const statusLabel = (status: string) =>
   status === "SUCCESS" ? "Refunded" : titleCase(status);
 
-const itemLabel = (row: ReturnListItem) =>
-  row.itemName ??
-  (row.quantity !== null ? "Item details unavailable" : "Entire order");
+const isSellerCancelled = (row: ReturnListItem) =>
+  row.orderStatus === "CANCELLED" && row.cancelledBy === "SELLER";
+
+const itemLabel = (row: ReturnListItem) => {
+  if (isSellerCancelled(row)) return "_";
+  return (
+    row.itemName ??
+    (row.quantity !== null ? "Item details unavailable" : "Entire order")
+  );
+};
+
+const cancelledByLabel = (row: ReturnListItem) => {
+  if (row.orderStatus !== "CANCELLED") return "—";
+  if (row.cancelledBy === "SELLER") return "Seller";
+  if (row.cancelledBy === "BUYER") return "Buyer";
+  return "—";
+};
 
 export function ReturnsPage() {
   const [page, setPage] = useState(1);
@@ -45,7 +59,7 @@ export function ReturnsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-foreground">Returns</h1>
+        <h1 className="text-xl font-bold text-foreground">Refunds</h1>
         <p className="text-sm text-muted-foreground">
           Every refund requested against your store&apos;s orders, including
           item-level and order-level refunds.
@@ -61,11 +75,11 @@ export function ReturnsPage() {
               ))}
             </div>
           ) : returns.error || !data ? (
-            <WidgetError label="returns" onRetry={returns.retry} />
+            <WidgetError label="refunds" onRetry={returns.retry} />
           ) : rows.length === 0 ? (
             <EmptyState
               icon={RotateCcw}
-              title="No returns yet"
+              title="No refunds yet"
               description="Customer refund requests for your store orders will appear here."
             />
           ) : (
@@ -77,7 +91,10 @@ export function ReturnsPage() {
                       Order
                     </th>
                     <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Item returned
+                      Items returned
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:table-cell">
+                      Cancelled by
                     </th>
                     <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                       Amount
@@ -89,7 +106,7 @@ export function ReturnsPage() {
                       Requested
                     </th>
                     <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground xl:table-cell">
-                      Customer reason
+                      Reason
                     </th>
                     <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                       <span className="sr-only">Details</span>
@@ -102,7 +119,7 @@ export function ReturnsPage() {
                       key={row.id}
                       role="button"
                       tabIndex={0}
-                      aria-label={`View return details for ${row.orderNumber}`}
+                      aria-label={`View refund details for ${row.orderNumber}`}
                       onClick={() => setSelectedReturn(row)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
@@ -117,17 +134,28 @@ export function ReturnsPage() {
                           {row.orderNumber}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {row.buyerName} · {titleCase(row.orderStatus)}
+                          {row.buyerName} ·{" "}
+                          {orderStatusLabel(
+                            row.orderStatus,
+                            row.cancelledBy,
+                          )}
                         </p>
                       </td>
                       <td className="p-3">
                         <p className="max-w-52 text-xs font-medium text-foreground">
                           {itemLabel(row)}
                         </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {row.itemSku ?? "—"}
-                          {row.quantity !== null ? ` · Qty ${row.quantity}` : ""}
-                        </p>
+                        {(row.itemSku || row.quantity !== null) && (
+                          <p className="text-[10px] text-muted-foreground">
+                            {row.itemSku ?? "—"}
+                            {row.quantity !== null
+                              ? ` · Qty ${row.quantity}`
+                              : ""}
+                          </p>
+                        )}
+                      </td>
+                      <td className="hidden p-3 text-xs text-muted-foreground md:table-cell">
+                        {cancelledByLabel(row)}
                       </td>
                       <td className="p-3 text-xs font-semibold text-foreground">
                         {formatCurrency(row.amount)}
@@ -162,7 +190,7 @@ export function ReturnsPage() {
 
           {data && (
             <PaginationBar
-              label="returns"
+              label="refunds"
               page={page}
               limit={limit}
               total={data.total}

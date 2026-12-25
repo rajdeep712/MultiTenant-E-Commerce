@@ -8,6 +8,7 @@ import {
   getCouponStatsController,
   getCouponsController,
   getCouponVariantsController,
+  updateCouponController,
   updateCouponStatusController,
 } from "../controllers/coupon.controller.js";
 
@@ -30,6 +31,12 @@ couponRouter.get(
   authenticate,
   dashboardGuard,
   getCouponStatsController,
+);
+couponRouter.patch(
+  "/coupons/:couponId",
+  authenticate,
+  dashboardGuard,
+  updateCouponController,
 );
 couponRouter.patch(
   "/coupons/:couponId/status",

@@ -530,6 +530,8 @@ export function OrderStatusBadge({ status }: { status: string }) {
     Processing: "bg-amber-500/15 text-amber-400",
     Pending: "bg-zinc-700 text-zinc-300",
     Cancelled: "bg-red-500/15 text-red-400",
+    "Cancelled by seller": "bg-red-500/15 text-red-400",
+    "Cancelled by buyer": "bg-amber-500/15 text-amber-400",
     Returned: "bg-sky-500/15 text-sky-400",
   };
   return <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${styles[status] || "bg-zinc-700 text-zinc-300"}`}>{status}</span>;

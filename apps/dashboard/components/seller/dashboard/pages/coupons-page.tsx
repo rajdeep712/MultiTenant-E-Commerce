@@ -32,7 +32,6 @@ import { StatsCard } from "@/components/seller/dashboard/stats-card";
 import { EmptyState } from "@/components/seller/dashboard/empty-state";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
-import { CouponDetailsDialog } from "./coupon-details-dialog";
 import { CouponFormSheet } from "./coupon-form-sheet";
 import { CouponStatsSheet } from "./coupon-stats-sheet";
 import { api } from "@/lib/api";
@@ -144,9 +143,7 @@ export function CouponsPage() {
   const [error, setError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const [detailsCoupon, setDetailsCoupon] = useState<CouponListItem | null>(
-    null,
-  );
+  const [editCoupon, setEditCoupon] = useState<CouponListItem | null>(null);
   const [statsId, setStatsId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CouponListItem | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -384,12 +381,12 @@ export function CouponsPage() {
                         <tr
                           key={coupon.id}
                           tabIndex={0}
-                          aria-label={`View details for ${coupon.name}`}
-                          onClick={() => setDetailsCoupon(coupon)}
+                          aria-label={`Edit coupon ${coupon.name}`}
+                          onClick={() => setEditCoupon(coupon)}
                           onKeyDown={(event) => {
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault();
-                              setDetailsCoupon(coupon);
+                              setEditCoupon(coupon);
                             }
                           }}
                           className="cursor-pointer border-b border-border/50 transition last:border-0 hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none"
@@ -508,15 +505,16 @@ export function CouponsPage() {
       <CouponFormSheet
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={refresh}
+        onSaved={refresh}
       />
 
-      <CouponDetailsDialog
-        coupon={detailsCoupon}
-        open={Boolean(detailsCoupon)}
+      <CouponFormSheet
+        coupon={editCoupon}
+        open={Boolean(editCoupon)}
         onOpenChange={(open) => {
-          if (!open) setDetailsCoupon(null);
+          if (!open) setEditCoupon(null);
         }}
+        onSaved={refresh}
       />
 
       <CouponStatsSheet

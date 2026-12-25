@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatCurrency, formatDateTime, titleCase } from "@/lib/format";
+import { formatCurrency, formatDateTime, orderStatusLabel, titleCase } from "@/lib/format";
 import type { ReturnListItem } from "@/lib/dashboard-types";
 
 const statusClass = (status: string) => {
@@ -30,14 +30,38 @@ const statusClass = (status: string) => {
 const statusLabel = (status: string) =>
   status === "SUCCESS" ? "Refunded" : titleCase(status);
 
-const itemLabel = (row: ReturnListItem) =>
-  row.itemName ??
-  (row.quantity !== null ? "Item details unavailable" : "Entire order");
+const isSellerCancelled = (row: ReturnListItem) =>
+  row.orderStatus === "CANCELLED" && row.cancelledBy === "SELLER";
+
+const itemLabel = (row: ReturnListItem) => {
+  if (isSellerCancelled(row)) return "_";
+  return (
+    row.itemName ??
+    (row.quantity !== null ? "Item details unavailable" : "Entire order")
+  );
+};
 
 const itemMeta = (row: ReturnListItem) =>
   [row.itemSku, row.quantity !== null ? `Qty ${row.quantity}` : null]
     .filter(Boolean)
     .join(" · ");
+
+const cancelledByLabel = (row: ReturnListItem) => {
+  if (row.orderStatus !== "CANCELLED") return null;
+  if (row.cancelledBy === "SELLER") return "Seller";
+  if (row.cancelledBy === "BUYER") return "Buyer";
+  return null;
+};
+
+const reasonLabel = (row: ReturnListItem) => {
+  if (row.orderStatus === "CANCELLED") {
+    if (row.cancelledBy === "SELLER") return "Seller cancellation reason";
+    if (row.cancelledBy === "BUYER") return "Buyer cancellation reason";
+    return "Cancellation reason";
+  }
+  if (row.orderStatus === "RETURNED") return "Return reason";
+  return "Reason";
+};
 
 export function ReturnDetailDialog({
   row,
@@ -54,11 +78,11 @@ export function ReturnDetailDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4" />
-            Return details
+            Refund details
           </DialogTitle>
           <DialogDescription>
             {row.orderNumber} · {row.buyerName} · Order{" "}
-            {titleCase(row.orderStatus)}
+            {orderStatusLabel(row.orderStatus, row.cancelledBy)}
           </DialogDescription>
         </DialogHeader>
 
@@ -81,9 +105,20 @@ export function ReturnDetailDialog({
             </div>
           </div>
 
+          {cancelledByLabel(row) && (
+            <div className="rounded-xl border border-border p-3">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                Cancelled by
+              </div>
+              <p className="mt-1 text-xs font-medium text-foreground">
+                {cancelledByLabel(row)}
+              </p>
+            </div>
+          )}
+
           <div className="rounded-xl border border-border p-3">
             <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              <Package className="h-3 w-3" /> Item returned
+              <Package className="h-3 w-3" /> Items returned
             </div>
             <p className="mt-1 text-xs font-medium text-foreground">
               {itemLabel(row)}
@@ -97,7 +132,7 @@ export function ReturnDetailDialog({
 
           <div className="rounded-xl border border-border p-3">
             <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              <MessageSquare className="h-3 w-3" /> Customer reason
+              <MessageSquare className="h-3 w-3" /> {reasonLabel(row)}
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-foreground">
               {row.reason ?? "No reason was provided with this refund request."}
