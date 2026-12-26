@@ -1,5 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import prisma from "../db/prisma.js";
+import {
+  cacheGetJson,
+  cacheKey,
+  cacheSetJson,
+} from "../lib/cache.js";
 import { errorResponse } from "../utils/apiResponse.js";
 
 declare global {
@@ -23,28 +28,38 @@ export const dashboardGuard = async (
   }
 
   const requestedStoreId = req.header("x-store-id")?.trim();
+  const accessCacheKey = requestedStoreId
+    ? cacheKey("dashboard", "store-access", userId, requestedStoreId)
+    : null;
+  const cachedStore = accessCacheKey
+    ? await cacheGetJson<{ id: string; name: string; slug: string }>(
+        accessCacheKey,
+      )
+    : null;
 
-  const store = requestedStoreId
-    ? await prisma.store.findFirst({
-        where: {
-          id: requestedStoreId,
-          OR: [
-            { ownerId: userId },
-            { members: { some: { userId } } },
-          ],
-        },
-        select: { id: true, name: true, slug: true },
-      })
-    : await prisma.store.findFirst({
-        where: {
-          OR: [
-            { ownerId: userId },
-            { members: { some: { userId } } },
-          ],
-        },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, name: true, slug: true },
-      });
+  const store =
+    cachedStore ??
+    (requestedStoreId
+      ? await prisma.store.findFirst({
+          where: {
+            id: requestedStoreId,
+            OR: [
+              { ownerId: userId },
+              { members: { some: { userId } } },
+            ],
+          },
+          select: { id: true, name: true, slug: true },
+        })
+      : await prisma.store.findFirst({
+          where: {
+            OR: [
+              { ownerId: userId },
+              { members: { some: { userId } } },
+            ],
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, name: true, slug: true },
+        }));
 
   if (!store) {
     return res
@@ -58,6 +73,10 @@ export const dashboardGuard = async (
           403,
         ),
       );
+  }
+
+  if (accessCacheKey && !cachedStore) {
+    await cacheSetJson(accessCacheKey, store, 30);
   }
 
   req.store = store;

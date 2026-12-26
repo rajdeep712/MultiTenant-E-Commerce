@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { History, Loader2, Save, TicketPercent } from "lucide-react";
 import { toast } from "sonner";
@@ -29,11 +29,19 @@ import {
   CouponVariantPicker,
 } from "./coupon-target-picker";
 import { api } from "@/lib/api";
+import {
+  buildOptimisticCoupon,
+  couponUpsertPatch,
+  mergeCouponResult,
+  type CouponWriteInput,
+} from "@/lib/coupon-cache";
+import { useOptimisticMutation } from "@/lib/optimistic";
 import { useDashboard } from "@/stores/dashboard-store";
 import { cn } from "@/lib/utils";
 import type {
   CouponDiscountType,
   CouponListItem,
+  CouponListPage,
   CouponScope,
   CouponTargetCategory,
   CouponTargetVariant,
@@ -42,7 +50,6 @@ import type {
 interface CouponFormSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
   coupon?: CouponListItem | null;
 }
 
@@ -320,11 +327,12 @@ function Field({
 export function CouponFormSheet({
   open,
   onOpenChange,
-  onSaved,
   coupon = null,
 }: CouponFormSheetProps) {
   const activeStore = useDashboard((state) => state.activeStore);
+  const runOptimisticMutation = useOptimisticMutation();
   const isEditing = Boolean(coupon);
+  const restoredErrorsRef = useRef<Record<string, string> | null>(null);
   const [form, setForm] = useState<CouponFormState>(initialForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -332,6 +340,11 @@ export function CouponFormSheet({
   const [draftRestored, setDraftRestored] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [draftStoreId, setDraftStoreId] = useState<string | null>(null);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) restoredErrorsRef.current = null;
+    onOpenChange(nextOpen);
+  };
 
   useEffect(() => {
     if (!open) {
@@ -346,7 +359,7 @@ export function CouponFormSheet({
     const next = stored ?? baseline;
     setForm(next);
     setMountedScopes([next.scope]);
-    setErrors({});
+    setErrors(restoredErrorsRef.current ?? {});
     setSubmitting(false);
     setDraftRestored(Boolean(stored));
     setDraftStoreId(activeStore || null);
@@ -471,52 +484,75 @@ export function CouponFormSheet({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting || !validate()) return;
+    if (!activeStore) {
+      setErrors({ form: "Select a store before saving this coupon." });
+      return;
+    }
 
-    setSubmitting(true);
-    setErrors({});
-    const failMessage = coupon
+    const existing = coupon ?? null;
+    const storeId = activeStore;
+    const formToSave = form;
+    const payload: CouponWriteInput = {
+      name: formToSave.name.trim(),
+      code: formToSave.code.trim().toUpperCase(),
+      description: formToSave.description.trim() || null,
+      discountType: formToSave.discountType,
+      discountValue: Number(formToSave.discountValue),
+      maxDiscountAmount:
+        formToSave.discountType === "PERCENTAGE" &&
+        formToSave.maxDiscountAmount.trim()
+          ? Number(formToSave.maxDiscountAmount)
+          : null,
+      scope: formToSave.scope,
+      categoryIds:
+        formToSave.scope === "CATEGORIES"
+          ? formToSave.categories.map((category) => category.id)
+          : [],
+      variantIds:
+        formToSave.scope === "VARIANTS"
+          ? formToSave.variants.map((variant) => variant.id)
+          : [],
+      startsAt: formToSave.startsAt?.toISOString() ?? null,
+      endsAt: formToSave.endsAt?.toISOString() ?? null,
+    };
+    const optimistic = buildOptimisticCoupon(payload, {
+      storeId,
+      existing,
+      categories: formToSave.categories,
+      variants: formToSave.variants,
+    });
+    const failMessage = existing
       ? "Could not update this coupon."
       : "Could not create this coupon.";
 
+    setSubmitting(true);
+    setErrors({});
+    handleOpenChange(false);
+
     try {
-      const payload = {
-        name: form.name.trim(),
-        code: form.code.trim(),
-        description: form.description.trim(),
-        discountType: form.discountType,
-        discountValue: Number(form.discountValue),
-        maxDiscountAmount:
-          form.discountType === "PERCENTAGE" &&
-          form.maxDiscountAmount.trim()
-            ? Number(form.maxDiscountAmount)
-            : null,
-        scope: form.scope,
-        categoryIds:
-          form.scope === "CATEGORIES"
-            ? form.categories.map((category) => category.id)
-            : [],
-        variantIds:
-          form.scope === "VARIANTS"
-            ? form.variants.map((variant) => variant.id)
-            : [],
-        startsAt: form.startsAt?.toISOString() ?? null,
-        endsAt: form.endsAt?.toISOString() ?? null,
-      };
+      await runOptimisticMutation<CouponListItem, CouponListPage>({
+        request: async () => {
+          const response = existing
+            ? await api.patch(`/dashboard/coupons/${existing.id}`, payload)
+            : await api.post("/dashboard/coupons", payload);
+          return response.data.data as CouponListItem;
+        },
+        patches: [
+          couponUpsertPatch<CouponListItem>(
+            storeId,
+            optimistic,
+            existing,
+            (result) => mergeCouponResult(result, existing),
+          ),
+        ],
+      });
 
-      if (coupon) {
-        await api.patch(`/dashboard/coupons/${coupon.id}`, payload);
-      } else {
-        await api.post("/dashboard/coupons", payload);
-      }
-
-      const storeId = draftStoreId || activeStore || null;
-      if (storeId) clearDraft(storeId, coupon?.id ?? null);
+      clearDraft(storeId, existing?.id ?? null);
       setHydrated(false);
       setDraftStoreId(null);
       setDraftRestored(false);
-      toast.success(coupon ? "Coupon updated." : "Coupon created.");
-      onSaved();
-      onOpenChange(false);
+      setSubmitting(false);
+      toast.success(existing ? "Coupon updated." : "Coupon created.");
     } catch (error) {
       const response = (
         error as {
@@ -535,13 +571,15 @@ export function CouponFormSheet({
       if (serverErrors.variantIds) {
         serverErrors.variants = serverErrors.variantIds;
       }
-      setErrors({
+      const nextErrors = {
         ...serverErrors,
         form: response?.message ?? failMessage,
-      });
-      toast.error(response?.message ?? failMessage);
-    } finally {
+      };
+      restoredErrorsRef.current = nextErrors;
+      setErrors(nextErrors);
       setSubmitting(false);
+      handleOpenChange(true);
+      toast.error(response?.message ?? failMessage);
     }
   };
 
@@ -550,7 +588,7 @@ export function CouponFormSheet({
     : undefined;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetContent className="w-full overflow-hidden p-0 sm:max-w-[48rem]">
         <form
           onSubmit={submit}
@@ -843,7 +881,7 @@ export function CouponFormSheet({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => onOpenChange(false)}
+                  onClick={() => handleOpenChange(false)}
                   disabled={submitting}
                 >
                   Cancel

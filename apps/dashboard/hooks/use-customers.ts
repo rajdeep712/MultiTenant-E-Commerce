@@ -1,63 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { useCallback, useState } from "react";
+import useSWR, { useSWRConfig } from "swr";
 import { ALLOWED_PAGE_SIZES } from "@/lib/pagination";
 import { useDashboard } from "@/stores/dashboard-store";
+import {
+  dashboardStoreKey,
+  dashboardStorePathMatcher,
+  fetchDashboard,
+  type DashboardParams,
+} from "@/lib/dashboard-cache";
 import type { CustomersPage } from "@/lib/dashboard-types";
 
 export { ALLOWED_PAGE_SIZES };
 
-/**
- * Page-based customers pagination with an in-memory cache keyed by
- * `${search}:${limit}:${page}`. A page is fetched only once; revisiting a
- * previously loaded page renders instantly (until the whole page is refreshed).
- */
 export function usePaginatedCustomers(search: string) {
   const [page, setPage] = useState(1);
   const [limit, setLimitState] = useState(10);
-  const [cache, setCache] = useState<Record<string, CustomersPage>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
   const activeStore = useDashboard((state) => state.activeStore);
+  const { mutate: globalMutate } = useSWRConfig();
 
-  const cacheRef = useRef(cache);
-  cacheRef.current = cache;
+  const params: DashboardParams = {
+    page,
+    limit,
+    ...(search ? { search } : {}),
+  };
+  const key = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/customers", params)
+    : null;
 
-  const key = `${activeStore}:${search}:${limit}:${page}`;
-  const current = cache[key] ?? null;
+  const { data, error, isLoading, mutate } = useSWR<CustomersPage>(key, () =>
+    fetchDashboard<CustomersPage>("/dashboard/customers", {
+      storeId: activeStore,
+      params,
+    }),
+  );
 
-  useEffect(() => {
-    if (cacheRef.current[key]) return;
-
-    let active = true;
-    setLoading(true);
-    setError(false);
-
-    api
-      .get("/dashboard/customers", {
-        params: {
-          page,
-          limit,
-          ...(search ? { search } : {}),
-        },
-      })
-      .then((res) => {
-        setCache((prev) => ({ ...prev, [key]: res.data.data as CustomersPage }));
-        if (active) setLoading(false);
-      })
-      .catch(() => {
-        if (active) {
-          setError(true);
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [key, page, limit, search, reloadKey, activeStore]);
+  const current = data ?? null;
 
   const setLimit = useCallback((next: number) => {
     setLimitState(ALLOWED_PAGE_SIZES.includes(next) ? next : 10);
@@ -69,20 +48,32 @@ export function usePaginatedCustomers(search: string) {
     [],
   );
 
-  const retry = useCallback(() => setReloadKey((key) => key + 1), []);
+  const retry = useCallback(() => {
+    if (key) void mutate();
+  }, [key, mutate]);
 
-  /** Drop all cached pages and refetch the current one (after a mutation). */
-  const refresh = useCallback(() => {
-    setCache({});
-    setReloadKey((key) => key + 1);
-  }, []);
+  const refresh = useCallback(async () => {
+    if (!activeStore) return;
+
+    const matches = dashboardStorePathMatcher(
+      activeStore,
+      "/dashboard/customers",
+    );
+    const clearing = globalMutate(
+      (cacheKey) => typeof cacheKey === "string" && matches(cacheKey),
+      undefined,
+      { revalidate: false },
+    );
+    const refreshing = mutate();
+    await Promise.allSettled([clearing, refreshing]);
+  }, [activeStore, globalMutate, mutate]);
 
   return {
     page,
     limit,
     current,
-    loading: loading && !current,
-    error: error && !current,
+    loading: !key || isLoading,
+    error: Boolean(error) && !current,
     total: current?.total ?? 0,
     totalPages: current?.totalPages ?? 0,
     setLimit,

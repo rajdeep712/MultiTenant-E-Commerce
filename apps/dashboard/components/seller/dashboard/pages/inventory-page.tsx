@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
 import {
   Boxes,
   Check,
@@ -23,6 +24,18 @@ import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
 import { useWidget } from "@/hooks/use-widget";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api } from "@/lib/api";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
+import {
+  buildInventoryRowFromResult,
+  buildOptimisticInventoryRow,
+  inventoryListParams,
+  inventoryVariantPatch,
+  type InventoryUpdateResult,
+} from "@/lib/inventory-cache";
+import { useOptimisticMutation } from "@/lib/optimistic";
 import { useDashboard } from "@/stores/dashboard-store";
 import {
   formatCurrency,
@@ -178,72 +191,49 @@ export function InventoryPage() {
   const [sort, setSort] = useState<InventorySort>("updated");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
-  const [data, setData] = useState<InventoryPageData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [edits, setEdits] = useState<Record<string, EditState>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const search = useDebouncedValue(searchInput.trim(), 300);
+  const runOptimisticMutation = useOptimisticMutation();
 
   useEffect(() => {
     setPage(1);
   }, [search, stock, categoryId, brand, sort]);
 
+  const listParams = useMemo(
+    () =>
+      inventoryListParams({
+        page,
+        limit,
+        stock,
+        sort,
+        search,
+        categoryId,
+        brand,
+      }),
+    [page, limit, stock, sort, search, categoryId, brand],
+  );
+  const listKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/inventory", listParams)
+    : null;
+  const {
+    data,
+    error: listError,
+    isLoading,
+    mutate: mutateList,
+  } = useSWR<InventoryPageData>(listKey, () =>
+    fetchDashboard<InventoryPageData>("/dashboard/inventory", {
+      storeId: activeStore,
+      params: listParams,
+    }),
+  );
+  const loading = Boolean(activeStore) && isLoading;
+  const error = Boolean(listError) && !data;
+
   useEffect(() => {
-    if (!activeStore) {
-      setData(null);
-      setLoading(false);
-      setError(false);
-      return;
-    }
-
-    let active = true;
-    setLoading(true);
-    setError(false);
-
-    api
-      .get("/dashboard/inventory", {
-        params: {
-          page,
-          limit,
-          stock,
-          sort,
-          ...(search ? { search } : {}),
-          ...(categoryId !== "All" ? { categoryId } : {}),
-          ...(brand !== "All" ? { brand } : {}),
-        },
-      })
-      .then((res) => {
-        if (!active) return;
-        const next = res.data.data as InventoryPageData;
-        if (next.total > 0 && page > next.totalPages) {
-          setPage(next.totalPages);
-          return;
-        }
-        setData(next);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    activeStore,
-    page,
-    limit,
-    search,
-    stock,
-    categoryId,
-    brand,
-    sort,
-    refreshKey,
-  ]);
+    if (!data || data.total <= 0) return;
+    if (page > data.totalPages) setPage(data.totalPages);
+  }, [data, page]);
 
   const summary = data?.summary;
   const rows = data?.variants ?? [];
@@ -330,7 +320,7 @@ export function InventoryPage() {
   };
 
   const saveRow = async (row: InventoryRow) => {
-    if (savingId) return;
+    if (savingId || !activeStore) return;
 
     const edit = editFor(row);
     const lowStockThreshold = Number(edit.threshold);
@@ -395,17 +385,37 @@ export function InventoryPage() {
       }
     }
 
+    const optimistic = buildOptimisticInventoryRow(row, {
+      quantity,
+      lowStockThreshold,
+      sizes,
+    });
     setSavingId(row.id);
 
     try {
-      await api.patch(`/dashboard/inventory/${row.id}`, {
-        quantity,
-        lowStockThreshold,
-        ...(sizes ? { sizes } : {}),
+      await runOptimisticMutation<InventoryUpdateResult, InventoryPageData>({
+        request: async () => {
+          const response = await api.patch(
+            `/dashboard/inventory/${row.id}`,
+            {
+              quantity,
+              lowStockThreshold,
+              ...(sizes ? { sizes } : {}),
+            },
+          );
+          return response.data.data as InventoryUpdateResult;
+        },
+        patches: [
+          inventoryVariantPatch<InventoryUpdateResult>(
+            activeStore,
+            row,
+            optimistic,
+            (result) => buildInventoryRowFromResult(row, result),
+          ),
+        ],
       });
       resetEdit(row);
       toast.success(`Stock updated for ${row.title}.`);
-      setRefreshKey((key) => key + 1);
     } catch (saveError) {
       toast.error(
         getErrorMessage(saveError, "Could not update the stock. Try again."),
@@ -548,7 +558,9 @@ export function InventoryPage() {
           {error && rows.length === 0 ? (
             <WidgetError
               label="inventory"
-              onRetry={() => setRefreshKey((key) => key + 1)}
+              onRetry={() => {
+                void mutateList();
+              }}
             />
           ) : !loading && rows.length === 0 ? (
             <EmptyState

@@ -1,5 +1,6 @@
 import prisma from "../../db/prisma.js";
 import { enqueueVendorCreationJob } from "../../jobs/vendorCreation.job.js";
+import { invalidateAnalyticsVerifiedAtForApplication } from "../analytics-window.service.js";
 
 export async function markForReupload(
   submissionId: string,
@@ -111,6 +112,8 @@ export async function approveApplication(
   extractedData: any,
 ) {
   try {
+    const processedAt = new Date();
+
     await prisma.sellerVerificationSubmission.update({
       where: {
         id: submissionId,
@@ -123,7 +126,7 @@ export async function approveApplication(
 
         extractedData,
 
-        processedAt: new Date(),
+        processedAt,
       },
     });
 
@@ -136,8 +139,17 @@ export async function approveApplication(
       data: {
         verificationStatus: "APPROVED",
         currentSubmissionId: submissionId,
+        reviewedAt: processedAt,
       },
     });
+
+    // Keep an existing store aligned with the approval timestamp. New stores
+    // are created later by vendor setup using the same submission timestamp.
+    await prisma.store.updateMany({
+      where: { sellerApplicationId: applicationId },
+      data: { verifiedAt: processedAt },
+    });
+    await invalidateAnalyticsVerifiedAtForApplication(applicationId);
 
     // Update the sellerOnboardig
     await prisma.sellerOnboarding.update({

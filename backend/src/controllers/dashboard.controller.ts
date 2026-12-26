@@ -40,6 +40,7 @@ import {
   getAnalyticsRefunds,
   OrderActionError,
 } from "../services/dashboard.service.js";
+import { getAnalyticsWindow } from "../services/analytics-window.service.js";
 import {
   getCartWishlistCustomerItems,
   getCartWishlistCustomers,
@@ -646,6 +647,19 @@ const parseSearchQuery = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim()
     ? value.trim().slice(0, 120)
     : undefined;
+
+export const getAnalyticsWindowController = async (
+  req: Request,
+  res: Response,
+) => {
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const data = await getAnalyticsWindow(storeId);
+  return res
+    .status(200)
+    .json(successResponse("Analytics window fetched.", data));
+};
 
 export const getAnalyticsOverviewController = async (
   req: Request,

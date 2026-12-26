@@ -35,6 +35,9 @@ const chartInclude = {
 } satisfies Prisma.SizeChartInclude;
 
 type ChartWithRelations = Prisma.SizeChartGetPayload<{ include: typeof chartInclude }>;
+type ChartListWithRelations = Omit<ChartWithRelations, "_count"> & {
+  _count: { productConfigs: number; rows: number };
+};
 
 export interface SizeChartSnapshot {
   chartId: string;
@@ -142,6 +145,7 @@ const serializeChart = (
       isFreeSize: row.isFreeSize,
       sortOrder: row.sortOrder,
     })),
+  rowsTotal: chart.rows.length,
   ...extra,
 });
 
@@ -513,6 +517,8 @@ export const listSizeCharts = async (
     search?: string;
     categorySlug?: string;
     status?: "ACTIVE" | "ARCHIVED";
+    page?: number;
+    limit?: number;
   } = {},
 ) => {
   await ensurePlatformSizeCharts();
@@ -522,48 +528,263 @@ export const listSizeCharts = async (
     ? normalizeCategorySlug(params.categorySlug)
     : undefined;
   const status = params.status;
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const limit = Math.min(48, Math.max(1, Math.floor(params.limit ?? 24)));
 
-  const scopeFilter: Prisma.SizeChartWhereInput =
+  const scopeFragment =
     scope === "mine"
-      ? { storeId, isPlatform: false }
+      ? Prisma.sql`sc."storeId" = ${storeId} AND sc."isPlatform" = false`
       : scope === "platform"
-        ? { isPlatform: true }
-        : {
-            OR: [
-              { storeId, isPlatform: false },
-              { isPlatform: true, status: "ACTIVE" },
-            ],
-          };
+        ? Prisma.sql`sc."isPlatform" = true`
+        : Prisma.sql`(
+            (sc."storeId" = ${storeId} AND sc."isPlatform" = false)
+            OR (sc."isPlatform" = true AND sc.status::text = 'ACTIVE')
+          )`;
 
-  const andFilters: Prisma.SizeChartWhereInput[] = [scopeFilter];
+  let whereSql = Prisma.sql`WHERE ${scopeFragment}`;
   if (status) {
-    andFilters.push({ status });
+    whereSql = Prisma.sql`${whereSql} AND sc.status::text = ${status}`;
   } else if (scope !== "mine") {
-    andFilters.push({
-      OR: [{ status: "ACTIVE" }, { storeId, isPlatform: false }],
-    });
+    whereSql = Prisma.sql`${whereSql} AND (
+      sc.status::text = 'ACTIVE'
+      OR (sc."storeId" = ${storeId} AND sc."isPlatform" = false)
+    )`;
   }
-  if (categorySlug) andFilters.push({ categorySlug });
+  if (categorySlug) {
+    whereSql = Prisma.sql`${whereSql} AND sc."categorySlug" = ${categorySlug}`;
+  }
   if (search) {
-    andFilters.push({
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { brand: { contains: search, mode: "insensitive" } },
-        { description: { contains: search, mode: "insensitive" } },
-        { sourceLabel: { contains: search, mode: "insensitive" } },
-      ],
-    });
+    whereSql = Prisma.sql`${whereSql} AND (
+      strpos(lower(sc.name), lower(${search})) > 0
+      OR strpos(lower(COALESCE(sc.brand, '')), lower(${search})) > 0
+      OR strpos(lower(COALESCE(sc.description, '')), lower(${search})) > 0
+      OR strpos(lower(COALESCE(sc."sourceLabel", '')), lower(${search})) > 0
+    )`;
   }
 
-  const charts = await prisma.sizeChart.findMany({
-    where: { AND: andFilters },
-    include: chartInclude,
-    orderBy: [{ updatedAt: "desc" }],
-  });
+  const skip = (page - 1) * limit;
+  const rows = await prisma.$queryRaw<
+    Array<{
+      total: number;
+      charts:
+        | Array<{
+            id: string;
+            store_id: string | null;
+            is_platform: boolean;
+            seed_key: string | null;
+            name: string;
+            description: string | null;
+            category_slug: string | null;
+            template_key: string;
+            size_system: string;
+            subtype: string | null;
+            brand: string | null;
+            fit: string | null;
+            market: string;
+            source_type: string;
+            source_url: string | null;
+            source_label: string | null;
+            verification: string;
+            verification_notes: string | null;
+            verified_at: string | null;
+            basis: string;
+            unit: string;
+            version: number;
+            status: string;
+            notes: string | null;
+            created_at: string;
+            updated_at: string;
+            fields:
+              | Array<{
+                  id: string;
+                  key: string;
+                  label: string;
+                  unit: string | null;
+                  basis: string;
+                  field_type: string;
+                  required: boolean;
+                  help_text: string | null;
+                  sort_order: number;
+                }>
+              | null;
+            rows:
+              | Array<{
+                  id: string;
+                  label: string;
+                  values: unknown;
+                  is_free_size: boolean;
+                  sort_order: number;
+                }>
+              | null;
+            used_by_products: number;
+            rows_total: number;
+          }>
+        | null;
+    }>
+  >(Prisma.sql`
+    WITH filtered AS (
+      SELECT sc.*
+      FROM "SizeChart" sc
+      ${whereSql}
+    )
+    SELECT
+      (SELECT count(*)::int FROM filtered) AS total,
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'id', p.id,
+            'store_id', p."storeId",
+            'is_platform', p."isPlatform",
+            'seed_key', p."seedKey",
+            'name', p.name,
+            'description', p.description,
+            'category_slug', p."categorySlug",
+            'template_key', p."templateKey",
+            'size_system', p."sizeSystem",
+            'subtype', p.subtype,
+            'brand', p.brand,
+            'fit', p.fit,
+            'market', p.market,
+            'source_type', p."sourceType"::text,
+            'source_url', p."sourceUrl",
+            'source_label', p."sourceLabel",
+            'verification', p.verification::text,
+            'verification_notes', p."verificationNotes",
+            'verified_at', p."verifiedAt",
+            'basis', p.basis::text,
+            'unit', p.unit,
+            'version', p.version,
+            'status', p.status::text,
+            'notes', p.notes,
+            'created_at', p."createdAt",
+            'updated_at', p."updatedAt",
+            'used_by_products', (
+              SELECT count(*)::int
+              FROM "ProductSizeConfig" pc
+              WHERE pc."chartId" = p.id
+            ),
+            'rows_total', (
+              SELECT count(*)::int
+              FROM "SizeChartRow" total_row
+              WHERE total_row."chartId" = p.id
+            ),
+            'fields', COALESCE((
+              SELECT json_agg(
+                json_build_object(
+                  'id', f.id,
+                  'key', f.key,
+                  'label', f.label,
+                  'unit', f.unit,
+                  'basis', f.basis::text,
+                  'field_type', f."fieldType"::text,
+                  'required', f.required,
+                  'help_text', f."helpText",
+                  'sort_order', f."sortOrder"
+                )
+                ORDER BY f."sortOrder" ASC, f.id ASC
+              )
+              FROM "SizeChartField" f
+              WHERE f."chartId" = p.id
+            ), '[]'::json),
+            'rows', COALESCE((
+              SELECT json_agg(
+                json_build_object(
+                  'id', r.id,
+                  'label', r.label,
+                  'values', r.values,
+                  'is_free_size', r."isFreeSize",
+                  'sort_order', r."sortOrder"
+                )
+                ORDER BY r."sortOrder" ASC, r.id ASC
+              )
+              FROM (
+                SELECT pr.*
+                FROM "SizeChartRow" pr
+                WHERE pr."chartId" = p.id
+                ORDER BY pr."sortOrder" ASC, pr.id ASC
+                LIMIT 4
+              ) r
+            ), '[]'::json)
+          )
+          ORDER BY p."updatedAt" DESC, p.id DESC
+        )
+        FROM (
+          SELECT f.*
+          FROM filtered f
+          ORDER BY f."updatedAt" DESC, f.id DESC
+          LIMIT ${limit}::int OFFSET ${skip}::int
+        ) p
+      ), '[]'::json) AS charts
+  `);
+
+  const result = rows[0];
+  const charts: ChartListWithRelations[] = (result?.charts ?? []).map(
+    (row) =>
+      ({
+        id: row.id,
+        storeId: row.store_id,
+        isPlatform: row.is_platform,
+        seedKey: row.seed_key,
+        name: row.name,
+        description: row.description,
+        categorySlug: row.category_slug,
+        templateKey: row.template_key,
+        sizeSystem: row.size_system,
+        subtype: row.subtype,
+        brand: row.brand,
+        fit: row.fit,
+        market: row.market,
+        sourceType: row.source_type,
+        sourceUrl: row.source_url,
+        sourceLabel: row.source_label,
+        verification: row.verification,
+        verificationNotes: row.verification_notes,
+        verifiedAt: row.verified_at ? new Date(row.verified_at) : null,
+        basis: row.basis,
+        unit: row.unit,
+        version: row.version,
+        status: row.status,
+        notes: row.notes,
+        createdAt: new Date(row.created_at),
+        updatedAt: new Date(row.updated_at),
+        fields: (row.fields ?? []).map((field) => ({
+          id: field.id,
+          key: field.key,
+          label: field.label,
+          unit: field.unit,
+          basis: field.basis,
+          fieldType: field.field_type,
+          required: field.required,
+          helpText: field.help_text,
+          sortOrder: field.sort_order,
+        })),
+        rows: (row.rows ?? []).map((chartRow) => ({
+          id: chartRow.id,
+          label: chartRow.label,
+          values: chartRow.values,
+          isFreeSize: chartRow.is_free_size,
+          sortOrder: chartRow.sort_order,
+        })),
+        _count: {
+          productConfigs: row.used_by_products,
+          rows: row.rows_total,
+        },
+      }) as unknown as ChartListWithRelations,
+  );
+  const total = result?.total ?? 0;
 
   return {
-    charts: charts.map((chart) => serializeChart(chart, { storeId })),
-    total: charts.length,
+    charts: charts.map((chart) =>
+      serializeChart(
+        chart as unknown as ChartWithRelations,
+        { storeId },
+        { rowsTotal: chart._count.rows },
+      ),
+    ),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
   };
 };
 

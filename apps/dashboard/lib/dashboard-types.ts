@@ -486,6 +486,7 @@ export interface SizeChart {
   status: "ACTIVE" | "ARCHIVED";
   notes: string | null;
   usedByProducts: number;
+  rowsTotal?: number;
   createdAt: string;
   updatedAt: string;
   fields: SizeChartField[];
@@ -934,6 +935,25 @@ export interface CouponProductStat {
   discountAmount: number;
 }
 
+export interface CouponAppliedOrder {
+  orderId: string;
+  orderNumber: string;
+  buyerName: string;
+  buyerEmail: string;
+  status: string;
+  createdAt: string;
+  totalAmount: number;
+  discountAmount: number;
+  units: number;
+}
+
+export interface CouponStatsPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface CouponStatsDetail {
   coupon: CouponListItem;
   totals: {
@@ -943,6 +963,11 @@ export interface CouponStatsDetail {
     revenue: number;
   };
   products: CouponProductStat[];
+  appliedOrders: CouponAppliedOrder[];
+  pagination: {
+    products: CouponStatsPagination;
+    orders: CouponStatsPagination;
+  };
 }
 
 export interface ProductOptions {

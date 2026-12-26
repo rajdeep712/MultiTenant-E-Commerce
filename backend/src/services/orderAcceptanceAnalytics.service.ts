@@ -1,4 +1,3 @@
-import type { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { resolveAnalyticsRange } from "./dashboard.service.js";
 
@@ -151,32 +150,28 @@ const OUTCOME_DEFS: Array<{ key: OrderOutcomeKey; label: string }> = [
   { key: "OTHER", label: "Other" },
 ];
 
-const orderSelect = {
-  id: true,
-  orderNumber: true,
-  buyerId: true,
-  status: true,
-  paymentStatus: true,
-  totalAmount: true,
-  createdAt: true,
-  updatedAt: true,
-  confirmedAt: true,
-  confirmedOnceAt: true,
-  cancelledAt: true,
-  cancelledBy: true,
-  cancellationReason: true,
+interface OrderRow {
+  id: string;
+  orderNumber: string;
+  buyerId: string;
+  status: string;
+  paymentStatus: string;
+  totalAmount: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+  confirmedAt: Date | null;
+  confirmedOnceAt: Date | null;
+  cancelledAt: Date | null;
+  cancelledBy: string | null;
+  cancellationReason: string | null;
   buyer: {
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      avatar: true,
-      createdAt: true,
-    },
-  },
-} as const satisfies Prisma.OrderSelect;
-
-type OrderRow = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+    id: string;
+    name: string;
+    email: string;
+    avatar: string | null;
+    createdAt: Date;
+  };
+}
 type BuyerRow = OrderRow["buyer"];
 
 interface RetentionGroup {
@@ -701,14 +696,76 @@ const loadOrders = async (
   endExclusive?: Date | null,
 ) => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
-  const orders = await prisma.order.findMany({
-    where: {
-      storeId,
-      createdAt: { gte: range.start, lt: range.endExclusive },
+  const rows = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      order_number: string;
+      buyer_id: string;
+      status: string;
+      payment_status: string;
+      total_amount: unknown;
+      created_at: Date;
+      updated_at: Date;
+      confirmed_at: Date | null;
+      confirmed_once_at: Date | null;
+      cancelled_at: Date | null;
+      cancelled_by: string | null;
+      cancellation_reason: string | null;
+      buyer_user_id: string;
+      buyer_name: string;
+      buyer_email: string;
+      buyer_avatar: string | null;
+      buyer_created_at: Date;
+    }>
+  >`
+    SELECT
+      o.id,
+      o."orderNumber" AS order_number,
+      o."buyerId" AS buyer_id,
+      o.status::text AS status,
+      o."paymentStatus"::text AS payment_status,
+      o."totalAmount" AS total_amount,
+      o."createdAt" AS created_at,
+      o."updatedAt" AS updated_at,
+      o."confirmedAt" AS confirmed_at,
+      o."confirmedOnceAt" AS confirmed_once_at,
+      o."cancelledAt" AS cancelled_at,
+      o."cancelledBy"::text AS cancelled_by,
+      o."cancellationReason" AS cancellation_reason,
+      u.id AS buyer_user_id,
+      u.name AS buyer_name,
+      u.email AS buyer_email,
+      u.avatar AS buyer_avatar,
+      u."createdAt" AS buyer_created_at
+    FROM "Order" o
+    JOIN "User" u ON u.id = o."buyerId"
+    WHERE o."storeId" = ${storeId}
+      AND o."createdAt" >= ${range.start}
+      AND o."createdAt" < ${range.endExclusive}
+    ORDER BY o."createdAt" ASC, o.id ASC
+  `;
+  const orders: OrderRow[] = rows.map((row) => ({
+    id: row.id,
+    orderNumber: row.order_number,
+    buyerId: row.buyer_id,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    totalAmount: row.total_amount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    confirmedAt: row.confirmed_at,
+    confirmedOnceAt: row.confirmed_once_at,
+    cancelledAt: row.cancelled_at,
+    cancelledBy: row.cancelled_by,
+    cancellationReason: row.cancellation_reason,
+    buyer: {
+      id: row.buyer_user_id,
+      name: row.buyer_name,
+      email: row.buyer_email,
+      avatar: row.buyer_avatar,
+      createdAt: row.buyer_created_at,
     },
-    select: orderSelect,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
+  }));
   return { range, orders };
 };
 

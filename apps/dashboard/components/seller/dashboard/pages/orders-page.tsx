@@ -36,12 +36,7 @@ export function OrdersPage() {
 
   const metrics = useWidget<OrderMetrics>("/dashboard/order-metrics");
   const orders = usePaginatedOrders(tab);
-
-  const handleActionDone = () => {
-    orders.refresh();
-    metrics.retry();
-  };
-  const { run, isBusy, busyAction } = useOrderActions(handleActionDone);
+  const { run, isBusy, busyAction } = useOrderActions();
 
   const handleTabChange = (next: string) => {
     setTab(next);

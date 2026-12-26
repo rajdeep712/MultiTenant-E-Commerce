@@ -11,10 +11,13 @@ import {
 } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
+import { useAnalyticsWindow } from "@/hooks/use-analytics-window";
 import {
+  analyticsPresetsForWindow,
+  dateKeyToLocalDate,
   formatRangeLabel,
+  localDateToDateKey,
   presetToRange,
-  RANGE_PRESETS,
   type AnalyticsDateRange,
 } from "@/lib/analytics-range";
 
@@ -23,48 +26,95 @@ interface DateRangePickerProps {
   onChange: (range: AnalyticsDateRange) => void;
 }
 
+const toDraft = (range: AnalyticsDateRange): DateRange | undefined => {
+  if (!range) return undefined;
+  const from = dateKeyToLocalDate(range.from);
+  const to = dateKeyToLocalDate(range.to);
+  return from && to ? { from, to } : undefined;
+};
+
 export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
+  const { data: windowMeta } = useAnalyticsWindow();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<DateRange | undefined>(
-    value ? { from: value.from, to: value.to } : undefined,
+  const [draft, setDraft] = useState<DateRange | undefined>(() =>
+    toDraft(value),
   );
 
   const openWithDraft = (next: boolean) => {
     setOpen(next);
     if (next) {
-      setDraft(value ? { from: value.from, to: value.to } : undefined);
+      const effectiveDraft =
+        value ??
+        (windowMeta
+          ? {
+              from: windowMeta.defaultStart,
+              to: windowMeta.defaultEnd,
+            }
+          : null);
+      setDraft(toDraft(effectiveDraft));
     }
   };
 
-  const applyPreset = (days: number | null) => {
-    const range = presetToRange(days);
+  const applyRange = (range: AnalyticsDateRange) => {
     onChange(range);
-    setDraft(range ? { from: range.from, to: range.to } : undefined);
+    const effectiveDraft =
+      range ??
+      (windowMeta
+        ? { from: windowMeta.defaultStart, to: windowMeta.defaultEnd }
+        : null);
+    setDraft(toDraft(effectiveDraft));
     setOpen(false);
   };
 
-  const canApply = Boolean(draft?.from && draft?.to);
+  const draftFromKey = draft?.from ? localDateToDateKey(draft.from) : null;
+  const draftToKey = draft?.to ? localDateToDateKey(draft.to) : null;
+  const canApply = Boolean(
+    windowMeta &&
+      draftFromKey &&
+      draftToKey &&
+      draftFromKey >= windowMeta.minDate &&
+      draftToKey <= windowMeta.maxDate &&
+      draftFromKey <= draftToKey,
+  );
 
-  // Days after today have no data, so they cannot be picked.
-  const blockFutureDates = { after: endOfDay(new Date()) };
+  const minDay = windowMeta
+    ? dateKeyToLocalDate(windowMeta.minDate)
+    : undefined;
+  const maxDay = windowMeta
+    ? dateKeyToLocalDate(windowMeta.maxDate)
+    : undefined;
+  const disabled =
+    minDay && maxDay
+      ? { before: minDay, after: maxDay }
+      : { after: endOfDay(new Date()) };
+
+  const presets = analyticsPresetsForWindow(windowMeta);
+  const defaultDraft = toDraft(
+    windowMeta
+      ? { from: windowMeta.defaultStart, to: windowMeta.defaultEnd }
+      : null,
+  );
 
   return (
     <Popover open={open} onOpenChange={openWithDraft}>
       <PopoverTrigger render={<Button variant="outline" size="sm" />}>
         <CalendarDays className="h-3.5 w-3.5" />
-        <span className="text-xs font-medium">{formatRangeLabel(value)}</span>
+        <span className="text-xs font-medium">
+          {formatRangeLabel(value, windowMeta)}
+        </span>
         <ChevronDown className="h-3.5 w-3.5 opacity-60" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-auto p-0">
         <div className="flex flex-col sm:flex-row">
           <div className="flex flex-row flex-wrap gap-1 border-b border-border p-2 sm:flex-col sm:border-b-0 sm:border-r">
-            {RANGE_PRESETS.map((preset) => (
+            {presets.map((preset) => (
               <Button
                 key={preset.label}
                 variant="ghost"
                 size="sm"
+                disabled={preset.disabled}
                 className="justify-start text-xs"
-                onClick={() => applyPreset(preset.days)}
+                onClick={() => applyRange(presetToRange(preset.days, windowMeta))}
               >
                 {preset.label}
               </Button>
@@ -75,32 +125,34 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
               mode="range"
               selected={draft}
               onSelect={setDraft}
-              disabled={blockFutureDates}
-              defaultMonth={draft?.from ?? value?.from}
+              disabled={disabled}
+              defaultMonth={
+                draft?.from ??
+                defaultDraft?.from ??
+                dateKeyToLocalDate(windowMeta?.defaultStart ?? "")
+              }
               numberOfMonths={1}
               autoFocus
             />
           </div>
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border p-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              onChange(null);
-              setDraft(undefined);
-              setOpen(false);
-            }}
-          >
-            All time
-          </Button>
+          <div className="min-w-0">
+            <p className="truncate text-[11px] font-medium text-foreground">
+              {formatRangeLabel(value, windowMeta)}
+            </p>
+            <p className="text-[10px] text-muted-foreground">
+              {windowMeta
+                ? `IST · history capped at ${windowMeta.rollingDays} days`
+                : "Loading available dates..."}
+            </p>
+          </div>
           <Button
             size="sm"
             disabled={!canApply}
             onClick={() => {
-              if (draft?.from && draft?.to) {
-                onChange({ from: draft.from, to: draft.to });
-                setOpen(false);
+              if (draftFromKey && draftToKey) {
+                applyRange({ from: draftFromKey, to: draftToKey });
               }
             }}
           >

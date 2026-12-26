@@ -5,6 +5,14 @@ import {
   loadStoreDailyStats,
   type StoreDayStat,
 } from "./storeDailyStat.service.js";
+import {
+  getAnalyticsWindow,
+  resolveStoreAnalyticsRange,
+  type AnalyticsRange,
+  type AnalyticsWindow,
+} from "./analytics-window.service.js";
+
+export type { AnalyticsRange, AnalyticsWindow };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXCLUDED_REVENUE_STATUSES = ["CANCELLED", "RETURNED"] as const;
@@ -55,52 +63,53 @@ export interface UserStoreSummary {
 export const getUserStores = async (
   userId: string,
 ): Promise<UserStoreSummary[]> => {
-  const [owned, memberships] = await Promise.all([
-    prisma.store.findMany({
-      where: { ownerId: userId },
-      select: { id: true, name: true, slug: true, logo: true },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.storeMember.findMany({
-      where: { userId },
-      select: {
-        role: true,
-        store: { select: { id: true, name: true, slug: true, logo: true } },
-      },
-      orderBy: { joinedAt: "asc" },
-    }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      name: string;
+      slug: string;
+      logo: string | null;
+      role: string;
+    }>
+  >(Prisma.sql`
+    SELECT
+      s.id,
+      s.name,
+      s.slug,
+      s.logo,
+      'OWNER'::text AS role,
+      s."createdAt" AS sort_at,
+      0 AS group_order
+    FROM "Store" s
+    WHERE s."ownerId" = ${userId}
+    UNION ALL
+    SELECT
+      st.id,
+      st.name,
+      st.slug,
+      st.logo,
+      sm.role::text AS role,
+      sm."joinedAt" AS sort_at,
+      1 AS group_order
+    FROM "StoreMember" sm
+    JOIN "Store" st ON st.id = sm."storeId"
+    WHERE sm."userId" = ${userId}
+    ORDER BY group_order ASC, sort_at ASC
+  `);
 
   const byId = new Map<string, UserStoreSummary>();
-
-  for (const store of owned) {
-    byId.set(store.id, { ...store, role: "OWNER" });
-  }
-
-  for (const membership of memberships) {
-    if (!byId.has(membership.store.id)) {
-      byId.set(membership.store.id, {
-        ...membership.store,
-        role: membership.role,
+  for (const row of rows) {
+    if (!byId.has(row.id)) {
+      byId.set(row.id, {
+        id: row.id,
+        name: row.name,
+        slug: row.slug,
+        logo: row.logo,
+        role: row.role,
       });
     }
   }
-
   return [...byId.values()];
-};
-
-const sumOrderRevenue = async (storeId: string, gte?: Date, lt?: Date) => {
-  const agg = await prisma.order.aggregate({
-    where: {
-      storeId,
-      status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-      ...(gte || lt
-        ? { createdAt: { ...(gte ? { gte } : {}), ...(lt ? { lt } : {}) } }
-        : {}),
-    },
-    _sum: { totalAmount: true },
-  });
-  return Number(agg._sum.totalAmount ?? 0);
 };
 
 export const getDashboardStats = async (
@@ -110,38 +119,62 @@ export const getDashboardStats = async (
   const last30 = daysAgo(30, now);
   const prev60 = daysAgo(60, now);
 
-  const [
-    revenueAll,
-    revenue30,
-    revenuePrev30,
-    ordersAll,
-    orders30,
-    ordersPrev30,
-    visitors30Rows,
-    visitorsPrev30Rows,
-  ] = await Promise.all([
-    sumOrderRevenue(storeId),
-    sumOrderRevenue(storeId, last30),
-    sumOrderRevenue(storeId, prev60, last30),
-    prisma.order.count({ where: { storeId } }),
-    prisma.order.count({ where: { storeId, createdAt: { gte: last30 } } }),
-    prisma.order.count({
-      where: { storeId, createdAt: { gte: prev60, lt: last30 } },
-    }),
-    prisma.storeAnalyticsEvent.findMany({
-      where: { storeId, createdAt: { gte: last30 } },
-      distinct: ["visitorId"],
-      select: { visitorId: true },
-    }),
-    prisma.storeAnalyticsEvent.findMany({
-      where: { storeId, createdAt: { gte: prev60, lt: last30 } },
-      distinct: ["visitorId"],
-      select: { visitorId: true },
-    }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      revenue_all: unknown;
+      revenue_30: unknown;
+      revenue_prev_30: unknown;
+      orders_all: number;
+      orders_30: number;
+      orders_prev_30: number;
+      visitors_30: number;
+      visitors_prev_30: number;
+    }>
+  >(Prisma.sql`
+    SELECT
+      COALESCE(SUM(o."totalAmount") FILTER (
+        WHERE o.status::text NOT IN ('CANCELLED', 'RETURNED')
+      ), 0) AS revenue_all,
+      COALESCE(SUM(o."totalAmount") FILTER (
+        WHERE o.status::text NOT IN ('CANCELLED', 'RETURNED')
+          AND o."createdAt" >= ${last30}
+      ), 0) AS revenue_30,
+      COALESCE(SUM(o."totalAmount") FILTER (
+        WHERE o.status::text NOT IN ('CANCELLED', 'RETURNED')
+          AND o."createdAt" >= ${prev60}
+          AND o."createdAt" < ${last30}
+      ), 0) AS revenue_prev_30,
+      count(*)::int AS orders_all,
+      count(*) FILTER (WHERE o."createdAt" >= ${last30})::int AS orders_30,
+      count(*) FILTER (
+        WHERE o."createdAt" >= ${prev60} AND o."createdAt" < ${last30}
+      )::int AS orders_prev_30,
+      (
+        SELECT count(DISTINCT e."visitorId")::int
+        FROM "StoreAnalyticsEvent" e
+        WHERE e."storeId" = ${storeId}
+          AND e."createdAt" >= ${last30}
+      ) AS visitors_30,
+      (
+        SELECT count(DISTINCT e."visitorId")::int
+        FROM "StoreAnalyticsEvent" e
+        WHERE e."storeId" = ${storeId}
+          AND e."createdAt" >= ${prev60}
+          AND e."createdAt" < ${last30}
+      ) AS visitors_prev_30
+    FROM "Order" o
+    WHERE o."storeId" = ${storeId}
+  `);
 
-  const visitors30 = visitors30Rows.length;
-  const visitorsPrev30 = visitorsPrev30Rows.length;
+  const row = rows[0];
+  const revenueAll = Number(row?.revenue_all ?? 0);
+  const revenue30 = Number(row?.revenue_30 ?? 0);
+  const revenuePrev30 = Number(row?.revenue_prev_30 ?? 0);
+  const ordersAll = row?.orders_all ?? 0;
+  const orders30 = row?.orders_30 ?? 0;
+  const ordersPrev30 = row?.orders_prev_30 ?? 0;
+  const visitors30 = row?.visitors_30 ?? 0;
+  const visitorsPrev30 = row?.visitors_prev_30 ?? 0;
 
   const conversion30 = visitors30 > 0 ? (orders30 / visitors30) * 100 : 0;
   const conversionPrev30 =
@@ -245,25 +278,34 @@ export const getRecentOrders = async (
   storeId: string,
   limit = 5,
 ): Promise<RecentOrder[]> => {
-  const orders = await prisma.order.findMany({
-    where: { storeId },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    select: {
-      orderNumber: true,
-      totalAmount: true,
-      status: true,
-      createdAt: true,
-      buyer: { select: { name: true } },
-    },
-  });
+  const orders = await prisma.$queryRaw<
+    Array<{
+      order_number: string;
+      total_amount: unknown;
+      status: string;
+      created_at: Date;
+      buyer_name: string | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      o."orderNumber" AS order_number,
+      o."totalAmount" AS total_amount,
+      o.status::text AS status,
+      o."createdAt" AS created_at,
+      u.name AS buyer_name
+    FROM "Order" o
+    LEFT JOIN "User" u ON u.id = o."buyerId"
+    WHERE o."storeId" = ${storeId}
+    ORDER BY o."createdAt" DESC
+    LIMIT ${limit}::int
+  `);
 
   return orders.map((order) => ({
-    id: order.orderNumber,
-    customer: order.buyer?.name ?? "Guest",
-    amount: round2(Number(order.totalAmount)),
+    id: order.order_number,
+    customer: order.buyer_name ?? "Guest",
+    amount: round2(Number(order.total_amount)),
     status: order.status,
-    createdAt: order.createdAt.toISOString(),
+    createdAt: order.created_at.toISOString(),
   }));
 };
 
@@ -281,22 +323,39 @@ export interface StoreHealth {
 export const getStoreHealth = async (
   storeId: string,
 ): Promise<StoreHealth> => {
-  const [store, orderCount, productCount] = await Promise.all([
-    prisma.store.findUnique({
-      where: { id: storeId },
-      select: {
-        editorState: true,
-        owner: { select: { isVerified: true } },
-      },
-    }),
-    prisma.order.count({ where: { storeId } }),
-    prisma.productGroup.count({ where: { storeId } }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      editor_state: string | null;
+      is_verified: boolean | null;
+      order_count: number;
+      product_count: number;
+    }>
+  >(Prisma.sql`
+    SELECT
+      s."editorState" AS editor_state,
+      u."isVerified" AS is_verified,
+      (
+        SELECT count(*)::int
+        FROM "Order" o
+        WHERE o."storeId" = s.id
+      ) AS order_count,
+      (
+        SELECT count(*)::int
+        FROM "ProductGroup" pg
+        WHERE pg."storeId" = s.id
+      ) AS product_count
+    FROM "Store" s
+    LEFT JOIN "User" u ON u.id = s."ownerId"
+    WHERE s.id = ${storeId}
+  `);
+  const store = rows[0];
+  const orderCount = store?.order_count ?? 0;
+  const productCount = store?.product_count ?? 0;
 
   const items: StoreHealthItem[] = [
     { label: "Products added", done: productCount > 0 },
-    { label: "Store verified", done: Boolean(store?.owner?.isVerified) },
-    { label: "Store customized", done: Boolean(store?.editorState) },
+    { label: "Store verified", done: Boolean(store?.is_verified) },
+    { label: "Store customized", done: Boolean(store?.editor_state) },
     { label: "Complete 10 orders", done: orderCount >= 10 },
   ];
 
@@ -330,73 +389,145 @@ export const getActivity = async (
 ): Promise<ActivityItem[]> => {
   const now = new Date();
 
-  const [orders, inventory, payouts, reviews] = await Promise.all([
-    prisma.order.findMany({
-      where: { storeId },
-      orderBy: { createdAt: "desc" },
-      take: 4,
-      select: { orderNumber: true, createdAt: true },
-    }),
-    prisma.inventory.findMany({
-      where: { productVariant: { productGroup: { storeId } } },
-      orderBy: { quantity: "asc" },
-      select: {
-        quantity: true,
-        lowStockThreshold: true,
-        productVariant: {
-          select: { name: true, updatedAt: true },
-        },
-      },
-    }),
-    prisma.payout.findMany({
-      where: { storeId, status: "PAID" },
-      orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
-      take: 2,
-      select: { amount: true, paidAt: true, createdAt: true },
-    }),
-    prisma.productReview.findMany({
-      where: { productGroup: { storeId } },
-      orderBy: { createdAt: "desc" },
-      take: 2,
-      select: {
-        rating: true,
-        createdAt: true,
-        productGroup: { select: { title: true } },
-      },
-    }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      orders:
+        | Array<{ orderNumber: string; createdAt: string }>
+        | null;
+      low_stock:
+        | Array<{
+            quantity: number;
+            name: string;
+            updatedAt: string | null;
+          }>
+        | null;
+      payouts:
+        | Array<{
+            amount: unknown;
+            paidAt: string | null;
+            createdAt: string;
+          }>
+        | null;
+      reviews:
+        | Array<{
+            rating: number;
+            createdAt: string;
+            title: string;
+          }>
+        | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'orderNumber', o."orderNumber",
+            'createdAt', o."createdAt"
+          )
+          ORDER BY o."createdAt" DESC
+        )
+        FROM (
+          SELECT "orderNumber", "createdAt"
+          FROM "Order"
+          WHERE "storeId" = ${storeId}
+          ORDER BY "createdAt" DESC
+          LIMIT 4
+        ) o
+      ), '[]'::json) AS orders,
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'quantity', q.quantity,
+            'name', q.name,
+            'updatedAt', q.updated_at
+          )
+          ORDER BY q.quantity ASC
+        )
+        FROM (
+          SELECT
+            i.quantity,
+            pv.name,
+            pv."updatedAt" AS updated_at
+          FROM "Inventory" i
+          JOIN "ProductVariant" pv ON pv.id = i."productVariantId"
+          JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+          WHERE pg."storeId" = ${storeId}
+            AND i.quantity <= i."lowStockThreshold"
+          ORDER BY i.quantity ASC
+          LIMIT 2
+        ) q
+      ), '[]'::json) AS low_stock,
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'amount', p.amount,
+            'paidAt', p."paidAt",
+            'createdAt', p."createdAt"
+          )
+          ORDER BY p."paidAt" DESC, p."createdAt" DESC
+        )
+        FROM (
+          SELECT amount, "paidAt", "createdAt"
+          FROM "Payout"
+          WHERE "storeId" = ${storeId}
+            AND status::text = 'PAID'
+          ORDER BY "paidAt" DESC, "createdAt" DESC
+          LIMIT 2
+        ) p
+      ), '[]'::json) AS payouts,
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'rating', r.rating,
+            'createdAt', r."createdAt",
+            'title', r.title
+          )
+          ORDER BY r."createdAt" DESC
+        )
+        FROM (
+          SELECT
+            pr.rating,
+            pr."createdAt",
+            pg.title
+          FROM "ProductReview" pr
+          JOIN "ProductGroup" pg ON pg.id = pr."productGroupId"
+          WHERE pg."storeId" = ${storeId}
+          ORDER BY pr."createdAt" DESC
+          LIMIT 2
+        ) r
+      ), '[]'::json) AS reviews
+  `);
 
+  const data = rows[0];
   const events: SortableActivity[] = [];
 
-  for (const order of orders) {
+  for (const order of data?.orders ?? []) {
+    const createdAt = new Date(order.createdAt);
     events.push({
       text: `New order ${order.orderNumber} received`,
-      time: relativeTime(order.createdAt, now),
+      time: relativeTime(createdAt, now),
       type: "order",
-      sortAt: order.createdAt,
+      sortAt: createdAt,
     });
   }
 
-  const lowStock = inventory
-    .filter((item) => item.quantity <= item.lowStockThreshold)
-    .sort((a, b) => a.quantity - b.quantity)
-    .slice(0, 2);
-
-  for (const item of lowStock) {
-    const at = item.productVariant.updatedAt ?? now;
+  for (const item of data?.low_stock ?? []) {
+    const at = item.updatedAt ? new Date(item.updatedAt) : now;
     events.push({
       text:
         item.quantity <= 0
-          ? `${item.productVariant.name} is out of stock`
-          : `${item.productVariant.name} low stock (${item.quantity} left)`,
+          ? `${item.name} is out of stock`
+          : `${item.name} low stock (${item.quantity} left)`,
       time: relativeTime(at, now),
       type: "alert",
       sortAt: at,
     });
   }
 
-  for (const payout of payouts) {
-    const at = payout.paidAt ?? payout.createdAt;
+  for (const payout of data?.payouts ?? []) {
+    const at = payout.paidAt
+      ? new Date(payout.paidAt)
+      : new Date(payout.createdAt);
     events.push({
       text: `Payout of ₹${round2(Number(payout.amount)).toLocaleString("en-IN")} processed`,
       time: relativeTime(at, now),
@@ -405,12 +536,13 @@ export const getActivity = async (
     });
   }
 
-  for (const review of reviews) {
+  for (const review of data?.reviews ?? []) {
+    const createdAt = new Date(review.createdAt);
     events.push({
-      text: `New review (${review.rating}★) on ${review.productGroup.title}`,
-      time: relativeTime(review.createdAt, now),
+      text: `New review (${review.rating}★) on ${review.title}`,
+      time: relativeTime(createdAt, now),
       type: "review",
-      sortAt: review.createdAt,
+      sortAt: createdAt,
     });
   }
 
@@ -613,58 +745,86 @@ export const getOrders = async (
     ...(status ? { status: status as never } : {}),
     ...(customerId ? { buyerId: customerId } : {}),
   };
+  const whereSql = Prisma.sql`
+    o."storeId" = ${storeId}
+    ${status ? Prisma.sql`AND o.status::text = ${status}` : Prisma.empty}
+    ${customerId ? Prisma.sql`AND o."buyerId" = ${customerId}` : Prisma.empty}
+  `;
 
-  const [orders, total] = await Promise.all([
-    prisma.order.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
-      select: {
-        orderNumber: true,
-        totalAmount: true,
-        status: true,
-        cancelledBy: true,
-        paymentStatus: true,
-        confirmedAt: true,
-        confirmedOnceAt: true,
-        cancelledAt: true,
-        createdAt: true,
-        buyer: { select: { name: true, email: true } },
-        _count: { select: { items: true } },
-        refunds: {
-          where: { orderItemId: { not: null } },
-          select: { status: true },
-        },
-      },
-    }),
+  const [rows, total] = await Promise.all([
+    prisma.$queryRaw<
+      Array<{
+        order_number: string;
+        total_amount: unknown;
+        status: string;
+        cancelled_by: string | null;
+        payment_status: string;
+        confirmed_at: Date | null;
+        confirmed_once_at: Date | null;
+        cancelled_at: Date | null;
+        created_at: Date;
+        buyer_name: string | null;
+        buyer_email: string | null;
+        item_count: number;
+        pending_refund_count: number;
+        refunded_item_count: number;
+      }>
+    >(Prisma.sql`
+      SELECT
+        o."orderNumber" AS order_number,
+        o."totalAmount" AS total_amount,
+        o.status::text AS status,
+        o."cancelledBy"::text AS cancelled_by,
+        o."paymentStatus"::text AS payment_status,
+        o."confirmedAt" AS confirmed_at,
+        o."confirmedOnceAt" AS confirmed_once_at,
+        o."cancelledAt" AS cancelled_at,
+        o."createdAt" AS created_at,
+        u.name AS buyer_name,
+        u.email AS buyer_email,
+        (SELECT count(*) FROM "OrderItem" oi WHERE oi."orderId" = o.id)::int AS item_count,
+        (SELECT count(*) FROM "Refund" r
+          WHERE r."orderId" = o.id
+            AND r."orderItemId" IS NOT NULL
+            AND r.status::text IN ('PENDING', 'PROCESSING'))::int AS pending_refund_count,
+        (SELECT count(*) FROM "Refund" r
+          WHERE r."orderId" = o.id
+            AND r."orderItemId" IS NOT NULL
+            AND r.status::text = 'SUCCESS')::int AS refunded_item_count
+      FROM "Order" o
+      LEFT JOIN "User" u ON u.id = o."buyerId"
+      WHERE ${whereSql}
+      ORDER BY o."createdAt" DESC, o.id DESC
+      LIMIT ${limit}::int OFFSET ${(page - 1) * limit}::int
+    `),
     prisma.order.count({ where }),
   ]);
 
   return {
-    orders: orders.map((order) => {
-      const pendingRefundCount = order.refunds.filter(
-        (refund) =>
-          refund.status === "PENDING" || refund.status === "PROCESSING",
-      ).length;
-      const refundedItemCount = order.refunds.filter(
-        (refund) => refund.status === "SUCCESS",
-      ).length;
+    orders: rows.map((row) => {
+      const pendingRefundCount = row.pending_refund_count;
+      const refundedItemCount = row.refunded_item_count;
 
       return {
-        id: order.orderNumber,
-        customer: order.buyer?.name ?? "Guest",
-        email: order.buyer?.email ?? null,
-        items: order._count.items,
-        amount: round2(Number(order.totalAmount)),
-        status: order.status,
+        id: row.order_number,
+        customer: row.buyer_name ?? "Guest",
+        email: row.buyer_email ?? null,
+        items: row.item_count,
+        amount: round2(Number(row.total_amount)),
+        status: row.status,
         cancelledBy:
-          order.cancelledBy === "SELLER" || order.cancelledBy === "BUYER"
-            ? order.cancelledBy
+          row.cancelled_by === "SELLER" || row.cancelled_by === "BUYER"
+            ? row.cancelled_by
             : null,
-        paymentStatus: order.paymentStatus,
-        createdAt: order.createdAt.toISOString(),
-        actions: deriveActions(order),
+        paymentStatus: row.payment_status,
+        createdAt: row.created_at.toISOString(),
+        actions: deriveActions({
+          status: row.status,
+          paymentStatus: row.payment_status,
+          confirmedAt: row.confirmed_at,
+          confirmedOnceAt: row.confirmed_once_at,
+          cancelledAt: row.cancelled_at,
+        }),
         itemRefundState:
           pendingRefundCount > 0
             ? ("PENDING" as const)
@@ -1181,27 +1341,43 @@ export const deliverOrder = async (
 export const getOrderMetrics = async (
   storeId: string,
 ): Promise<OrderMetrics> => {
-  const grouped = await prisma.order.groupBy({
-    by: ["status"],
-    where: { storeId },
-    _count: { _all: true },
-  });
+  const rows = await prisma.$queryRaw<
+    Array<{
+      total: number;
+      pending: number;
+      processing: number;
+      shipped: number;
+      delivered: number;
+      cancelled: number;
+      returned: number;
+      new_orders: number;
+    }>
+  >(Prisma.sql`
+    SELECT
+      count(*)::int AS total,
+      count(*) FILTER (WHERE status::text = 'PENDING')::int AS pending,
+      count(*) FILTER (WHERE status::text = 'PROCESSING')::int AS processing,
+      count(*) FILTER (WHERE status::text = 'SHIPPED')::int AS shipped,
+      count(*) FILTER (WHERE status::text = 'DELIVERED')::int AS delivered,
+      count(*) FILTER (WHERE status::text = 'CANCELLED')::int AS cancelled,
+      count(*) FILTER (WHERE status::text = 'RETURNED')::int AS returned,
+      count(*) FILTER (
+        WHERE status::text = 'PENDING' AND "paymentStatus"::text = 'PAID'
+      )::int AS new_orders
+    FROM "Order"
+    WHERE "storeId" = ${storeId}
+  `);
 
-  const counts = Object.fromEntries(
-    grouped.map((row) => [row.status, row._count._all]),
-  ) as Partial<Record<string, number>>;
-
-  const pick = (status: string): number => counts[status] ?? 0;
-
+  const row = rows[0];
   return {
-    total: grouped.reduce((sum, row) => sum + row._count._all, 0),
-    pending: pick("PENDING"),
-    processing: pick("PROCESSING"),
-    shipped: pick("SHIPPED"),
-    delivered: pick("DELIVERED"),
-    cancelled: pick("CANCELLED"),
-    returned: pick("RETURNED"),
-    newOrders: await getOrderCounts(storeId).then((c) => c.newOrders),
+    total: row?.total ?? 0,
+    pending: row?.pending ?? 0,
+    processing: row?.processing ?? 0,
+    shipped: row?.shipped ?? 0,
+    delivered: row?.delivered ?? 0,
+    cancelled: row?.cancelled ?? 0,
+    returned: row?.returned ?? 0,
+    newOrders: row?.new_orders ?? 0,
   };
 };
 
@@ -1279,110 +1455,120 @@ export interface CustomerMetrics {
   grossRevenue: number;
 }
 
-const orderSearchWhere = (
-  storeId: string,
-  search?: string,
-): Prisma.OrderWhereInput => {
-  const term = search?.trim();
-  return {
-    storeId,
-    ...(term
-      ? {
-          buyer: {
-            OR: [
-              { name: { contains: term, mode: "insensitive" } },
-              { email: { contains: term, mode: "insensitive" } },
-              { phone: { contains: term } },
-            ],
-          },
-        }
-      : {}),
-  };
-};
-
 export const getCustomers = async (
   storeId: string,
   options: { page: number; limit: number; search?: string },
 ): Promise<PaginatedCustomers> => {
   const { page, limit, search } = options;
-  const where = orderSearchWhere(storeId, search);
+  const term = search?.trim();
 
-  const [groups, allGroups] = await Promise.all([
-    prisma.order.groupBy({
-      by: ["buyerId"],
-      where,
-      orderBy: { _max: { createdAt: "desc" } },
-      skip: (page - 1) * limit,
-      take: limit,
-      _count: { _all: true },
-      _sum: { totalAmount: true },
-      _max: { createdAt: true },
-    }),
-    prisma.order.groupBy({ by: ["buyerId"], where }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      total: number;
+      id: string | null;
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+      avatar: string | null;
+      joined_at: Date | null;
+      orders: number | null;
+      returns: number | null;
+      gross_spent: unknown;
+      net_spent: unknown;
+      last_order_at: Date | null;
+    }>
+  >(Prisma.sql`
+    WITH filtered_orders AS (
+      SELECT
+        o."buyerId" AS buyer_id,
+        o."totalAmount" AS total_amount,
+        o.status::text AS status,
+        o."paymentStatus"::text AS payment_status,
+        o."createdAt" AS created_at
+      FROM "Order" o
+      JOIN "User" u ON u.id = o."buyerId"
+      WHERE o."storeId" = ${storeId}
+      ${
+        term
+          ? Prisma.sql`AND (
+              strpos(lower(u.name), lower(${term})) > 0
+              OR strpos(lower(u.email), lower(${term})) > 0
+              OR strpos(COALESCE(u.phone, ''), ${term}) > 0
+            )`
+          : Prisma.empty
+      }
+    ),
+    grouped AS (
+      SELECT
+        buyer_id,
+        count(*)::int AS orders,
+        COALESCE(SUM(total_amount), 0) AS gross_spent,
+        COALESCE(SUM(CASE
+          WHEN status NOT IN ('CANCELLED', 'RETURNED')
+            AND payment_status <> 'REFUNDED'
+          THEN total_amount
+          ELSE 0
+        END), 0) AS net_spent,
+        MAX(created_at) AS last_order_at
+      FROM filtered_orders
+      GROUP BY buyer_id
+    ),
+    total_counts AS (
+      SELECT count(*)::int AS total FROM grouped
+    ),
+    page_rows AS (
+      SELECT *
+      FROM grouped
+      ORDER BY last_order_at DESC, buyer_id ASC
+      LIMIT ${limit}::int OFFSET ${(page - 1) * limit}::int
+    ),
+    return_counts AS (
+      SELECT o."buyerId" AS buyer_id, count(r.id)::int AS returns
+      FROM "Order" o
+      JOIN "Refund" r ON r."orderId" = o.id
+      WHERE o."storeId" = ${storeId}
+        AND o."buyerId" IN (SELECT buyer_id FROM page_rows)
+      GROUP BY o."buyerId"
+    ),
+    results AS (
+      SELECT
+        p.buyer_id AS id,
+        u.name,
+        u.email,
+        u.phone,
+        u.avatar,
+        u."createdAt" AS joined_at,
+        p.orders,
+        COALESCE(rc.returns, 0)::int AS returns,
+        p.gross_spent,
+        p.net_spent,
+        p.last_order_at
+      FROM page_rows p
+      JOIN "User" u ON u.id = p.buyer_id
+      LEFT JOIN return_counts rc ON rc.buyer_id = p.buyer_id
+    )
+    SELECT tc.total, r.*
+    FROM total_counts tc
+    LEFT JOIN results r ON true
+    ORDER BY r.last_order_at DESC NULLS LAST, r.id ASC NULLS LAST
+  `);
 
-  const total = allGroups.length;
-  const buyerIds = groups.map((group) => group.buyerId);
-
-  const [users, netGroups, returnGroups] = await Promise.all([
-    prisma.user.findMany({
-      where: { id: { in: buyerIds } },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        avatar: true,
-        createdAt: true,
-      },
-    }),
-    prisma.order.groupBy({
-      by: ["buyerId"],
-      where: {
-        storeId,
-        buyerId: { in: buyerIds },
-        status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-        paymentStatus: { not: "REFUNDED" },
-      },
-      _sum: { totalAmount: true },
-    }),
-    prisma.order.findMany({
-      where: { storeId, buyerId: { in: buyerIds } },
-      select: {
-        buyerId: true,
-        _count: { select: { refunds: true } },
-      },
-    }),
-  ]);
-
-  const userById = new Map(users.map((user) => [user.id, user]));
-  const netById = new Map(
-    netGroups.map((group) => [group.buyerId, Number(group._sum.totalAmount ?? 0)]),
-  );
-  const returnsById = new Map<string, number>();
-  for (const order of returnGroups) {
-    returnsById.set(
-      order.buyerId,
-      (returnsById.get(order.buyerId) ?? 0) + order._count.refunds,
-    );
-  }
-
-  const customers = groups.flatMap((group) => {
-    const user = userById.get(group.buyerId);
-    if (!user) return [];
+  const total = rows[0]?.total ?? 0;
+  const customers = rows.flatMap((row) => {
+    if (!row.id || !row.joined_at) return [];
     return [
       {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        avatar: user.avatar,
-        joinedAt: user.createdAt.toISOString(),
-        orders: group._count._all,
-        returns: returnsById.get(group.buyerId) ?? 0,
-        grossSpent: round2(Number(group._sum.totalAmount ?? 0)),
-        netSpent: round2(netById.get(group.buyerId) ?? 0),
-        lastOrderAt: (group._max.createdAt ?? user.createdAt).toISOString(),
+        id: row.id,
+        name: row.name ?? "Guest",
+        email: row.email ?? "",
+        phone: row.phone,
+        avatar: row.avatar,
+        joinedAt: row.joined_at.toISOString(),
+        orders: row.orders ?? 0,
+        returns: row.returns ?? 0,
+        grossSpent: round2(Number(row.gross_spent ?? 0)),
+        netSpent: round2(Number(row.net_spent ?? 0)),
+        lastOrderAt: (row.last_order_at ?? row.joined_at).toISOString(),
       } satisfies CustomerListItem,
     ];
   });
@@ -1504,33 +1690,38 @@ export const getCustomerDetail = async (
 export const getCustomerMetrics = async (
   storeId: string,
 ): Promise<CustomerMetrics> => {
-  const groups = await prisma.order.groupBy({
-    by: ["buyerId"],
-    where: { storeId },
-    _count: { _all: true },
-    _sum: { totalAmount: true },
-    _min: { createdAt: true },
-  });
-
   const thirtyDaysAgo = daysAgo(30);
 
-  let newThisMonth = 0;
-  let repeat = 0;
-  let grossRevenue = 0;
-
-  for (const group of groups) {
-    if (group._count._all > 1) repeat += 1;
-    if (group._min.createdAt && group._min.createdAt >= thirtyDaysAgo) {
-      newThisMonth += 1;
-    }
-    grossRevenue += Number(group._sum.totalAmount ?? 0);
-  }
+  const [metrics] = await prisma.$queryRaw<
+    Array<{
+      total: number;
+      new_this_month: number;
+      repeat: number;
+      gross_revenue: unknown;
+    }>
+  >(Prisma.sql`
+    SELECT
+      count(*)::int AS total,
+      count(*) FILTER (WHERE first_order_at >= ${thirtyDaysAgo})::int AS new_this_month,
+      count(*) FILTER (WHERE orders > 1)::int AS repeat,
+      COALESCE(SUM(gross), 0) AS gross_revenue
+    FROM (
+      SELECT
+        "buyerId",
+        count(*)::int AS orders,
+        SUM("totalAmount") AS gross,
+        MIN("createdAt") AS first_order_at
+      FROM "Order"
+      WHERE "storeId" = ${storeId}
+      GROUP BY "buyerId"
+    ) grouped
+  `);
 
   return {
-    total: groups.length,
-    newThisMonth,
-    repeat,
-    grossRevenue: round2(grossRevenue),
+    total: metrics?.total ?? 0,
+    newThisMonth: metrics?.new_this_month ?? 0,
+    repeat: metrics?.repeat ?? 0,
+    grossRevenue: round2(Number(metrics?.gross_revenue ?? 0)),
   };
 };
 
@@ -1552,15 +1743,6 @@ export interface AnalyticsMetric {
   value: number;
   /** Percentage change vs the previous equal-length period; null for all-time. */
   change: number | null;
-}
-
-export interface AnalyticsRange {
-  start: Date;
-  endExclusive: Date;
-  days: number;
-  isAllTime: boolean;
-  prevStart: Date | null;
-  prevEnd: Date | null;
 }
 
 export type AnalyticsGranularity = "day" | "week" | "month";
@@ -1924,54 +2106,17 @@ const formatMonthLabel = (d: Date): string =>
   `${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
 /**
- * Resolves the effective query window. When no explicit bounds are supplied,
- * the range spans from the store's earliest activity to the end of today.
+ * Resolves the effective query window against the store's verification
+ * timestamp and rolling one-year cap.
  */
 export const resolveAnalyticsRange = async (
   storeId: string,
   start?: Date | null,
   endExclusive?: Date | null,
-): Promise<AnalyticsRange> => {
-  if (start && endExclusive) {
-    const days = Math.max(
-      1,
-      Math.round((endExclusive.getTime() - start.getTime()) / DAY_MS),
-    );
-    return {
-      start,
-      endExclusive,
-      days,
-      isAllTime: false,
-      prevStart: new Date(start.getTime() - days * DAY_MS),
-      prevEnd: start,
-    };
-  }
+): Promise<AnalyticsRange> =>
+  resolveStoreAnalyticsRange(storeId, start, endExclusive);
 
-  const [orderAgg, eventAgg] = await Promise.all([
-    prisma.order.aggregate({ where: { storeId }, _min: { createdAt: true } }),
-    prisma.storeAnalyticsEvent.aggregate({
-      where: { storeId },
-      _min: { createdAt: true },
-    }),
-  ]);
-
-  const earliest = orderAgg._min.createdAt ?? eventAgg._min.createdAt ?? new Date();
-  const rangeStart = istDayStart(earliest);
-  const rangeEnd = istDayAfter(new Date());
-  const days = Math.max(
-    1,
-    Math.round((rangeEnd.getTime() - rangeStart.getTime()) / DAY_MS),
-  );
-
-  return {
-    start: rangeStart,
-    endExclusive: rangeEnd,
-    days,
-    isAllTime: true,
-    prevStart: null,
-    prevEnd: null,
-  };
-};
+export { getAnalyticsWindow };
 
 const serializeRange = (range: AnalyticsRange): RangeMeta => ({
   start: range.start.toISOString(),
@@ -2368,25 +2513,37 @@ const buildProductRows = async (
 
   if (ranked.length === 0) return [];
 
-  const groups = await prisma.productGroup.findMany({
-    where: { storeId, id: { in: ranked.map((row) => row.productGroupId) } },
-    select: {
-      id: true,
-      title: true,
-      brand: true,
-      variants: {
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        take: 1,
-        select: {
-          images: {
-            orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
-            take: 1,
-            select: { url: true },
-          },
-        },
-      },
-    },
-  });
+  const groups = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      title: string;
+      brand: string;
+      image: string | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      pg.id,
+      pg.title,
+      pg.brand,
+      cover.url AS image
+    FROM "ProductGroup" pg
+    LEFT JOIN LATERAL (
+      SELECT img.url
+      FROM "ProductVariant" pv
+      JOIN "ProductImage" img ON img."productVariantId" = pv.id
+      WHERE pv.id = (
+        SELECT first_variant.id
+        FROM "ProductVariant" first_variant
+        WHERE first_variant."productGroupId" = pg.id
+        ORDER BY first_variant."createdAt" ASC, first_variant.id ASC
+        LIMIT 1
+      )
+      ORDER BY img."isCover" DESC, img."createdAt" ASC
+      LIMIT 1
+    ) cover ON true
+    WHERE pg."storeId" = ${storeId}
+      AND pg.id IN (${Prisma.join(ranked.map((row) => row.productGroupId))})
+  `);
 
   const groupMap = new Map(groups.map((group) => [group.id, group]));
 
@@ -2396,7 +2553,7 @@ const buildProductRows = async (
       ...row,
       title: group?.title ?? "Product",
       brand: group?.brand ?? "",
-      image: group?.variants[0]?.images[0]?.url ?? null,
+      image: group?.image ?? null,
     };
   });
 };
@@ -2442,51 +2599,55 @@ const buildStorefrontTrend = (
 };
 
 const computeOverviewWindow = async (storeId: string, gte: Date, lt: Date) => {
-  const [orders, unitsAgg] = await Promise.all([
-    prisma.order.findMany({
-      where: { storeId, createdAt: { gte, lt } },
-      select: { status: true, totalAmount: true, buyerId: true },
-    }),
-    prisma.orderItem.aggregate({
-      where: {
-        order: {
-          storeId,
-          createdAt: { gte, lt },
-          status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-        },
-      },
-      _sum: { quantity: true },
-    }),
-  ]);
+  const [row] = await prisma.$queryRaw<
+    Array<{
+      revenue: unknown;
+      orders: number;
+      valid_orders: number;
+      cancelled: number;
+      customers: number;
+      units_sold: number;
+    }>
+  >(Prisma.sql`
+    SELECT
+      COALESCE(SUM(o."totalAmount") FILTER (
+        WHERE o.status::text NOT IN ('CANCELLED', 'RETURNED')
+      ), 0) AS revenue,
+      count(*)::int AS orders,
+      count(*) FILTER (
+        WHERE o.status::text NOT IN ('CANCELLED', 'RETURNED')
+      )::int AS valid_orders,
+      count(*) FILTER (
+        WHERE o.status::text IN ('CANCELLED', 'RETURNED')
+      )::int AS cancelled,
+      count(DISTINCT o."buyerId")::int AS customers,
+      COALESCE((
+        SELECT SUM(oi.quantity)
+        FROM "OrderItem" oi
+        JOIN "Order" o2 ON o2.id = oi."orderId"
+        WHERE o2."storeId" = ${storeId}
+          AND o2."createdAt" >= ${gte}
+          AND o2."createdAt" < ${lt}
+          AND o2.status::text NOT IN ('CANCELLED', 'RETURNED')
+      ), 0)::int AS units_sold
+    FROM "Order" o
+    WHERE o."storeId" = ${storeId}
+      AND o."createdAt" >= ${gte}
+      AND o."createdAt" < ${lt}
+  `);
 
-  let revenue = 0;
-  let validOrders = 0;
-  let cancelled = 0;
-  const buyers = new Set<string>();
-
-  for (const order of orders) {
-    buyers.add(order.buyerId);
-    if (
-      order.status === "CANCELLED" ||
-      order.status === "RETURNED"
-    ) {
-      cancelled += 1;
-    } else {
-      revenue += Number(order.totalAmount);
-      validOrders += 1;
-    }
-  }
-
-  const ordersCount = orders.length;
+  const revenue = Number(row?.revenue ?? 0);
+  const ordersCount = row?.orders ?? 0;
+  const validOrders = row?.valid_orders ?? 0;
 
   return {
     revenue: round2(revenue),
     orders: ordersCount,
     averageOrderValue: validOrders > 0 ? round2(revenue / validOrders) : 0,
-    unitsSold: unitsAgg._sum.quantity ?? 0,
-    customers: buyers.size,
+    unitsSold: row?.units_sold ?? 0,
+    customers: row?.customers ?? 0,
     cancellationRate:
-      ordersCount > 0 ? round2((cancelled / ordersCount) * 100) : 0,
+      ordersCount > 0 ? round2(((row?.cancelled ?? 0) / ordersCount) * 100) : 0,
   };
 };
 
@@ -2496,16 +2657,12 @@ export const getAnalyticsOverview = async (
   endExclusive?: Date | null,
 ): Promise<AnalyticsOverview> => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
-  const current = await computeOverviewWindow(
-    storeId,
-    range.start,
-    range.endExclusive,
-  );
-
-  const previous =
+  const [current, previous] = await Promise.all([
+    computeOverviewWindow(storeId, range.start, range.endExclusive),
     range.prevStart && range.prevEnd
-      ? await computeOverviewWindow(storeId, range.prevStart, range.prevEnd)
-      : null;
+      ? computeOverviewWindow(storeId, range.prevStart, range.prevEnd)
+      : Promise.resolve(null),
+  ]);
 
   const metric = (key: keyof typeof current): AnalyticsMetric => ({
     value: current[key],
@@ -2664,68 +2821,52 @@ export const getAnalyticsTopProducts = async (
 ): Promise<AnalyticsTopProducts> => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
 
-  const grouped = await prisma.orderItem.groupBy({
-    by: ["variantId"],
-    where: {
-      variantId: { not: null },
-      order: {
-        storeId,
-        createdAt: { gte: range.start, lt: range.endExclusive },
-        status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-      },
-    },
-    _sum: { quantity: true, total: true },
-  });
+  const rows = await prisma.$queryRaw<
+    Array<{
+      product_group_id: string;
+      title: string;
+      brand: string;
+      image: string | null;
+      units_sold: number;
+      revenue: unknown;
+    }>
+  >(Prisma.sql`
+    SELECT
+      pg.id AS product_group_id,
+      pg.title,
+      pg.brand,
+      (
+        SELECT img.url
+        FROM "ProductImage" img
+        JOIN "ProductVariant" pv ON pv.id = img."productVariantId"
+        WHERE pv."productGroupId" = pg.id
+        ORDER BY img."isCover" DESC, img."createdAt" ASC
+        LIMIT 1
+      ) AS image,
+      SUM(oi.quantity)::int AS units_sold,
+      SUM(oi.total) AS revenue
+    FROM "OrderItem" oi
+    JOIN "Order" o ON o.id = oi."orderId"
+    JOIN "ProductVariant" pv ON pv.id = oi."variantId"
+    JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+    WHERE o."storeId" = ${storeId}
+      AND o."createdAt" >= ${range.start}
+      AND o."createdAt" < ${range.endExclusive}
+      AND o.status::text NOT IN ('CANCELLED', 'RETURNED')
+      AND oi."variantId" IS NOT NULL
+    GROUP BY pg.id, pg.title, pg.brand
+    ORDER BY SUM(oi.total) DESC
+    LIMIT ${limit}::int
+  `);
 
-  const variantIds = grouped
-    .map((row) => row.variantId)
-    .filter((id): id is string => Boolean(id));
-
-  const variants = variantIds.length
-    ? await prisma.productVariant.findMany({
-        where: { id: { in: variantIds } },
-        select: {
-          id: true,
-          productGroup: { select: { id: true, title: true, brand: true } },
-          images: { select: { url: true, isCover: true } },
-        },
-      })
-    : [];
-
-  const variantMap = new Map(variants.map((v) => [v.id, v]));
-  const byProduct = new Map<string, TopProduct>();
-
-  for (const row of grouped) {
-    if (!row.variantId) continue;
-    const variant = variantMap.get(row.variantId);
-    if (!variant) continue;
-
-    const productId = variant.productGroup.id;
-    const units = row._sum.quantity ?? 0;
-    const revenue = Number(row._sum.total ?? 0);
-    const existing = byProduct.get(productId);
-
-    if (existing) {
-      existing.unitsSold += units;
-      existing.revenue += revenue;
-    } else {
-      const cover =
-        variant.images.find((image) => image.isCover) ?? variant.images[0];
-      byProduct.set(productId, {
-        productGroupId: productId,
-        title: variant.productGroup.title,
-        brand: variant.productGroup.brand,
-        image: cover?.url ?? null,
-        unitsSold: units,
-        revenue,
-      });
-    }
-  }
-
-  const products = [...byProduct.values()]
-    .map((product) => ({ ...product, revenue: round2(product.revenue) }))
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, limit);
+  const products: TopProduct[] = rows.map((row) => ({
+    productGroupId: row.product_group_id,
+    title: row.title,
+    brand: row.brand,
+    image: row.image ?? null,
+    unitsSold: row.units_sold,
+    revenue: round2(Number(row.revenue ?? 0)),
+  }));
 
   return { range: serializeRange(range), products };
 };
@@ -2750,95 +2891,115 @@ const computeProductWindow = async (
   sales: Map<string, { unitsSold: number; revenue: number }>;
   engagement: Map<string, ProductAccumulator>;
 }> => {
-  const [validOrders, grouped, productEvents] = await Promise.all([
-    prisma.order.count({
-      where: {
-        storeId,
-        createdAt: { gte, lt },
-        status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-      },
-    }),
-    prisma.orderItem.groupBy({
-      by: ["variantId"],
-      where: {
-        variantId: { not: null },
-        order: {
-          storeId,
-          createdAt: { gte, lt },
-          status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-        },
-      },
-      _sum: { quantity: true, total: true },
-    }),
-    prisma.storeAnalyticsEvent.findMany({
-      where: {
-        storeId,
-        createdAt: { gte, lt },
-        type: { in: ["PRODUCT_VIEW", "PRODUCT_CLICK"] },
-      },
-      select: {
-        type: true,
-        visitorId: true,
-        productGroupId: true,
-      },
-    }),
+  const [salesRows, eventRows] = await Promise.all([
+    prisma.$queryRaw<
+      Array<{
+        valid_orders: number;
+        sales:
+          | Array<{
+              product_group_id: string;
+              units_sold: number;
+              revenue: unknown;
+            }>
+          | null;
+      }>
+    >(Prisma.sql`
+      SELECT
+        (
+          SELECT count(*)::int
+          FROM "Order" o
+          WHERE o."storeId" = ${storeId}
+            AND o."createdAt" >= ${gte}
+            AND o."createdAt" < ${lt}
+            AND o.status::text NOT IN ('CANCELLED', 'RETURNED')
+        ) AS valid_orders,
+        COALESCE((
+          SELECT json_agg(s)
+          FROM (
+            SELECT
+              pv."productGroupId" AS product_group_id,
+              SUM(oi.quantity)::int AS units_sold,
+              SUM(oi.total) AS revenue
+            FROM "OrderItem" oi
+            JOIN "Order" o ON o.id = oi."orderId"
+            JOIN "ProductVariant" pv ON pv.id = oi."variantId"
+            WHERE o."storeId" = ${storeId}
+              AND o."createdAt" >= ${gte}
+              AND o."createdAt" < ${lt}
+              AND o.status::text NOT IN ('CANCELLED', 'RETURNED')
+              AND oi."variantId" IS NOT NULL
+            GROUP BY pv."productGroupId"
+          ) s
+        ), '[]'::json) AS sales
+    `),
+    prisma.$queryRaw<
+      Array<{
+        product_views: number;
+        product_clicks: number;
+        clicked_visitors: number;
+        groups:
+          | Array<{
+              product_group_id: string;
+              product_views: number;
+              product_clicks: number;
+              clicked_visitors: string[] | null;
+            }>
+          | null;
+      }>
+    >(Prisma.sql`
+      SELECT
+        count(*) FILTER (WHERE e.type::text = 'PRODUCT_VIEW')::int AS product_views,
+        count(*) FILTER (WHERE e.type::text = 'PRODUCT_CLICK')::int AS product_clicks,
+        count(DISTINCT e."visitorId") FILTER (
+          WHERE e.type::text = 'PRODUCT_CLICK'
+        )::int AS clicked_visitors,
+        COALESCE((
+          SELECT json_agg(g)
+          FROM (
+            SELECT
+              e."productGroupId" AS product_group_id,
+              count(*) FILTER (WHERE e.type::text = 'PRODUCT_VIEW')::int AS product_views,
+              count(*) FILTER (WHERE e.type::text = 'PRODUCT_CLICK')::int AS product_clicks,
+              json_agg(DISTINCT e."visitorId") FILTER (
+                WHERE e.type::text = 'PRODUCT_CLICK'
+              ) AS clicked_visitors
+            FROM "StoreAnalyticsEvent" e
+            WHERE e."storeId" = ${storeId}
+              AND e."createdAt" >= ${gte}
+              AND e."createdAt" < ${lt}
+              AND e.type::text IN ('PRODUCT_VIEW', 'PRODUCT_CLICK')
+              AND e."productGroupId" IS NOT NULL
+            GROUP BY e."productGroupId"
+          ) g
+        ), '[]'::json) AS groups
+      FROM "StoreAnalyticsEvent" e
+      WHERE e."storeId" = ${storeId}
+        AND e."createdAt" >= ${gte}
+        AND e."createdAt" < ${lt}
+        AND e.type::text IN ('PRODUCT_VIEW', 'PRODUCT_CLICK')
+    `),
   ]);
 
-  const variantIds = grouped
-    .map((row) => row.variantId)
-    .filter((id): id is string => Boolean(id));
-
-  const variants = variantIds.length
-    ? await prisma.productVariant.findMany({
-        where: { id: { in: variantIds } },
-        select: { id: true, productGroupId: true },
-      })
-    : [];
-
-  const variantGroupMap = new Map(
-    variants.map((variant) => [variant.id, variant.productGroupId]),
-  );
+  const salesSummary = salesRows[0];
   const sales = new Map<string, { unitsSold: number; revenue: number }>();
-
-  for (const row of grouped) {
-    if (!row.variantId) continue;
-    const productGroupId = variantGroupMap.get(row.variantId);
-    if (!productGroupId) continue;
-
-    const entry = sales.get(productGroupId) ?? { unitsSold: 0, revenue: 0 };
-    entry.unitsSold += row._sum.quantity ?? 0;
-    entry.revenue += Number(row._sum.total ?? 0);
-    sales.set(productGroupId, entry);
+  for (const row of salesSummary?.sales ?? []) {
+    sales.set(row.product_group_id, {
+      unitsSold: row.units_sold ?? 0,
+      revenue: Number(row.revenue ?? 0),
+    });
   }
 
+  const eventSummary = eventRows[0];
   const engagement = new Map<string, ProductAccumulator>();
-  const clickedVisitorIds = new Set<string>();
-  let productViews = 0;
-  let productClicks = 0;
-
-  for (const event of productEvents) {
-    if (event.type === "PRODUCT_VIEW") {
-      productViews += 1;
-    } else {
-      productClicks += 1;
-      clickedVisitorIds.add(event.visitorId);
-    }
-
-    if (!event.productGroupId) continue;
-    const product = engagement.get(event.productGroupId) ?? {
-      productViews: 0,
-      productClicks: 0,
-      clickedVisitorIds: new Set<string>(),
-    };
-    if (event.type === "PRODUCT_VIEW") {
-      product.productViews += 1;
-    } else {
-      product.productClicks += 1;
-      product.clickedVisitorIds.add(event.visitorId);
-    }
-    engagement.set(event.productGroupId, product);
+  for (const group of eventSummary?.groups ?? []) {
+    engagement.set(group.product_group_id, {
+      productViews: group.product_views ?? 0,
+      productClicks: group.product_clicks ?? 0,
+      clickedVisitorIds: new Set(group.clicked_visitors ?? []),
+    });
   }
 
+  const validOrders = salesSummary?.valid_orders ?? 0;
   const unitsSold = [...sales.values()].reduce(
     (sum, entry) => sum + entry.unitsSold,
     0,
@@ -2850,6 +3011,8 @@ const computeProductWindow = async (
   const productsSold = [...sales.values()].filter(
     (entry) => entry.unitsSold > 0,
   ).length;
+  const productViews = eventSummary?.product_views ?? 0;
+  const productClicks = eventSummary?.product_clicks ?? 0;
 
   return {
     metrics: {
@@ -2860,7 +3023,7 @@ const computeProductWindow = async (
         validOrders > 0 ? round2(unitsSold / validOrders) : 0,
       productViews,
       productClicks,
-      clickedVisitors: clickedVisitorIds.size,
+      clickedVisitors: eventSummary?.clicked_visitors ?? 0,
       viewToClickRate:
         productViews > 0 ? round2((productClicks / productViews) * 100) : 0,
     },
@@ -2890,32 +3053,45 @@ export const getAnalyticsProductSummary = async (
   ]);
 
   const productGroups = productIds.size
-    ? await prisma.productGroup.findMany({
-        where: { id: { in: [...productIds] }, storeId },
-        select: {
-          id: true,
-          title: true,
-          brand: true,
-          category: { select: { name: true } },
-          variants: {
-            select: { images: { select: { url: true, isCover: true } } },
-          },
-        },
-      })
+    ? await prisma.$queryRaw<
+        Array<{
+          id: string;
+          title: string;
+          brand: string;
+          category: string;
+          image: string | null;
+        }>
+      >(Prisma.sql`
+        SELECT
+          pg.id,
+          pg.title,
+          pg.brand,
+          cat.name AS category,
+          (
+            SELECT img.url
+            FROM "ProductImage" img
+            JOIN "ProductVariant" pv ON pv.id = img."productVariantId"
+            WHERE pv."productGroupId" = pg.id
+            ORDER BY img."isCover" DESC, img."createdAt" ASC
+            LIMIT 1
+          ) AS image
+        FROM "ProductGroup" pg
+        JOIN "Category" cat ON cat.id = pg."categoryId"
+        WHERE pg."storeId" = ${storeId}
+          AND pg.id IN (${Prisma.join([...productIds])})
+      `)
     : [];
 
   const rows: ProductAnalyticsRow[] = productGroups.map((group) => {
     const sale = current.sales.get(group.id);
     const engagement = current.engagement.get(group.id);
-    const images = group.variants.flatMap((variant) => variant.images);
-    const cover = images.find((image) => image.isCover) ?? images[0];
 
     return {
       productGroupId: group.id,
       title: group.title,
       brand: group.brand,
-      category: group.category.name,
-      image: cover?.url ?? null,
+      category: group.category,
+      image: group.image ?? null,
       unitsSold: sale?.unitsSold ?? 0,
       revenue: round2(sale?.revenue ?? 0),
       productViews: engagement?.productViews ?? 0,
@@ -3001,125 +3177,131 @@ export const getAnalyticsProductClicksViews = async (
     options.endExclusive,
   );
 
-  const where: Prisma.ProductGroupWhereInput = {
-    storeId,
-    ...(search
-      ? {
-          OR: [
-            { title: { contains: search, mode: "insensitive" } },
-            { brand: { contains: search, mode: "insensitive" } },
-            {
-              category: {
-                name: { contains: search, mode: "insensitive" },
-              },
-            },
-            {
-              variants: {
-                some: {
-                  OR: [
-                    { sku: { contains: search, mode: "insensitive" } },
-                    { name: { contains: search, mode: "insensitive" } },
-                    {
-                      variantValue: {
-                        contains: search,
-                        mode: "insensitive",
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          ],
-        }
-      : {}),
-  };
-
+  const searchFilter = search
+    ? Prisma.sql`AND (
+        strpos(lower(pg.title), lower(${search})) > 0
+        OR strpos(lower(pg.brand), lower(${search})) > 0
+        OR strpos(lower(cat.name), lower(${search})) > 0
+        OR EXISTS (
+          SELECT 1
+          FROM "ProductVariant" sv
+          WHERE sv."productGroupId" = pg.id
+            AND (
+              strpos(lower(sv.sku), lower(${search})) > 0
+              OR strpos(lower(sv.name), lower(${search})) > 0
+              OR strpos(lower(COALESCE(sv."variantValue", '')), lower(${search})) > 0
+            )
+        )
+      )`
+    : Prisma.empty;
   const skip = (page - 1) * limit;
-  const [groups, total] = await Promise.all([
-    prisma.productGroup.findMany({
-      where,
-      orderBy: [{ title: "asc" }, { id: "asc" }],
-      skip,
-      take: limit,
-      select: {
-        id: true,
-        title: true,
-        brand: true,
-        category: { select: { name: true } },
-        variants: {
-          orderBy: { createdAt: "asc" },
-          select: {
-            sku: true,
-            images: { select: { url: true, isCover: true } },
-          },
-        },
-      },
-    }),
-    prisma.productGroup.count({ where }),
+
+  const [countRows, rows] = await Promise.all([
+    prisma.$queryRaw<Array<{ total: number }>>(Prisma.sql`
+      SELECT count(*)::int AS total
+      FROM "ProductGroup" pg
+      JOIN "Category" cat ON cat.id = pg."categoryId"
+      WHERE pg."storeId" = ${storeId}
+        ${searchFilter}
+    `),
+    prisma.$queryRaw<
+      Array<{
+        id: string;
+        title: string;
+        brand: string;
+        category: string;
+        image: string | null;
+        skus: string[] | null;
+        variant_count: number;
+        marketly_views: number;
+        marketly_clicks: number;
+        direct_views: number;
+        direct_clicks: number;
+      }>
+    >(Prisma.sql`
+      SELECT
+        pg.id,
+        pg.title,
+        pg.brand,
+        cat.name AS category,
+        (
+          SELECT img.url
+          FROM "ProductImage" img
+          JOIN "ProductVariant" pv ON pv.id = img."productVariantId"
+          WHERE pv."productGroupId" = pg.id
+          ORDER BY img."isCover" DESC, img."createdAt" ASC
+          LIMIT 1
+        ) AS image,
+        COALESCE((
+          SELECT json_agg(x.sku ORDER BY x.first_created ASC, x.id ASC)
+          FROM (
+            SELECT DISTINCT ON (pv.sku)
+              pv.sku,
+              pv."createdAt" AS first_created,
+              pv.id
+            FROM "ProductVariant" pv
+            WHERE pv."productGroupId" = pg.id
+              AND pv.sku <> ''
+            ORDER BY pv.sku, pv."createdAt" ASC, pv.id ASC
+          ) x
+        ), '[]'::json) AS skus,
+        (
+          SELECT count(*)::int
+          FROM "ProductVariant" cv
+          WHERE cv."productGroupId" = pg.id
+        ) AS variant_count,
+        COALESCE(eng.marketly_views, 0)::int AS marketly_views,
+        COALESCE(eng.marketly_clicks, 0)::int AS marketly_clicks,
+        COALESCE(eng.direct_views, 0)::int AS direct_views,
+        COALESCE(eng.direct_clicks, 0)::int AS direct_clicks
+      FROM "ProductGroup" pg
+      JOIN "Category" cat ON cat.id = pg."categoryId"
+      LEFT JOIN LATERAL (
+        SELECT
+          count(*) FILTER (
+            WHERE e.channel::text = 'MARKETPLACE' AND e.type::text = 'PRODUCT_VIEW'
+          )::int AS marketly_views,
+          count(*) FILTER (
+            WHERE e.channel::text = 'MARKETPLACE' AND e.type::text = 'PRODUCT_CLICK'
+          )::int AS marketly_clicks,
+          count(*) FILTER (
+            WHERE e.channel::text <> 'MARKETPLACE' AND e.type::text = 'PRODUCT_VIEW'
+          )::int AS direct_views,
+          count(*) FILTER (
+            WHERE e.channel::text <> 'MARKETPLACE' AND e.type::text = 'PRODUCT_CLICK'
+          )::int AS direct_clicks
+        FROM "StoreAnalyticsEvent" e
+        WHERE e."storeId" = ${storeId}
+          AND e."productGroupId" = pg.id
+          AND e."createdAt" >= ${range.start}
+          AND e."createdAt" < ${range.endExclusive}
+          AND e.type::text IN ('PRODUCT_VIEW', 'PRODUCT_CLICK')
+      ) eng ON true
+      WHERE pg."storeId" = ${storeId}
+        ${searchFilter}
+      ORDER BY pg.title ASC, pg.id ASC
+      LIMIT ${limit}::int OFFSET ${skip}::int
+    `),
   ]);
 
-  const productIds = groups.map((group) => group.id);
-  const groupedEvents = productIds.length
-    ? await prisma.storeAnalyticsEvent.groupBy({
-        by: ["productGroupId", "channel", "type"],
-        where: {
-          storeId,
-          productGroupId: { in: productIds },
-          type: { in: ["PRODUCT_VIEW", "PRODUCT_CLICK"] },
-          createdAt: { gte: range.start, lt: range.endExclusive },
-        },
-        _count: { _all: true },
-      })
-    : [];
-
-  const engagement = new Map<
-    string,
-    { marketly: ProductChannelEngagement; direct: ProductChannelEngagement }
-  >();
-
-  for (const row of groupedEvents) {
-    if (!row.productGroupId) continue;
-    const entry = engagement.get(row.productGroupId) ?? {
-      marketly: { views: 0, clicks: 0 },
-      direct: { views: 0, clicks: 0 },
-    };
-    const target =
-      row.channel === "MARKETPLACE" ? entry.marketly : entry.direct;
-    const count = row._count._all;
-
-    if (row.type === "PRODUCT_VIEW") {
-      target.views += count;
-    } else if (row.type === "PRODUCT_CLICK") {
-      target.clicks += count;
-    }
-
-    engagement.set(row.productGroupId, entry);
-  }
-
-  const products: ProductClicksViewsRow[] = groups.map((group) => {
-    const counts = engagement.get(group.id);
-    const images = group.variants.flatMap((variant) => variant.images);
-    const cover = images.find((image) => image.isCover) ?? images[0];
-    const skus = [
-      ...new Set(
-        group.variants
-          .map((variant) => variant.sku)
-          .filter((sku) => sku.length > 0),
-      ),
-    ];
-
-    return {
-      productGroupId: group.id,
-      title: group.title,
-      brand: group.brand,
-      category: group.category.name,
-      image: cover?.url ?? null,
-      skus,
-      variantCount: group.variants.length,
-      marketly: counts?.marketly ?? { views: 0, clicks: 0 },
-      direct: counts?.direct ?? { views: 0, clicks: 0 },
-    };
-  });
+  const total = countRows[0]?.total ?? 0;
+  const products: ProductClicksViewsRow[] = rows.map((row) => ({
+    productGroupId: row.id,
+    title: row.title,
+    brand: row.brand,
+    category: row.category,
+    image: row.image ?? null,
+    skus: row.skus ?? [],
+    variantCount: row.variant_count ?? 0,
+    marketly: {
+      views: row.marketly_views ?? 0,
+      clicks: row.marketly_clicks ?? 0,
+    },
+    direct: {
+      views: row.direct_views ?? 0,
+      clicks: row.direct_clicks ?? 0,
+    },
+  }));
 
   return {
     range: serializeRange(range),
@@ -3505,11 +3687,20 @@ export interface SalesPaymentMethodRow {
   revenue: number;
 }
 
-export interface SalesDiscountSummary {
+export interface SalesTopCoupon {
+  code: string;
+  name: string;
   orders: number;
-  ordersWithDiscount: number;
   discountTotal: number;
-  revenueFromDiscounted: number;
+}
+
+export interface SalesCouponSummary {
+  orders: number;
+  ordersWithCoupon: number;
+  uniqueCoupons: number;
+  couponDiscountTotal: number;
+  revenueFromCouponOrders: number;
+  topCoupon: SalesTopCoupon | null;
 }
 
 export interface AnalyticsSalesSummary {
@@ -3525,7 +3716,7 @@ export interface AnalyticsSalesSummary {
   refundRate: AnalyticsMetric;
   byOrigin: SalesOriginPerformance[];
   paymentMethods: SalesPaymentMethodRow[];
-  discounts: SalesDiscountSummary;
+  coupons: SalesCouponSummary;
 }
 
 /** Refund rows that still count as money leaving the store. */
@@ -3542,7 +3733,7 @@ interface SalesWindow {
   refundRate: number;
   byOrigin: SalesOriginPerformance[];
   paymentMethods: SalesPaymentMethodRow[];
-  discounts: SalesDiscountSummary;
+  coupons: SalesCouponSummary;
 }
 
 const computeSalesWindow = async (
@@ -3550,57 +3741,76 @@ const computeSalesWindow = async (
   gte: Date,
   lt: Date,
 ): Promise<SalesWindow> => {
-  const [orders, unitGroups, refunds] = await Promise.all([
-    prisma.order.findMany({
-      where: { storeId, createdAt: { gte, lt } },
-      select: {
-        id: true,
-        totalAmount: true,
-        discountAmount: true,
-        status: true,
-        origin: true,
-        paymentMethod: true,
-      },
-    }),
-    prisma.orderItem.groupBy({
-      by: ["orderId"],
-      where: {
-        order: {
-          storeId,
-          createdAt: { gte, lt },
-          status: { notIn: [...EXCLUDED_REVENUE_STATUSES] },
-        },
-      },
-      _sum: { quantity: true },
-    }),
-    prisma.refund.findMany({
-      where: {
-        order: { is: { storeId } },
-        createdAt: { gte, lt },
-        status: { in: [...REFUND_COUNTED_STATUSES] },
-      },
-      select: {
-        amount: true,
-        order: { select: { origin: true } },
-      },
-    }),
+  const [orders, refundRows] = await Promise.all([
+    prisma.$queryRaw<
+      Array<{
+        id: string;
+        total_amount: unknown;
+        discount_amount: unknown;
+        status: string;
+        origin: string;
+        payment_method: string | null;
+        units_sold: number;
+        coupon_id: string | null;
+        coupon_discount: unknown | null;
+        coupon_code: string | null;
+        coupon_name: string | null;
+      }>
+    >(Prisma.sql`
+      SELECT
+        o.id,
+        o."totalAmount" AS total_amount,
+        o."discountAmount" AS discount_amount,
+        o.status::text AS status,
+        o.origin::text AS origin,
+        o."paymentMethod" AS payment_method,
+        COALESCE((
+          SELECT SUM(oi.quantity)
+          FROM "OrderItem" oi
+          WHERE oi."orderId" = o.id
+        ), 0)::int AS units_sold,
+        cr."couponId" AS coupon_id,
+        cr."discountAmount" AS coupon_discount,
+        c.code AS coupon_code,
+        c.name AS coupon_name
+      FROM "Order" o
+      LEFT JOIN "CouponRedemption" cr ON cr."orderId" = o.id
+      LEFT JOIN "Coupon" c ON c.id = cr."couponId"
+      WHERE o."storeId" = ${storeId}
+        AND o."createdAt" >= ${gte}
+        AND o."createdAt" < ${lt}
+    `),
+    prisma.$queryRaw<Array<{ origin: string; total: unknown }>>(Prisma.sql`
+      SELECT
+        o.origin::text AS origin,
+        SUM(r.amount) AS total
+      FROM "Refund" r
+      JOIN "Order" o ON o.id = r."orderId"
+      WHERE o."storeId" = ${storeId}
+        AND r."createdAt" >= ${gte}
+        AND r."createdAt" < ${lt}
+        AND r.status::text IN ('PENDING', 'PROCESSING', 'SUCCESS')
+      GROUP BY o.origin
+    `),
   ]);
 
   let grossRevenue = 0;
   let validOrders = 0;
   let cancelled = 0;
   let discountTotal = 0;
-  let ordersWithDiscount = 0;
-  let revenueFromDiscounted = 0;
+  let ordersWithCoupon = 0;
+  let couponDiscountTotal = 0;
+  let revenueFromCouponOrders = 0;
   let refundedAmount = 0;
+  let totalUnitsSold = 0;
 
   const originMap = new Map<string, SalesOriginPerformance>();
   const methodMap = new Map<string, SalesPaymentMethodRow>();
-  const orderOriginById = new Map<string, string>();
+  const couponMap = new Map<string, SalesTopCoupon>();
 
   for (const order of orders) {
-    const amount = Number(order.totalAmount);
-    const discount = Number(order.discountAmount);
+    const amount = Number(order.total_amount);
+    const discount = Number(order.discount_amount);
     const isRevenueOrder =
       order.status !== "CANCELLED" && order.status !== "RETURNED";
 
@@ -3617,9 +3827,8 @@ const computeSalesWindow = async (
       cancellationRate: 0,
     };
     origin.orders += 1;
-    orderOriginById.set(order.id, order.origin);
 
-    const method = order.paymentMethod?.trim() || "Unknown";
+    const method = order.payment_method?.trim() || "Unknown";
     const payment = methodMap.get(method) ?? {
       method,
       orders: 0,
@@ -3633,10 +3842,23 @@ const computeSalesWindow = async (
       discountTotal += discount;
       origin.revenue += amount;
       origin.discountTotal += discount;
+      origin.unitsSold += order.units_sold ?? 0;
+      totalUnitsSold += order.units_sold ?? 0;
       payment.revenue += amount;
-      if (discount > 0) {
-        ordersWithDiscount += 1;
-        revenueFromDiscounted += amount;
+      if (order.coupon_id) {
+        const couponDiscount = Number(order.coupon_discount ?? 0);
+        ordersWithCoupon += 1;
+        couponDiscountTotal += couponDiscount;
+        revenueFromCouponOrders += amount;
+        const coupon = couponMap.get(order.coupon_id) ?? {
+          code: order.coupon_code ?? "",
+          name: order.coupon_name ?? "",
+          orders: 0,
+          discountTotal: 0,
+        };
+        coupon.orders += 1;
+        coupon.discountTotal += couponDiscount;
+        couponMap.set(order.coupon_id, coupon);
       }
     } else {
       cancelled += 1;
@@ -3647,21 +3869,20 @@ const computeSalesWindow = async (
     methodMap.set(method, payment);
   }
 
-  for (const group of unitGroups) {
-    const originName = orderOriginById.get(group.orderId);
-    if (!originName) continue;
-    const origin = originMap.get(originName);
-    if (origin) origin.unitsSold += group._sum.quantity ?? 0;
-  }
-
-  for (const refund of refunds) {
-    const amount = Number(refund.amount);
+  for (const refund of refundRows) {
+    const amount = Number(refund.total ?? 0);
     refundedAmount += amount;
-    const originName = refund.order?.origin;
-    if (!originName) continue;
-    const origin = originMap.get(originName);
+    const origin = originMap.get(refund.origin);
     if (origin) origin.refundedAmount += amount;
   }
+
+  const topCoupon =
+    [...couponMap.values()].sort(
+      (a, b) =>
+        b.orders - a.orders ||
+        b.discountTotal - a.discountTotal ||
+        a.code.localeCompare(b.code),
+    )[0] ?? null;
 
   return {
     grossRevenue: round2(grossRevenue),
@@ -3669,10 +3890,7 @@ const computeSalesWindow = async (
     orders: orders.length,
     averageOrderValue:
       validOrders > 0 ? round2(grossRevenue / validOrders) : 0,
-    unitsSold: unitGroups.reduce(
-      (sum, group) => sum + (group._sum.quantity ?? 0),
-      0,
-    ),
+    unitsSold: totalUnitsSold,
     discountTotal: round2(discountTotal),
     cancellationRate:
       orders.length > 0 ? round2((cancelled / orders.length) * 100) : 0,
@@ -3699,11 +3917,15 @@ const computeSalesWindow = async (
     paymentMethods: [...methodMap.values()]
       .map((row) => ({ ...row, revenue: round2(row.revenue) }))
       .sort((a, b) => b.orders - a.orders),
-    discounts: {
+    coupons: {
       orders: validOrders,
-      ordersWithDiscount,
-      discountTotal: round2(discountTotal),
-      revenueFromDiscounted: round2(revenueFromDiscounted),
+      ordersWithCoupon,
+      uniqueCoupons: couponMap.size,
+      couponDiscountTotal: round2(couponDiscountTotal),
+      revenueFromCouponOrders: round2(revenueFromCouponOrders),
+      topCoupon: topCoupon
+        ? { ...topCoupon, discountTotal: round2(topCoupon.discountTotal) }
+        : null,
     },
   };
 };
@@ -3714,15 +3936,12 @@ export const getAnalyticsSalesSummary = async (
   endExclusive?: Date | null,
 ): Promise<AnalyticsSalesSummary> => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
-  const current = await computeSalesWindow(
-    storeId,
-    range.start,
-    range.endExclusive,
-  );
-  const previous =
+  const [current, previous] = await Promise.all([
+    computeSalesWindow(storeId, range.start, range.endExclusive),
     range.prevStart && range.prevEnd
-      ? await computeSalesWindow(storeId, range.prevStart, range.prevEnd)
-      : null;
+      ? computeSalesWindow(storeId, range.prevStart, range.prevEnd)
+      : Promise.resolve(null),
+  ]);
 
   const metric = (value: number, prev?: number): AnalyticsMetric => ({
     value,
@@ -3753,7 +3972,7 @@ export const getAnalyticsSalesSummary = async (
     refundRate: metric(current.refundRate, previous?.refundRate),
     byOrigin: current.byOrigin,
     paymentMethods: current.paymentMethods,
-    discounts: current.discounts,
+    coupons: current.coupons,
   };
 };
 
@@ -3774,6 +3993,7 @@ const computeVisitorsWindow = async (
   storeId: string,
   gte: Date,
   lt: Date,
+  includeTopProducts = true,
 ): Promise<VisitorsWindow> => {
   const events = await loadAnalyticsEvents(storeId, gte, lt);
   const scope = accumulateEvents(events);
@@ -3788,7 +4008,9 @@ const computeVisitorsWindow = async (
     bounceRate: bounceRateOf(scope.sessions),
     averageSessionSeconds: averageSessionSecondsOf(scope.sessions),
     byChannel: buildChannelRows(scope),
-    topProducts: await buildProductRows(storeId, scope),
+    topProducts: includeTopProducts
+      ? await buildProductRows(storeId, scope)
+      : [],
   };
 };
 
@@ -3798,15 +4020,17 @@ export const getAnalyticsVisitors = async (
   endExclusive?: Date | null,
 ): Promise<AnalyticsVisitors> => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
-  const current = await computeVisitorsWindow(
-    storeId,
-    range.start,
-    range.endExclusive,
-  );
-  const previous =
+  const [current, previous] = await Promise.all([
+    computeVisitorsWindow(storeId, range.start, range.endExclusive),
     range.prevStart && range.prevEnd
-      ? await computeVisitorsWindow(storeId, range.prevStart, range.prevEnd)
-      : null;
+      ? computeVisitorsWindow(
+          storeId,
+          range.prevStart,
+          range.prevEnd,
+          false,
+        )
+      : Promise.resolve(null),
+  ]);
 
   return {
     range: serializeRange(range),
@@ -3838,23 +4062,14 @@ export const getAnalyticsTrafficSources = async (
   endExclusive?: Date | null,
 ): Promise<AnalyticsTrafficSources> => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
-  const currentEvents = await loadAnalyticsEvents(
-    storeId,
-    range.start,
-    range.endExclusive,
-  );
-  const current = accumulateEvents(currentEvents);
-
-  const previous =
+  const [currentEvents, previousEvents] = await Promise.all([
+    loadAnalyticsEvents(storeId, range.start, range.endExclusive),
     range.prevStart && range.prevEnd
-      ? accumulateEvents(
-          await loadAnalyticsEvents(
-            storeId,
-            range.prevStart,
-            range.prevEnd,
-          ),
-        )
-      : null;
+      ? loadAnalyticsEvents(storeId, range.prevStart, range.prevEnd)
+      : Promise.resolve(null),
+  ]);
+  const current = accumulateEvents(currentEvents);
+  const previous = previousEvents ? accumulateEvents(previousEvents) : null;
 
   return {
     range: serializeRange(range),
@@ -3887,25 +4102,24 @@ export const getAnalyticsStorefront = async (
   endExclusive?: Date | null,
 ): Promise<AnalyticsStorefront> => {
   const range = await resolveAnalyticsRange(storeId, start, endExclusive);
-  const currentEvents = await loadAnalyticsEvents(
-    storeId,
-    range.start,
-    range.endExclusive,
-    "STOREFRONT",
-  );
+  const [currentEvents, previousEvents] = await Promise.all([
+    loadAnalyticsEvents(
+      storeId,
+      range.start,
+      range.endExclusive,
+      "STOREFRONT",
+    ),
+    range.prevStart && range.prevEnd
+      ? loadAnalyticsEvents(
+          storeId,
+          range.prevStart,
+          range.prevEnd,
+          "STOREFRONT",
+        )
+      : Promise.resolve(null),
+  ]);
   const current = accumulateEvents(currentEvents);
-
-  let previous: EventAccumulator | null = null;
-  if (range.prevStart && range.prevEnd) {
-    previous = accumulateEvents(
-      await loadAnalyticsEvents(
-        storeId,
-        range.prevStart,
-        range.prevEnd,
-        "STOREFRONT",
-      ),
-    );
-  }
+  const previous = previousEvents ? accumulateEvents(previousEvents) : null;
 
   const visitors = current.visitorIds.size;
   const clickedVisitors = current.productClickVisitorIds.size;

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import useSWR from "swr";
 import {
   AlertTriangle,
   BookOpen,
@@ -31,6 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
 import {
   SizeChartMeta,
   SizeChartPreview,
@@ -44,13 +46,32 @@ import {
   type ChartDraft,
 } from "@/components/seller/dashboard/size-chart/size-chart-builder";
 import { api } from "@/lib/api";
+import { dashboardStoreKey, fetchDashboard } from "@/lib/dashboard-cache";
+import { useOptimisticMutation } from "@/lib/optimistic";
+import {
+  buildOptimisticSizeChart,
+  buildOptimisticSizeChartCopy,
+  isTemporarySizeChartId,
+  removeSizeChartFromContext,
+  removeSizeChartFromList,
+  sizeChartContextMatcher,
+  sizeChartInputFromImport,
+  sizeChartListMatcher,
+  sizeChartListParams,
+  upsertSizeChartInContext,
+  upsertSizeChartInList,
+  type SizeChartListData,
+} from "@/lib/size-chart-cache";
 import { cn } from "@/lib/utils";
 import { useDashboard } from "@/stores/dashboard-store";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type {
   SizeChart,
   SizeChartCatalogMetadata,
+  SizeChartContext,
 } from "@/lib/dashboard-types";
+
+const emptyCharts: SizeChart[] = [];
 
 const inputClass =
   "h-9 w-full rounded-lg border border-border bg-background px-3 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/15";
@@ -239,17 +260,6 @@ function ChartCardSkeleton() {
 
 export function SizeChartsPage() {
   const activeStore = useDashboard((state) => state.activeStore);
-  const [catalog, setCatalog] = useState<SizeChartCatalogMetadata | null>(null);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState(false);
-  const [catalogKey, setCatalogKey] = useState(0);
-
-  const [charts, setCharts] = useState<SizeChart[]>([]);
-  const [total, setTotal] = useState(0);
-  const [listLoading, setListLoading] = useState(true);
-  const [listError, setListError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-
   const [searchInput, setSearchInput] = useState("");
   const search = useDebouncedValue(searchInput.trim(), 300);
   const [scope, setScope] = useState<"all" | "mine" | "platform">("all");
@@ -257,6 +267,8 @@ export function SizeChartsPage() {
   const [statusFilter, setStatusFilter] = useState<"" | "ACTIVE" | "ARCHIVED">(
     "",
   );
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(15);
 
   const [draft, setDraft] = useState<ChartDraft | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -266,6 +278,7 @@ export function SizeChartsPage() {
   const [busyAction, setBusyAction] = useState<
     "duplicate" | "export" | null
   >(null);
+  const [loadingChartId, setLoadingChartId] = useState<string | null>(null);
   const [preview, setPreview] = useState<SizeChart | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SizeChart | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -274,28 +287,122 @@ export function SizeChartsPage() {
   const [importing, setImporting] = useState(false);
   const prefilled = useRef(false);
 
+  const catalogKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/size-charts/catalog")
+    : null;
+  const {
+    data: catalogData,
+    error: catalogQueryError,
+    isLoading: catalogIsLoading,
+    mutate: mutateCatalog,
+  } = useSWR<SizeChartCatalogMetadata>(catalogKey, () =>
+    fetchDashboard<SizeChartCatalogMetadata>(
+      "/dashboard/size-charts/catalog",
+      { storeId: activeStore },
+    ),
+  );
+  const catalog = catalogData ?? null;
+  const catalogLoading = !catalogKey || catalogIsLoading;
+  const catalogError = Boolean(catalogQueryError) && !catalog;
+
+  const listParams = useMemo(
+    () =>
+      sizeChartListParams(scope, {
+        search,
+        categorySlug: categoryFilter,
+        status: statusFilter,
+        page,
+        limit,
+      }),
+    [scope, search, categoryFilter, statusFilter, page, limit],
+  );
+  const listKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/size-charts", listParams)
+    : null;
+  const {
+    data: listData,
+    error: listQueryError,
+    isLoading: listIsLoading,
+    mutate: mutateList,
+  } = useSWR<SizeChartListData>(listKey, () =>
+    fetchDashboard<SizeChartListData>("/dashboard/size-charts", {
+      storeId: activeStore,
+      params: listParams,
+    }),
+  );
+  const charts = listData?.charts ?? emptyCharts;
+  const total = listData?.total ?? 0;
+  const totalPages =
+    listData?.totalPages ?? Math.max(1, Math.ceil(total / limit));
+  const listLoading = Boolean(activeStore) && listIsLoading;
+  const listError = Boolean(listQueryError) && !listData;
+
   useEffect(() => {
-    let active = true;
-    setCatalogLoading(true);
-    setCatalogError(false);
+    setPage(1);
+  }, [scope, search, categoryFilter, statusFilter]);
 
-    api
-      .get("/dashboard/size-charts/catalog")
-      .then((response) => {
-        if (!active) return;
-        setCatalog(response.data.data as SizeChartCatalogMetadata);
-        setCatalogLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setCatalogError(true);
-        setCatalogLoading(false);
-      });
+  useEffect(() => {
+    if (!listData) return;
+    const lastPage = Math.max(1, listData.totalPages ?? totalPages);
+    if (page > lastPage) setPage(lastPage);
+  }, [listData, page, totalPages]);
 
-    return () => {
-      active = false;
-    };
-  }, [catalogKey]);
+  const runOptimisticMutation = useOptimisticMutation();
+
+  const chartCachePatches = (optimisticChart: SizeChart | null) => [
+    {
+      match: sizeChartListMatcher(activeStore),
+      optimisticData: (
+        current: SizeChartListData | undefined,
+        key: string,
+      ) =>
+        optimisticChart
+          ? upsertSizeChartInList(
+              key,
+              current,
+              activeStore,
+              optimisticChart,
+            )
+          : current ?? { charts: [], total: 0 },
+      reconcile: (
+        current: SizeChartListData | undefined,
+        result: { chart: SizeChart },
+        key: string,
+      ) =>
+        upsertSizeChartInList(
+          key,
+          current,
+          activeStore,
+          result.chart,
+        ),
+    },
+    {
+      match: sizeChartContextMatcher(activeStore),
+      optimisticData: (
+        current: SizeChartContext | undefined,
+        key: string,
+      ) =>
+        optimisticChart
+          ? upsertSizeChartInContext(
+              key,
+              current,
+              activeStore,
+              optimisticChart,
+            )
+          : current,
+      reconcile: (
+        current: SizeChartContext | undefined,
+        result: { chart: SizeChart },
+        key: string,
+      ) =>
+        upsertSizeChartInContext(
+          key,
+          current,
+          activeStore,
+          result.chart,
+        ),
+    },
+  ];
 
   useEffect(() => {
     if (!catalog || prefilled.current) return;
@@ -310,55 +417,6 @@ export function SizeChartsPage() {
       }),
     );
   }, [catalog]);
-
-  useEffect(() => {
-    if (!activeStore) {
-      setCharts([]);
-      setTotal(0);
-      setListLoading(false);
-      setListError(false);
-      return;
-    }
-    let active = true;
-    setListLoading(true);
-    setListError(false);
-
-    api
-      .get("/dashboard/size-charts", {
-        params: {
-          scope,
-          ...(search ? { search } : {}),
-          ...(categoryFilter ? { categorySlug: categoryFilter } : {}),
-          ...(statusFilter ? { status: statusFilter } : {}),
-        },
-      })
-      .then((response) => {
-        if (!active) return;
-        const data = response.data.data as {
-          charts: SizeChart[];
-          total: number;
-        };
-        setCharts(data.charts);
-        setTotal(data.total);
-        setListLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setListError(true);
-        setListLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    activeStore,
-    scope,
-    search,
-    categoryFilter,
-    statusFilter,
-    refreshKey,
-  ]);
 
   const categoryLabels = useMemo(() => {
     const labels = new Map<string, string>();
@@ -409,6 +467,7 @@ export function SizeChartsPage() {
   };
 
   const openEdit = (chart: SizeChart) => {
+    if (isTemporarySizeChartId(chart.id)) return;
     if (!chart.canManage) {
       toast.info(
         "Platform charts are read-only. Duplicate this chart to customise it for your store.",
@@ -419,27 +478,91 @@ export function SizeChartsPage() {
     setDraft(chartToDraft(chart));
   };
 
+  const loadFullChart = async (chart: SizeChart) => {
+    if (isTemporarySizeChartId(chart.id)) return chart;
+    const response = await api.get(`/dashboard/size-charts/${chart.id}`);
+    return response.data.data.chart as SizeChart;
+  };
+
+  const handlePreview = async (chart: SizeChart) => {
+    if (loadingChartId) return;
+    if (isTemporarySizeChartId(chart.id)) {
+      setPreview(chart);
+      return;
+    }
+    setLoadingChartId(chart.id);
+    try {
+      setPreview(await loadFullChart(chart));
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error, "Could not load the size chart preview."),
+      );
+    } finally {
+      setLoadingChartId(null);
+    }
+  };
+
+  const handleEditFromList = async (chart: SizeChart) => {
+    if (loadingChartId || isTemporarySizeChartId(chart.id)) return;
+    if (!chart.canManage) {
+      openEdit(chart);
+      return;
+    }
+    setLoadingChartId(chart.id);
+    try {
+      openEdit(await loadFullChart(chart));
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error, "Could not load the size chart for editing."),
+      );
+    } finally {
+      setLoadingChartId(null);
+    }
+  };
+
   const handleSave = async () => {
-    if (!draft || saving) return;
+    if (!draft || saving || !activeStore) return;
     const validation = validateDraft(draft, catalog);
     if (validation) {
       toast.error(validation);
       return;
     }
 
+    const draftToSave = draft;
+    const editing = editingId;
+    const payload = draftToPayload(draftToSave);
+    const existingChart = editing
+      ? charts.find((chart) => chart.id === editing)
+      : undefined;
+    const optimisticChart = buildOptimisticSizeChart(payload, {
+      storeId: activeStore,
+      existing: existingChart,
+    });
+
     setSaving(true);
+    setDraft(null);
+    setEditingId(null);
     try {
-      const payload = draftToPayload(draft);
-      if (editingId) {
-        const response = await api.patch(
-          `/dashboard/size-charts/${editingId}`,
-          payload,
-        );
-        const result = response.data.data as {
-          chart: SizeChart;
-          previousVersion?: number;
-          snapshotProtectedProducts?: number;
-        };
+      const result = await runOptimisticMutation<
+        { chart: SizeChart; snapshotProtectedProducts?: number },
+        SizeChartListData
+      >({
+        request: async () => {
+          const response = editing
+            ? await api.patch(
+                `/dashboard/size-charts/${editing}`,
+                payload,
+              )
+            : await api.post("/dashboard/size-charts", payload);
+          return response.data.data as {
+            chart: SizeChart;
+            snapshotProtectedProducts?: number;
+          };
+        },
+        patches: chartCachePatches(optimisticChart),
+      });
+
+      if (editing) {
         const protectedCount = result.snapshotProtectedProducts ?? 0;
         toast.success(
           protectedCount > 0
@@ -447,13 +570,11 @@ export function SizeChartsPage() {
             : "New chart version saved.",
         );
       } else {
-        await api.post("/dashboard/size-charts", payload);
         toast.success("Size chart saved to your library.");
       }
-      setDraft(null);
-      setEditingId(null);
-      setRefreshKey((key) => key + 1);
     } catch (error) {
+      setDraft((current) => current ?? draftToSave);
+      setEditingId((current) => current ?? editing);
       toast.error(
         getErrorMessage(error, "Could not save the size chart. Try again."),
       );
@@ -463,16 +584,27 @@ export function SizeChartsPage() {
   };
 
   const handleDuplicate = async (chart: SizeChart) => {
-    if (busyId) return;
+    if (busyId || !activeStore || isTemporarySizeChartId(chart.id)) return;
+    const optimisticCopy = buildOptimisticSizeChartCopy(chart, {
+      storeId: activeStore,
+    });
     setBusyId(chart.id);
     setBusyAction("duplicate");
     try {
-      const response = await api.post(
-        `/dashboard/size-charts/${chart.id}/duplicate`,
-      );
-      const copy = response.data.data.chart as SizeChart;
-        toast.success("Copy created. You can edit it now.");
-      setRefreshKey((key) => key + 1);
+      const result = await runOptimisticMutation<
+        { chart: SizeChart },
+        SizeChartListData
+      >({
+        request: async () => {
+          const response = await api.post(
+            `/dashboard/size-charts/${chart.id}/duplicate`,
+          );
+          return response.data.data as { chart: SizeChart };
+        },
+        patches: chartCachePatches(optimisticCopy),
+      });
+      const copy = result.chart;
+      toast.success("Copy created. You can edit it now.");
       setPreview(null);
       setEditingId(copy.id);
       setDraft(chartToDraft(copy));
@@ -487,7 +619,7 @@ export function SizeChartsPage() {
   };
 
   const handleExport = async (chart: SizeChart) => {
-    if (busyId) return;
+    if (busyId || isTemporarySizeChartId(chart.id)) return;
     setBusyId(chart.id);
     setBusyAction("export");
     try {
@@ -509,15 +641,58 @@ export function SizeChartsPage() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget || deleting) return;
+    if (
+      !deleteTarget ||
+      deleting ||
+      !activeStore ||
+      isTemporarySizeChartId(deleteTarget.id)
+    ) {
+      return;
+    }
+    const target = deleteTarget;
+    const patches = [
+      {
+        match: sizeChartListMatcher(activeStore),
+        optimisticData: (
+          current: SizeChartListData | undefined,
+          _key: string,
+        ) => removeSizeChartFromList(current, target.id),
+        reconcile: (
+          current: SizeChartListData | undefined,
+          result: { id: string },
+          _key: string,
+        ) => removeSizeChartFromList(current, result.id),
+      },
+      {
+        match: sizeChartContextMatcher(activeStore),
+        optimisticData: (
+          current: SizeChartContext | undefined,
+          key: string,
+        ) => removeSizeChartFromContext(current, key, target.id),
+        reconcile: (
+          current: SizeChartContext | undefined,
+          result: { id: string },
+          key: string,
+        ) => removeSizeChartFromContext(current, key, result.id),
+      },
+    ];
+
     setDeleting(true);
+    setDeleteTarget(null);
+    if (preview?.id === target.id) setPreview(null);
     try {
-      await api.delete(`/dashboard/size-charts/${deleteTarget.id}`);
+      await runOptimisticMutation<{ id: string }, SizeChartListData>({
+        request: async () => {
+          const response = await api.delete(
+            `/dashboard/size-charts/${target.id}`,
+          );
+          return response.data.data as { id: string };
+        },
+        patches,
+      });
       toast.success("Size chart deleted.");
-      if (preview?.id === deleteTarget.id) setPreview(null);
-      setDeleteTarget(null);
-      setRefreshKey((key) => key + 1);
     } catch (error) {
+      setDeleteTarget(target);
       toast.error(
         getErrorMessage(error, "Could not delete the size chart."),
       );
@@ -542,6 +717,7 @@ export function SizeChartsPage() {
       toast.error("Paste chart JSON or choose a JSON file first.");
       return;
     }
+    if (!activeStore) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(importText);
@@ -549,14 +725,31 @@ export function SizeChartsPage() {
       toast.error("That is not valid JSON. Check the file or pasted text.");
       return;
     }
+
+    const input = sizeChartInputFromImport(parsed);
+    const optimisticChart = input
+      ? buildOptimisticSizeChart(input, { storeId: activeStore })
+      : null;
+    const originalText = importText;
+
     setImporting(true);
+    setImportOpen(false);
+    setImportText("");
     try {
-      await api.post("/dashboard/size-charts/import", parsed);
+      await runOptimisticMutation<{ chart: SizeChart }, SizeChartListData>({
+        request: async () => {
+          const response = await api.post(
+            "/dashboard/size-charts/import",
+            parsed,
+          );
+          return response.data.data as { chart: SizeChart };
+        },
+        patches: chartCachePatches(optimisticChart),
+      });
       toast.success("Size chart imported to your library.");
-      setImportOpen(false);
-      setImportText("");
-      setRefreshKey((key) => key + 1);
     } catch (error) {
+      setImportOpen(true);
+      setImportText(originalText);
       toast.error(
         getErrorMessage(error, "Could not import the size chart JSON."),
       );
@@ -644,7 +837,7 @@ export function SizeChartsPage() {
           </span>
           <button
             type="button"
-            onClick={() => setCatalogKey((key) => key + 1)}
+            onClick={() => void mutateCatalog()}
             className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-destructive/30 bg-card px-2.5 py-1.5 text-[11px] font-medium text-destructive transition hover:bg-destructive/10"
           >
             <RefreshCw className="h-3 w-3" />
@@ -733,7 +926,7 @@ export function SizeChartsPage() {
             </p>
             <button
               type="button"
-              onClick={() => setRefreshKey((key) => key + 1)}
+              onClick={() => void mutateList()}
               className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium transition hover:bg-muted"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -802,7 +995,8 @@ export function SizeChartsPage() {
             const rowsPreview = [...chart.rows]
               .sort((a, b) => a.sortOrder - b.sortOrder)
               .slice(0, 4);
-            const totalRows = chart.rows.length;
+            const totalRows = chart.rowsTotal ?? chart.rows.length;
+            const pending = isTemporarySizeChartId(chart.id);
             return (
               <Card
                 key={chart.id}
@@ -898,26 +1092,38 @@ export function SizeChartsPage() {
                 <div className="flex flex-wrap items-center gap-1 border-t border-border/60 p-2.5">
                   <button
                     type="button"
-                    onClick={() => setPreview(chart)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-foreground transition hover:bg-muted"
+                    onClick={() => void handlePreview(chart)}
+                    disabled={loadingChartId !== null}
+                    aria-busy={loadingChartId === chart.id}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <Eye className="h-3.5 w-3.5" />
+                    {loadingChartId === chart.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
                     View
                   </button>
                   {chart.canManage && (
                     <button
                       type="button"
-                      onClick={() => openEdit(chart)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-foreground transition hover:bg-muted"
+                      onClick={() => void handleEditFromList(chart)}
+                      disabled={pending || loadingChartId !== null}
+                      aria-busy={loadingChartId === chart.id}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      {loadingChartId === chart.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Pencil className="h-3.5 w-3.5" />
+                      )}
                       Edit
                     </button>
                   )}
                     <button
                       type="button"
                       onClick={() => handleDuplicate(chart)}
-                      disabled={busyId !== null}
+                      disabled={busyId !== null || pending}
                       aria-busy={
                       busyId === chart.id && busyAction === "duplicate"
                     }
@@ -933,7 +1139,7 @@ export function SizeChartsPage() {
                     <button
                       type="button"
                       onClick={() => handleExport(chart)}
-                      disabled={busyId !== null}
+                      disabled={busyId !== null || pending}
                       aria-busy={busyId === chart.id && busyAction === "export"}
                     className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
@@ -948,7 +1154,7 @@ export function SizeChartsPage() {
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(chart)}
-                      disabled={busyId !== null}
+                      disabled={busyId !== null || pending}
                       className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -960,6 +1166,22 @@ export function SizeChartsPage() {
             );
           })}
         </div>
+        {listData && listData.total > 0 && (
+          <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
+            <PaginationBar
+              label="size charts"
+              page={listData.page ?? page}
+              limit={listData.limit ?? limit}
+              total={listData.total}
+              totalPages={listData.totalPages ?? totalPages}
+              onPageChange={setPage}
+              onLimitChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setPage(1);
+              }}
+            />
+          </div>
+        )}
         </div>
       )}
 
@@ -1049,7 +1271,10 @@ export function SizeChartsPage() {
                   <button
                     type="button"
                     onClick={() => handleExport(preview)}
-                    disabled={busyId === preview.id}
+                    disabled={
+                      busyId === preview.id ||
+                      isTemporarySizeChartId(preview.id)
+                    }
                     aria-busy={busyId === preview.id && busyAction === "export"}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   >
@@ -1063,7 +1288,10 @@ export function SizeChartsPage() {
                   <button
                     type="button"
                     onClick={() => handleDuplicate(preview)}
-                    disabled={busyId === preview.id}
+                    disabled={
+                      busyId === preview.id ||
+                      isTemporarySizeChartId(preview.id)
+                    }
                     aria-busy={
                       busyId === preview.id && busyAction === "duplicate"
                     }
@@ -1076,7 +1304,8 @@ export function SizeChartsPage() {
                     )}
                     {preview.canManage ? "Duplicate" : "Customise copy"}
                   </button>
-                  {preview.canManage && (
+                  {preview.canManage &&
+                    !isTemporarySizeChartId(preview.id) && (
                     <button
                       type="button"
                       onClick={() => {

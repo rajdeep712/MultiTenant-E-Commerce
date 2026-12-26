@@ -164,6 +164,14 @@ interface RawInventoryRow {
   variantStatus: string;
   image: string | null;
   stockUpdatedAt: Date;
+  sizes:
+    | Array<{
+        sizeLabel: string;
+        quantity: number;
+        lowStockThreshold: number;
+        variantStatus: string;
+      }>
+    | null;
   total?: number;
 }
 
@@ -505,7 +513,20 @@ export const getInventoryPage = async (
             WHERE pi."productVariantId" = pv.id
             ORDER BY pi."isCover" DESC, pi."createdAt" ASC
             LIMIT 1
-          ) AS image
+          ) AS image,
+          COALESCE((
+            SELECT json_agg(
+              json_build_object(
+                'sizeLabel', vsi."sizeLabel",
+                'quantity', vsi.quantity,
+                'lowStockThreshold', vsi."lowStockThreshold",
+                'variantStatus', vsi."variantStatus"::text
+              )
+              ORDER BY vsi."sortOrder" ASC, vsi."createdAt" ASC
+            )
+            FROM "VariantSizeInventory" vsi
+            WHERE vsi."productVariantId" = pv.id
+          ), '[]'::json) AS sizes
         FROM "ProductVariant" pv
         JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
         JOIN "Category" c ON c.id = pg."categoryId"
@@ -550,31 +571,6 @@ export const getInventoryPage = async (
     stockValue: 0,
   };
   const total = rows[0]?.total ?? 0;
-  const sizeRows =
-    rows.length > 0
-      ? await prisma.variantSizeInventory.findMany({
-          where: { productVariantId: { in: rows.map((row) => row.id) } },
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-          select: {
-            productVariantId: true,
-            sizeLabel: true,
-            quantity: true,
-            lowStockThreshold: true,
-            variantStatus: true,
-          },
-        })
-      : [];
-  const sizesByVariant = new Map<string, InventorySizeStock[]>();
-  for (const entry of sizeRows) {
-    const list = sizesByVariant.get(entry.productVariantId) ?? [];
-    list.push({
-      sizeLabel: entry.sizeLabel,
-      quantity: entry.quantity,
-      lowStockThreshold: entry.lowStockThreshold,
-      variantStatus: entry.variantStatus,
-    });
-    sizesByVariant.set(entry.productVariantId, list);
-  }
 
   return {
     variants: rows.map((row) => ({
@@ -594,7 +590,7 @@ export const getInventoryPage = async (
       variantStatus: row.variantStatus,
       image: row.image,
       stockUpdatedAt: new Date(row.stockUpdatedAt).toISOString(),
-      sizes: sizesByVariant.get(row.id) ?? [],
+      sizes: row.sizes ?? [],
     })),
     total,
     page,

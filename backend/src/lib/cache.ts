@@ -198,7 +198,23 @@ interface SoftCacheRecord<T> {
   freshUntil: number;
 }
 
+interface SoftCacheRead<T> {
+  payload: T;
+  fresh: boolean;
+}
+
+const SOFT_LOCK_TTL_SECONDS = 15;
+const SOFT_WAIT_TIMEOUT_MS = SOFT_LOCK_TTL_SECONDS * 1000;
+const localSoftInFlight = new Map<string, Promise<unknown>>();
+
 const softFreshKey = (key: string): string => `${key}:fresh`;
+const softLockKey = (key: string): string => `${key}:lock`;
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const softLockToken = (): string =>
+  `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
 
 const writeSoftCache = async <T>(
   key: string,
@@ -233,92 +249,191 @@ const writeSoftCache = async <T>(
   }
 };
 
+const readSoftCache = async <T>(key: string): Promise<SoftCacheRead<T> | null> => {
+  const [raw, freshMarker] = await cacheMGet([key, softFreshKey(key)]);
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as SoftCacheRecord<T>;
+    if (
+      !parsed ||
+      typeof parsed.freshUntil !== "number" ||
+      !Object.prototype.hasOwnProperty.call(parsed, "payload")
+    ) {
+      return null;
+    }
+    return {
+      payload: parsed.payload,
+      fresh: freshMarker !== null,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const acquireSoftLock = async (key: string, token: string): Promise<boolean> => {
+  if (!cacheRedis) return true;
+  try {
+    const result = await cacheRedis.set(
+      softLockKey(key),
+      token,
+      "EX",
+      SOFT_LOCK_TTL_SECONDS,
+      "NX",
+    );
+    return result === "OK";
+  } catch {
+    return false;
+  }
+};
+
+const releaseSoftLock = async (key: string, token: string): Promise<void> => {
+  if (!cacheRedis) return;
+  try {
+    await cacheRedis.eval(
+      'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end',
+      1,
+      softLockKey(key),
+      token,
+    );
+  } catch {
+    return;
+  }
+};
+
+const runLocalSingleflight = <T>(
+  key: string,
+  fetcher: () => Promise<T>,
+): Promise<T> => {
+  const existing = localSoftInFlight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+
+  const pending = fetcher().finally(() => {
+    localSoftInFlight.delete(key);
+  });
+  localSoftInFlight.set(key, pending);
+  return pending;
+};
+
+const refreshSoftCache = async <T>(
+  key: string,
+  token: string,
+  fetcher: () => Promise<T>,
+  freshSeconds: number,
+  physicalTtlSeconds: number,
+): Promise<T> => {
+  try {
+    const payload = await fetcher();
+    await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
+    return payload;
+  } finally {
+    await releaseSoftLock(key, token);
+  }
+};
+
+export interface SoftCacheOptions {
+  freshSeconds?: number;
+  physicalTtlSeconds?: number;
+  /** Used only for callers that need to cap how long a cold miss waits. */
+  waitTimeoutMs?: number;
+}
+
 export const cacheSoftGetOrRevalidate = async <T>(
   key: string,
   fetcher: () => Promise<T>,
-  options: { freshSeconds?: number; physicalTtlSeconds?: number } = {},
+  options: SoftCacheOptions = {},
 ): Promise<T> => {
   const freshSeconds = options.freshSeconds ?? 300;
   const physicalTtlSeconds = options.physicalTtlSeconds ?? 60 * 60 * 24;
-  const [raw, freshMarker] = await cacheMGet([key, softFreshKey(key)]);
-  let cached: SoftCacheRecord<T> | null = null;
 
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as SoftCacheRecord<T>;
-      if (
-        parsed &&
-        typeof parsed.freshUntil === "number" &&
-        Object.prototype.hasOwnProperty.call(parsed, "payload")
-      ) {
-        cached = parsed;
-      }
-    } catch {
-      cached = null;
-    }
+  if (!cacheRedis) {
+    return runLocalSingleflight(key, fetcher);
   }
 
-  if (cached) {
-    if (freshMarker !== null) return cached.payload;
+  const existing = await readSoftCache<T>(key);
 
-    if (cacheRedis) {
+  if (existing?.fresh) {
+    return existing.payload;
+  }
+
+  if (existing) {
+    const token = softLockToken();
+    const locked = await acquireSoftLock(key, token);
+    if (locked) {
+      // Refresh in the background and serve stale data immediately.
+      void refreshSoftCache(
+        key,
+        token,
+        fetcher,
+        freshSeconds,
+        physicalTtlSeconds,
+      ).catch(() => undefined);
+    }
+    return existing.payload;
+  }
+
+  // Cold miss: one leader computes while every other caller waits for the
+  // leader's fresh record (or acquires the lock if the leader fails).
+  const waitTimeoutMs = options.waitTimeoutMs ?? SOFT_WAIT_TIMEOUT_MS;
+  const deadline = Date.now() + waitTimeoutMs;
+
+  while (true) {
+    const token = softLockToken();
+    const locked = await acquireSoftLock(key, token);
+
+    if (locked) {
+      const latest = await readSoftCache<T>(key);
+      if (latest?.fresh) {
+        await releaseSoftLock(key, token);
+        return latest.payload;
+      }
+      return refreshSoftCache(
+        key,
+        token,
+        fetcher,
+        freshSeconds,
+        physicalTtlSeconds,
+      );
+    }
+
+    while (Date.now() < deadline) {
+      await sleep(40 + Math.floor(Math.random() * 60));
+      const waited = await readSoftCache<T>(key);
+      if (waited) return waited.payload;
+
+      let lockHeld = true;
       try {
-        const lock = await cacheRedis.set(
-          `${key}:lock`,
-          "1",
-          "EX",
-          15,
-          "NX",
-        );
-        if (lock === "OK") {
-          void fetcher()
-            .then(async (payload) => {
-              await writeSoftCache(
-                key,
-                payload,
-                freshSeconds,
-                physicalTtlSeconds,
-              );
-            })
-            .catch(() => undefined)
-            .finally(() => {
-              void cacheRedis?.del(`${key}:lock`).catch(() => undefined);
-            });
-        }
+        lockHeld = (await cacheRedis.exists(softLockKey(key))) === 1;
       } catch {
-        return cached.payload;
+        lockHeld = false;
       }
+      if (!lockHeld) break;
     }
 
-    return cached.payload;
-  }
-
-  if (cacheRedis) {
-    let lock: string | null = null;
-    try {
-      lock = await cacheRedis.set(`${key}:lock`, "1", "EX", 15, "NX");
-    } catch {
-      const payload = await fetcher();
-      await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
-      return payload;
-    }
-
-    if (lock === "OK") {
-      try {
-        const payload = await fetcher();
-        await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
-        return payload;
-      } finally {
-        await cacheRedis.del(`${key}:lock`).catch(() => undefined);
+    if (Date.now() >= deadline) {
+      // The lock expired or the leader failed without producing data. This
+      // caller becomes the next leader rather than running in parallel.
+      const fallbackToken = softLockToken();
+      if (await acquireSoftLock(key, fallbackToken)) {
+        return refreshSoftCache(
+          key,
+          fallbackToken,
+          fetcher,
+          freshSeconds,
+          physicalTtlSeconds,
+        );
       }
+      const waited = await readSoftCache<T>(key);
+      if (waited) return waited.payload;
+      return runLocalSingleflight(key, fetcher);
     }
   }
-
-  const payload = await fetcher();
-  await writeSoftCache(key, payload, freshSeconds, physicalTtlSeconds);
-  return payload;
 };
 
 export const cacheMarkSoftStale = async (key: string): Promise<void> => {
   await cacheDel(softFreshKey(key));
+};
+
+export const cacheDeleteSoft = async (key: string): Promise<void> => {
+  await cacheDel(key, softFreshKey(key));
 };

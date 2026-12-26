@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import useSWR from "swr";
 import {
   AlertTriangle,
   Check,
@@ -31,7 +32,23 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
-import type { ProductVariantDetail } from "@/lib/dashboard-types";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
+import {
+  buildOptimisticProductRow,
+  productDetailUpdatePatch,
+  revalidateDashboardPathPatch,
+} from "@/lib/product-cache";
+import {
+  useOptimisticMutation,
+  type OptimisticPatch,
+} from "@/lib/optimistic";
+import type {
+  ProductVariantDetail,
+  VariantSizeStock,
+} from "@/lib/dashboard-types";
 import {
   deriveStockStatus,
   stockStatusLabel,
@@ -50,6 +67,7 @@ import {
   stripProductMetaTitleSuffix,
 } from "@/lib/seo";
 import { useUploadProgress } from "@/stores/upload-progress-store";
+import { useDashboard } from "@/stores/dashboard-store";
 import { useProducts } from "./products-context";
 
 type ReturnPeriod = 0 | 7 | 14;
@@ -310,11 +328,16 @@ function Section({
 }
 
 export function ProductDetailSheet() {
-  const { sheet, closeSheet, openSheet, retry, categories, brands } =
-    useProducts();
-  const [detail, setDetail] = useState<ProductVariantDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  const {
+    sheet,
+    closeSheet,
+    openSheet,
+    categories,
+    brands,
+    products,
+  } = useProducts();
+  const activeStore = useDashboard((state) => state.activeStore);
+  const runOptimisticMutation = useOptimisticMutation();
   const [form, setForm] = useState<EditForm | null>(null);
   const [images, setImages] = useState<SheetImage[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -322,20 +345,34 @@ export function ProductDetailSheet() {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const loadedVariant = useRef<string | null>(null);
   const pendingAction = useRef<"close" | "preview" | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   const open = sheet !== null;
   const variantId = sheet?.variantId ?? null;
   const mode = sheet?.mode ?? "edit";
+  const detailKey =
+    activeStore && variantId
+      ? dashboardStoreKey(
+          activeStore,
+          `/dashboard/products/variants/${variantId}`,
+        )
+      : null;
+  const { data: rawDetail, error: detailError } =
+    useSWR<ProductVariantDetail>(detailKey, () =>
+      fetchDashboard<ProductVariantDetail>(
+        `/dashboard/products/variants/${variantId}`,
+        { storeId: activeStore },
+      ),
+    );
+  const detail =
+    rawDetail && rawDetail.id === variantId ? rawDetail : null;
+  const loading = Boolean(variantId) && !detail && !detailError;
+  const error = Boolean(detailError) && !detail;
 
   useEffect(() => {
-    if (!variantId) return;
-    let active = true;
-
-    setLoading(true);
-    setError(false);
-    setDetail(null);
+    loadedVariant.current = null;
     setForm(null);
     setImages([]);
     setTagInput("");
@@ -343,34 +380,27 @@ export function ProductDetailSheet() {
     setInitialSnapshot(null);
     setConfirmOpen(false);
     pendingAction.current = null;
-
-    api
-      .get(`/dashboard/products/variants/${variantId}`)
-      .then((response) => {
-        if (!active) return;
-        const next = response.data.data as ProductVariantDetail;
-        const nextForm = detailToForm(next);
-        const nextImages = next.images.map((image) => ({
-          key: image.id,
-          url: image.url,
-          publicId: image.publicId,
-        }));
-        setDetail(next);
-        setForm(nextForm);
-        setImages(nextImages);
-        setInitialSnapshot(formSnapshot(nextForm, nextImages));
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
   }, [variantId]);
+
+  useEffect(() => {
+    if (
+      !variantId ||
+      !detail ||
+      loadedVariant.current === variantId
+    ) {
+      return;
+    }
+    const nextForm = detailToForm(detail);
+    const nextImages = detail.images.map((image) => ({
+      key: image.id,
+      url: image.url,
+      publicId: image.publicId,
+    }));
+    setForm(nextForm);
+    setImages(nextImages);
+    setInitialSnapshot(formSnapshot(nextForm, nextImages));
+    loadedVariant.current = variantId;
+  }, [detail, variantId]);
 
   const categoryOptions = useMemo(
     () =>
@@ -584,7 +614,7 @@ export function ProductDetailSheet() {
   };
 
   const handleSave = async () => {
-    if (!form || !variantId || saving) return;
+    if (!form || !variantId || !activeStore || saving) return;
 
     if (!form.title.trim()) return toast.error("Add a product title.");
     if (!form.brand.trim()) return toast.error("Add a brand name.");
@@ -692,19 +722,100 @@ export function ProductDetailSheet() {
         .filter((image) => image.file)
         .forEach((image) => body.append("images", image.file as File));
 
-      await api.patch(`/dashboard/products/variants/${variantId}`, body, {
-        headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: (event) => {
-          if (!event.total) return;
-          uploadProgress.setProgress(
-            Math.round((event.loaded / event.total) * 90),
+      const previousRow = products.find(
+        (row) => row.id === variantId,
+      );
+      const patches: OptimisticPatch<any, unknown>[] = [];
+      if (previousRow) {
+        const selectedCategory = categories.find(
+          (category) => category.id === payload.categoryId,
+        );
+        const optimisticSizes: VariantSizeStock[] = activeNested
+          ? sizeStock.map((entry, index) => ({
+              label: entry.label,
+              quantity: entry.quantity,
+              lowStockThreshold: entry.lowStockThreshold,
+              variantStatus: deriveStockStatus(
+                entry.quantity,
+                entry.lowStockThreshold,
+              ),
+              sortOrder: index,
+              sellingPrice: entry.sellingPrice,
+              actualPrice: entry.actualPrice,
+            }))
+          : [];
+        const optimisticRow = buildOptimisticProductRow(previousRow, {
+          title: payload.title,
+          brand: payload.brand,
+          categoryId: payload.categoryId,
+          categoryName:
+            selectedCategory?.name ?? previousRow.categoryName,
+          categoryGroupName:
+            selectedCategory?.parentName ??
+            previousRow.categoryGroupName,
+          variantValue: payload.variantValue,
+          sellingPrice: payload.sellingPrice,
+          actualPrice: payload.actualPrice,
+          quantity: payload.quantity,
+          lowStockThreshold: payload.lowStockThreshold,
+          status: payload.status,
+          sizes: optimisticSizes,
+        });
+        patches.push(
+          productDetailUpdatePatch(
+            activeStore,
+            previousRow,
+            optimisticRow,
+          ),
+        );
+      } else {
+        patches.push(
+          revalidateDashboardPathPatch(activeStore, "/dashboard/products"),
+        );
+      }
+      patches.push(
+        revalidateDashboardPathPatch(
+          activeStore,
+          `/dashboard/products/variants/${variantId}`,
+        ),
+        revalidateDashboardPathPatch(
+          activeStore,
+          "/dashboard/products/options",
+        ),
+        revalidateDashboardPathPatch(activeStore, "/dashboard/inventory"),
+        revalidateDashboardPathPatch(activeStore, "/dashboard/discounts"),
+        ...(detail?.variants ?? [])
+          .filter((variant) => variant.id !== variantId)
+          .map((variant) =>
+            revalidateDashboardPathPatch(
+              activeStore,
+              `/dashboard/products/variants/${variant.id}`,
+            ),
+          ),
+      );
+
+      await runOptimisticMutation<unknown, any>({
+        request: async () => {
+          const response = await api.patch(
+            `/dashboard/products/variants/${variantId}`,
+            body,
+            {
+              headers: { "Content-Type": "multipart/form-data" },
+              onUploadProgress: (event) => {
+                if (!event.total) return;
+                uploadProgress.setProgress(
+                  Math.round((event.loaded / event.total) * 90),
+                );
+              },
+            },
           );
+          if (hasFiles) uploadProgress.finish();
+          return response.data;
         },
+        patches,
       });
-      if (hasFiles) uploadProgress.finish();
 
       toast.success("Product updated.");
-      retry();
       closeSheet();
     } catch (saveError) {
       if (hasFiles) uploadProgress.finish();

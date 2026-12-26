@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import useSWR from "swr";
 import axios from "axios";
 import {
   Check,
@@ -19,7 +25,17 @@ import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api } from "@/lib/api";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
+import {
+  buildOptimisticDiscountVariant,
+  discountListParams,
+  discountVariantPatch,
+} from "@/lib/discount-cache";
 import { formatNumber } from "@/lib/format";
+import { useOptimisticMutation } from "@/lib/optimistic";
 import { useDashboard } from "@/stores/dashboard-store";
 import type {
   DiscountCatalog,
@@ -169,10 +185,7 @@ function DiscountsSkeleton() {
 
 export function DiscountsPage() {
   const activeStore = useDashboard((state) => state.activeStore);
-  const [data, setData] = useState<DiscountCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const runOptimisticMutation = useOptimisticMutation();
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
@@ -185,46 +198,35 @@ export function DiscountsPage() {
   }, [activeStore, search]);
 
   useEffect(() => {
-    if (!activeStore) {
-      setData(null);
-      setLoading(false);
-      setError(false);
-      return;
-    }
-
-    let active = true;
     setEdits({});
-    setLoading(true);
-    setError(false);
+  }, [activeStore, page, limit, search]);
 
-    api
-      .get("/dashboard/discounts", {
-        params: {
-          page,
-          limit,
-          ...(search ? { search } : {}),
-        },
-      })
-      .then((response) => {
-        if (!active) return;
-        const next = response.data.data as DiscountCatalog;
-        if (page > Math.max(1, next.totalPages)) {
-          setPage(Math.max(1, next.totalPages));
-          return;
-        }
-        setData(next);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
+  const listParams = useMemo(
+    () => discountListParams({ page, limit, search }),
+    [page, limit, search],
+  );
+  const listKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/discounts", listParams)
+    : null;
+  const {
+    data,
+    error: listError,
+    isLoading,
+    mutate: mutateList,
+  } = useSWR<DiscountCatalog>(listKey, () =>
+    fetchDashboard<DiscountCatalog>("/dashboard/discounts", {
+      storeId: activeStore,
+      params: listParams,
+    }),
+  );
+  const loading = Boolean(activeStore) && isLoading;
+  const error = Boolean(listError) && !data;
 
-    return () => {
-      active = false;
-    };
-  }, [activeStore, page, limit, search, refreshKey]);
+  useEffect(() => {
+    if (!data) return;
+    const lastPage = Math.max(1, data.totalPages);
+    if (page > lastPage) setPage(lastPage);
+  }, [data, page]);
 
   const groups = data?.groups ?? [];
 
@@ -304,7 +306,7 @@ export function DiscountsPage() {
   };
 
   const saveVariant = async (variant: DiscountVariant) => {
-    if (savingId) return;
+    if (savingId || !activeStore) return;
 
     const edit = editFor(variant);
     const actualPrice = parseValue(edit.actualPrice);
@@ -335,30 +337,28 @@ export function DiscountsPage() {
       return;
     }
 
+    const optimistic = buildOptimisticDiscountVariant(variant, {
+      actualPrice,
+      sellingPrice,
+    });
     setSavingId(variant.id);
 
     try {
-      const response = await api.patch(
-        `/dashboard/discounts/variants/${variant.id}`,
-        { actualPrice, sellingPrice },
-      );
-      const updated = response.data.data as DiscountVariant;
-
-      setData((current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          groups: current.groups.map((group) =>
-            group.variants.some((item) => item.id === updated.id)
-              ? {
-                  ...group,
-                  variants: group.variants.map((item) =>
-                    item.id === updated.id ? updated : item,
-                  ),
-                }
-              : group,
+      await runOptimisticMutation<DiscountVariant, DiscountCatalog>({
+        request: async () => {
+          const response = await api.patch(
+            `/dashboard/discounts/variants/${variant.id}`,
+            { actualPrice, sellingPrice },
+          );
+          return response.data.data as DiscountVariant;
+        },
+        patches: [
+          discountVariantPatch<DiscountVariant>(
+            activeStore,
+            optimistic,
+            (result) => result,
           ),
-        };
+        ],
       });
       resetEdit(variant.id);
       toast.success(`Discount updated for ${variant.sku}.`);
@@ -432,7 +432,9 @@ export function DiscountsPage() {
           <CardContent className="p-0">
             <WidgetError
               label="discounts"
-              onRetry={() => setRefreshKey((key) => key + 1)}
+              onRetry={() => {
+                void mutateList();
+              }}
             />
           </CardContent>
         </Card>

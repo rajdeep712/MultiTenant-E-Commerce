@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
+import { invalidateDashboardAnalyticsOnWrite } from "../lib/dashboard-response-cache.js";
 import {
   createSizeChartController,
   deleteSizeChartController,
@@ -19,61 +20,61 @@ const sizeChartRouter = Router();
 sizeChartRouter.get(
   "/catalog",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getSizeChartCatalogController,
 );
 sizeChartRouter.get(
   "/context",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getSizeChartContextController,
 );
 sizeChartRouter.get(
   "/",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   listSizeChartsController,
 );
 sizeChartRouter.post(
   "/",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   createSizeChartController,
 );
 sizeChartRouter.post(
   "/import",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   importSizeChartController,
 );
 sizeChartRouter.get(
   "/:id/export",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   exportSizeChartController,
 );
 sizeChartRouter.post(
   "/:id/duplicate",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   duplicateSizeChartController,
 );
 sizeChartRouter.get(
   "/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getSizeChartController,
 );
 sizeChartRouter.patch(
   "/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   updateSizeChartController,
 );
 sizeChartRouter.delete(
   "/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   deleteSizeChartController,
 );
 

@@ -126,7 +126,13 @@ export const getCouponStatsController = async (
   const store = req.store;
   if (!store) return noStore(res);
 
-  const data = await getCouponStats(store.id, String(req.params.couponId));
+  const pageParam = (value: unknown) =>
+    Math.max(Math.trunc(Number(value)) || 1, 1);
+  const data = await getCouponStats(store.id, String(req.params.couponId), {
+    productPage: pageParam(req.query.productPage),
+    orderPage: pageParam(req.query.orderPage),
+    limit: Math.min(Math.max(Number(req.query.limit) || 5, 1), 20),
+  });
   return res.status(200).json(successResponse("Coupon stats fetched.", data));
 };
 

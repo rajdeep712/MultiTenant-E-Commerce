@@ -35,6 +35,11 @@ const validationError = (
 const queryString = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
+const queryPositiveInt = (value: unknown, fallback: number) => {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 export const getSizeChartCatalogController = async (
   _req: Request,
   res: Response,
@@ -81,6 +86,8 @@ export const listSizeChartsController = async (
     search: queryString(req.query.search),
     categorySlug: queryString(req.query.categorySlug),
     status,
+    page: queryPositiveInt(req.query.page, 1),
+    limit: queryPositiveInt(req.query.limit, 24),
   });
   return res.status(200).json(successResponse("Size charts fetched.", data));
 };

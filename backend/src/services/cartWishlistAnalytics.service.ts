@@ -1,6 +1,11 @@
+import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
 import { effectiveSizePrices } from "../utils/sizePricing.js";
+import {
+  resolveStoreAnalyticsRange,
+  type AnalyticsRange,
+} from "./analytics-window.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STALE_DAYS = 15;
@@ -289,14 +294,11 @@ const toCustomerMini = (user: {
 
 const serializeRange = (
   now: Date,
-  start?: Date | null,
-  endExclusive?: Date | null,
+  range: AnalyticsRange,
 ): EngagementRangeMeta => ({
-  start: start?.toISOString() ?? null,
-  end: endExclusive
-    ? new Date(endExclusive.getTime() - 1).toISOString()
-    : null,
-  isAllTime: !start && !endExclusive,
+  start: range.start.toISOString(),
+  end: new Date(range.endExclusive.getTime() - 1).toISOString(),
+  isAllTime: range.isAllTime,
   asOf: now.toISOString(),
 });
 
@@ -380,60 +382,89 @@ const loadProductMeta = async (
 ): Promise<Map<string, ProductMeta>> => {
   if (productGroupIds.length === 0) return new Map();
 
-  const groups = await prisma.productGroup.findMany({
-    where: { storeId, id: { in: productGroupIds } },
-    select: {
-      id: true,
-      title: true,
-      brand: true,
-      slug: true,
-      category: { select: { name: true } },
-      variants: {
-        select: {
-          sku: true,
-          status: true,
-          sellingPrice: true,
-          sizeInventories: { select: { sellingPrice: true } },
-          images: {
-            select: { url: true, isCover: true },
-            orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
-          },
-        },
+  const rows = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      title: string;
+      brand: string;
+      category: string;
+      slug: string;
+      image: string | null;
+      starting_price: unknown;
+      skus: string[] | null;
+    }>
+  >(Prisma.sql`
+    WITH eligible AS (
+      SELECT pv.id, pv."productGroupId", pv."sellingPrice"
+      FROM "ProductVariant" pv
+      WHERE pv."productGroupId" IN (${Prisma.join(productGroupIds)})
+        AND (
+          pv.status::text = 'PUBLISHED'
+          OR NOT EXISTS (
+            SELECT 1
+            FROM "ProductVariant" pub
+            WHERE pub."productGroupId" = pv."productGroupId"
+              AND pub.status::text = 'PUBLISHED'
+          )
+        )
+    )
+    SELECT
+      pg.id,
+      pg.title,
+      pg.brand,
+      cat.name AS category,
+      pg.slug,
+      (
+        SELECT img.url
+        FROM "ProductImage" img
+        JOIN "ProductVariant" pv ON pv.id = img."productVariantId"
+        WHERE pv."productGroupId" = pg.id
+        ORDER BY img."isCover" DESC, img."createdAt" ASC
+        LIMIT 1
+      ) AS image,
+      COALESCE((
+        SELECT MIN(prices.price)
+        FROM (
+          SELECT e."sellingPrice" AS price
+          FROM eligible e
+          WHERE e."productGroupId" = pg.id
+          UNION ALL
+          SELECT si."sellingPrice"
+          FROM "VariantSizeInventory" si
+          JOIN eligible e ON e.id = si."productVariantId"
+          WHERE e."productGroupId" = pg.id
+            AND si."sellingPrice" IS NOT NULL
+        ) prices
+        WHERE prices.price >= 0
+      ), 0) AS starting_price,
+      COALESCE((
+        SELECT json_agg(pv.sku)
+        FROM "ProductVariant" pv
+        WHERE pv."productGroupId" = pg.id
+          AND pv.sku IS NOT NULL
+          AND pv.sku <> ''
+      ), '[]'::json) AS skus
+    FROM "ProductGroup" pg
+    JOIN "Category" cat ON cat.id = pg."categoryId"
+    WHERE pg."storeId" = ${storeId}
+      AND pg.id IN (${Prisma.join(productGroupIds)})
+  `);
+
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        id: row.id,
+        title: row.title,
+        brand: row.brand,
+        category: row.category,
+        slug: row.slug,
+        image: row.image ?? null,
+        startingPrice: Number(row.starting_price ?? 0),
+        skus: (row.skus ?? []).filter(Boolean),
       },
-    },
-  });
-
-  const meta = new Map<string, ProductMeta>();
-  for (const group of groups) {
-    const images = group.variants.flatMap((variant) => variant.images);
-    const cover = images.find((image) => image.isCover) ?? images[0];
-    const published = group.variants.filter(
-      (variant) => variant.status === "PUBLISHED",
-    );
-    const priceVariants = published.length > 0 ? published : group.variants;
-    const priceCandidates = priceVariants.flatMap((variant) => [
-      Number(variant.sellingPrice),
-      ...variant.sizeInventories
-        .filter((entry) => entry.sellingPrice !== null)
-        .map((entry) => Number(entry.sellingPrice)),
-    ]);
-    const validPrices = priceCandidates.filter(
-      (value) => Number.isFinite(value) && value >= 0,
-    );
-
-    meta.set(group.id, {
-      id: group.id,
-      title: group.title,
-      brand: group.brand,
-      category: group.category.name,
-      slug: group.slug,
-      image: cover?.url ?? null,
-      startingPrice: validPrices.length > 0 ? Math.min(...validPrices) : 0,
-      skus: group.variants.map((variant) => variant.sku).filter(Boolean),
-    });
-  }
-
-  return meta;
+    ]),
+  );
 };
 
 const loadEngagement = async (
@@ -442,194 +473,231 @@ const loadEngagement = async (
   endExclusive?: Date | null,
 ) => {
   const now = new Date();
-  const dateFilter =
-    start || endExclusive
-      ? {
-          ...(start ? { gte: start } : {}),
-          ...(endExclusive ? { lt: endExclusive } : {}),
-        }
-      : undefined;
+  const range = await resolveStoreAnalyticsRange(storeId, start, endExclusive);
 
-  const [marketplaceRows, storefrontRows, wishlistRows] = await Promise.all([
-    prisma.cartItem.findMany({
-      where: {
-        ...(dateFilter ? { createdAt: dateFilter } : {}),
-        variant: { productGroup: { storeId } },
-      },
-      select: {
-        id: true,
-        variantId: true,
-        sizeLabel: true,
-        quantity: true,
-        createdAt: true,
-        updatedAt: true,
-        cart: {
-          select: {
-            userId: true,
-            user: { select: userSelect },
-          },
-        },
-        variant: { select: variantSelect },
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-    prisma.storeCartItem.findMany({
-      where: {
-        storeId,
-        ...(dateFilter ? { createdAt: dateFilter } : {}),
-      },
-      select: {
-        id: true,
-        variantId: true,
-        sizeLabel: true,
-        quantity: true,
-        createdAt: true,
-        updatedAt: true,
-        user: { select: userSelect },
-        variant: { select: variantSelect },
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-    prisma.wishlistItem.findMany({
-      where: {
-        ...(dateFilter ? { createdAt: dateFilter } : {}),
-        productGroup: { storeId },
-      },
-      select: {
-        id: true,
-        productGroupId: true,
-        createdAt: true,
-        user: { select: userSelect },
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-  ]);
+  const itemRows = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      channel: EngagementChannel;
+      variant_id: string | null;
+      product_group_id: string;
+      size_label: string | null;
+      quantity: number;
+      created_at: Date;
+      updated_at: Date;
+      user_id: string;
+      user_name: string;
+      user_email: string;
+      user_avatar: string | null;
+      user_created_at: Date;
+      variant_name: string | null;
+      variant_sku: string | null;
+      variant_value: string | null;
+      variant_selling_price: unknown;
+      variant_actual_price: unknown;
+      size_selling_price: unknown;
+      size_actual_price: unknown;
+    }>
+  >(Prisma.sql`
+    SELECT
+      x.id,
+      x.channel,
+      x.variant_id,
+      x.product_group_id,
+      x.size_label,
+      x.quantity,
+      x.created_at,
+      x.updated_at,
+      x.user_id,
+      x.user_name,
+      x.user_email,
+      x.user_avatar,
+      x.user_created_at,
+      x.variant_name,
+      x.variant_sku,
+      x.variant_value,
+      x.variant_selling_price,
+      x.variant_actual_price,
+      x.size_selling_price,
+      x.size_actual_price
+    FROM (
+      SELECT
+        mi.id,
+        'MARKETPLACE' AS channel,
+        mi."variantId" AS variant_id,
+        pv."productGroupId" AS product_group_id,
+        mi."sizeLabel" AS size_label,
+        mi.quantity,
+        mi."createdAt" AS created_at,
+        mi."updatedAt" AS updated_at,
+        u.id AS user_id,
+        u.name AS user_name,
+        u.email AS user_email,
+        u.avatar AS user_avatar,
+        u."createdAt" AS user_created_at,
+        pv.name AS variant_name,
+        pv.sku AS variant_sku,
+        pv."variantValue" AS variant_value,
+        pv."sellingPrice" AS variant_selling_price,
+        pv."actualPrice" AS variant_actual_price,
+        vsi."sellingPrice" AS size_selling_price,
+        vsi."actualPrice" AS size_actual_price
+      FROM "CartItem" mi
+      JOIN "Cart" c ON c.id = mi."cartId"
+      JOIN "User" u ON u.id = c."userId"
+      JOIN "ProductVariant" pv ON pv.id = mi."variantId"
+      JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+      LEFT JOIN "VariantSizeInventory" vsi
+        ON vsi."productVariantId" = pv.id
+        AND vsi."sizeLabel" = btrim(mi."sizeLabel")
+      WHERE mi."createdAt" >= ${range.start}
+        AND mi."createdAt" < ${range.endExclusive}
+        AND pg."storeId" = ${storeId}
+      UNION ALL
+      SELECT
+        si.id,
+        'STOREFRONT' AS channel,
+        si."variantId" AS variant_id,
+        pv."productGroupId" AS product_group_id,
+        si."sizeLabel" AS size_label,
+        si.quantity,
+        si."createdAt" AS created_at,
+        si."updatedAt" AS updated_at,
+        u.id AS user_id,
+        u.name AS user_name,
+        u.email AS user_email,
+        u.avatar AS user_avatar,
+        u."createdAt" AS user_created_at,
+        pv.name AS variant_name,
+        pv.sku AS variant_sku,
+        pv."variantValue" AS variant_value,
+        pv."sellingPrice" AS variant_selling_price,
+        pv."actualPrice" AS variant_actual_price,
+        vsi."sellingPrice" AS size_selling_price,
+        vsi."actualPrice" AS size_actual_price
+      FROM "StoreCartItem" si
+      JOIN "User" u ON u.id = si."userId"
+      JOIN "ProductVariant" pv ON pv.id = si."variantId"
+      JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+      LEFT JOIN "VariantSizeInventory" vsi
+        ON vsi."productVariantId" = pv.id
+        AND vsi."sizeLabel" = btrim(si."sizeLabel")
+      WHERE si."storeId" = ${storeId}
+        AND si."createdAt" >= ${range.start}
+        AND si."createdAt" < ${range.endExclusive}
+      UNION ALL
+      SELECT
+        wi.id,
+        'WISHLIST' AS channel,
+        NULL::text AS variant_id,
+        wi."productGroupId" AS product_group_id,
+        NULL::text AS size_label,
+        1 AS quantity,
+        wi."createdAt" AS created_at,
+        wi."createdAt" AS updated_at,
+        u.id AS user_id,
+        u.name AS user_name,
+        u.email AS user_email,
+        u.avatar AS user_avatar,
+        u."createdAt" AS user_created_at,
+        NULL::text AS variant_name,
+        NULL::text AS variant_sku,
+        NULL::text AS variant_value,
+        NULL::numeric AS variant_selling_price,
+        NULL::numeric AS variant_actual_price,
+        NULL::numeric AS size_selling_price,
+        NULL::numeric AS size_actual_price
+      FROM "WishlistItem" wi
+      JOIN "User" u ON u.id = wi."userId"
+      JOIN "ProductGroup" pg ON pg.id = wi."productGroupId"
+      WHERE wi."createdAt" >= ${range.start}
+        AND wi."createdAt" < ${range.endExclusive}
+        AND pg."storeId" = ${storeId}
+    ) x
+    ORDER BY
+      CASE x.channel
+        WHEN 'MARKETPLACE' THEN 0
+        WHEN 'STOREFRONT' THEN 1
+        ELSE 2
+      END,
+      x.created_at ASC,
+      x.id ASC
+  `);
 
-  const productIds = new Set<string>();
-  for (const row of marketplaceRows) {
-    productIds.add(row.variant.productGroupId);
-  }
-  for (const row of storefrontRows) {
-    productIds.add(row.variant.productGroupId);
-  }
-  for (const row of wishlistRows) {
-    productIds.add(row.productGroupId);
-  }
-
+  const productIds = new Set(itemRows.map((row) => row.product_group_id));
   const products = await loadProductMeta(storeId, [...productIds]);
   const records: EngagementRecord[] = [];
 
-  const pushRecord = (input: {
-    itemId: string;
-    channel: EngagementChannel;
-    user: CustomerMini;
-    product: ProductMeta | undefined;
-    variantId: string | null;
-    variantName: string | null;
-    sku: string | null;
-    sizeLabel: string | null;
-    quantity: number;
-    unitPrice: number;
-    createdAt: Date;
-    updatedAt: Date;
-  }) => {
-    if (!input.product) return;
+  for (const row of itemRows) {
+    const product = products.get(row.product_group_id);
+    if (!product) continue;
+
+    const user = toCustomerMini({
+      id: row.user_id,
+      name: row.user_name,
+      email: row.user_email,
+      avatar: row.user_avatar,
+      createdAt: row.user_created_at,
+    });
     const ageDays = Math.max(
       0,
-      (now.getTime() - input.createdAt.getTime()) / DAY_MS,
+      (now.getTime() - row.created_at.getTime()) / DAY_MS,
     );
     const daysStored = Math.floor(ageDays);
-    const unitPrice = round2(input.unitPrice);
+
+    let variantId: string | null = null;
+    let variantName: string | null = null;
+    let sku: string | null = null;
+    let sizeLabel: string | null = null;
+    let quantity = row.quantity;
+    let unitPrice = product.startingPrice;
+
+    if (row.channel !== "WISHLIST") {
+      const trimmedSize = (row.size_label ?? "").trim();
+      const prices = effectiveSizePrices(
+        {
+          sellingPrice: row.variant_selling_price,
+          actualPrice: row.variant_actual_price,
+        },
+        {
+          sellingPrice: row.size_selling_price,
+          actualPrice: row.size_actual_price,
+        },
+      );
+      variantId = row.variant_id;
+      variantName = row.variant_name;
+      sku = row.variant_sku;
+      sizeLabel = trimmedSize || row.variant_value?.trim() || null;
+      unitPrice = prices.sellingPrice;
+    } else {
+      quantity = 1;
+    }
+
+    const roundedUnitPrice = round2(unitPrice);
     records.push({
-      key: `${input.channel}:${input.itemId}`,
-      itemId: input.itemId,
-      channel: input.channel,
-      user: input.user,
-      product: input.product,
-      variantId: input.variantId,
-      variantName: input.variantName,
-      sku: input.sku,
-      sizeLabel: input.sizeLabel,
-      quantity: input.quantity,
-      unitPrice,
-      value: round2(unitPrice * input.quantity),
-      createdAt: input.createdAt,
-      updatedAt: input.updatedAt,
+      key: `${row.channel}:${row.id}`,
+      itemId: row.id,
+      channel: row.channel,
+      user,
+      product,
+      variantId,
+      variantName,
+      sku,
+      sizeLabel,
+      quantity,
+      unitPrice: roundedUnitPrice,
+      value: round2(roundedUnitPrice * quantity),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
       ageDays,
       daysStored,
-    });
-  };
-
-  for (const row of marketplaceRows) {
-    const product = products.get(row.variant.productGroupId);
-    const sizeLabel = row.sizeLabel.trim();
-    const sizeEntry = row.variant.sizeInventories.find(
-      (entry) => entry.sizeLabel === sizeLabel,
-    );
-    const { sellingPrice } = effectiveSizePrices(row.variant, sizeEntry);
-    pushRecord({
-      itemId: row.id,
-      channel: "MARKETPLACE",
-      user: toCustomerMini(row.cart.user),
-      product,
-      variantId: row.variantId,
-      variantName: row.variant.name,
-      sku: row.variant.sku,
-      sizeLabel:
-        sizeLabel || row.variant.variantValue?.trim() || null,
-      quantity: row.quantity,
-      unitPrice: sellingPrice,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    });
-  }
-
-  for (const row of storefrontRows) {
-    const product = products.get(row.variant.productGroupId);
-    const sizeLabel = row.sizeLabel.trim();
-    const sizeEntry = row.variant.sizeInventories.find(
-      (entry) => entry.sizeLabel === sizeLabel,
-    );
-    const { sellingPrice } = effectiveSizePrices(row.variant, sizeEntry);
-    pushRecord({
-      itemId: row.id,
-      channel: "STOREFRONT",
-      user: toCustomerMini(row.user),
-      product,
-      variantId: row.variantId,
-      variantName: row.variant.name,
-      sku: row.variant.sku,
-      sizeLabel:
-        sizeLabel || row.variant.variantValue?.trim() || null,
-      quantity: row.quantity,
-      unitPrice: sellingPrice,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    });
-  }
-
-  for (const row of wishlistRows) {
-    const product = products.get(row.productGroupId);
-    pushRecord({
-      itemId: row.id,
-      channel: "WISHLIST",
-      user: toCustomerMini(row.user),
-      product,
-      variantId: null,
-      variantName: null,
-      sku: null,
-      sizeLabel: null,
-      quantity: 1,
-      unitPrice: product?.startingPrice ?? 0,
-      createdAt: row.createdAt,
-      updatedAt: row.createdAt,
     });
   }
 
   return {
     now,
     records,
-    range: serializeRange(now, start, endExclusive),
+    range: serializeRange(now, range),
   };
 };
 

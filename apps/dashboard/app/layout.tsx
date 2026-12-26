@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/components/providers/auth-provider";
+import { SwrProvider } from "@/components/providers/swr-provider";
 import { DashboardLayout } from "@/components/seller/dashboard/dashboard-layout";
 import "./globals.css";
 import { Roboto } from "next/font/google";
@@ -21,9 +22,11 @@ export default function RootLayout({
   return (
     <html lang="en" className={cn("dark", "font-sans", roboto.variable)}>
       <body className="antialiased">
-        <AuthProvider>
-          <DashboardLayout>{children}</DashboardLayout>
-        </AuthProvider>
+        <SwrProvider>
+          <AuthProvider>
+            <DashboardLayout>{children}</DashboardLayout>
+          </AuthProvider>
+        </SwrProvider>
         <Toaster richColors position="top-right" />
       </body>
     </html>

@@ -90,14 +90,11 @@ const toStatRow = (
   revenue: round2(acc?.revenue ?? 0),
 });
 
-const computeDayMap = async (
+const computeDayWindow = async (
   storeId: string,
-  startKey: string,
-  endKeyExclusive: string,
+  start: Date,
+  endExclusive: Date,
 ): Promise<Map<string, DayAccumulator>> => {
-  const start = dayStartOfKey(startKey);
-  const endExclusive = dayStartOfKey(endKeyExclusive);
-
   const [events, orders] = await Promise.all([
     prisma.storeAnalyticsEvent.findMany({
       where: {
@@ -165,6 +162,17 @@ const computeDayMap = async (
 
   return map;
 };
+
+const computeDayMap = async (
+  storeId: string,
+  startKey: string,
+  endKeyExclusive: string,
+): Promise<Map<string, DayAccumulator>> =>
+  computeDayWindow(
+    storeId,
+    dayStartOfKey(startKey),
+    dayStartOfKey(endKeyExclusive),
+  );
 
 const upsertDayStats = async (
   storeId: string,
@@ -336,6 +344,59 @@ export const loadStoreDailyStats = async (
         orders: row.orders,
         revenue: row.revenue,
       });
+    }
+  }
+
+  const setAccumulatorRow = (
+    key: string,
+    acc: DayAccumulator | undefined,
+  ): void => {
+    const row = toStatRow(key, acc);
+    byKey.set(key, {
+      date: dateValueOfKey(key),
+      visitors: row.visitors,
+      pageViews: row.pageViews,
+      storefrontVisitors: row.storefrontVisitors,
+      storefrontPageViews: row.storefrontPageViews,
+      orders: row.orders,
+      revenue: row.revenue,
+    });
+  };
+
+  const startDayStart = dayStartOfKey(startKey);
+  const startDayNext = dayStartOfKey(addDaysToKey(startKey, 1));
+  const endDayStart = dayStartOfKey(endKey);
+  const endDayNext = dayStartOfKey(addDaysToKey(endKey, 1));
+  const startsPartial = start.getTime() > startDayStart.getTime();
+  const endsPartial = endExclusive.getTime() < endDayNext.getTime();
+
+  if (startsPartial || endsPartial) {
+    if (startKey === endKey) {
+      const partialStart = startsPartial ? start : startDayStart;
+      const partialEnd = endsPartial ? endExclusive : endDayNext;
+      const partialMap = await computeDayWindow(
+        storeId,
+        partialStart,
+        partialEnd,
+      );
+      setAccumulatorRow(startKey, partialMap.get(startKey));
+    } else {
+      if (startsPartial) {
+        const partialStartMap = await computeDayWindow(
+          storeId,
+          start,
+          startDayNext,
+        );
+        setAccumulatorRow(startKey, partialStartMap.get(startKey));
+      }
+      if (endsPartial) {
+        const partialEndMap = await computeDayWindow(
+          storeId,
+          endDayStart,
+          endExclusive,
+        );
+        setAccumulatorRow(endKey, partialEndMap.get(endKey));
+      }
     }
   }
 

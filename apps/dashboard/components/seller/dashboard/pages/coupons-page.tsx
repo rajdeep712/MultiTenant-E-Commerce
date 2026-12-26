@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
 import {
   BarChart3,
   CalendarClock,
@@ -35,9 +36,22 @@ import { PaginationBar } from "@/components/seller/dashboard/pagination-bar";
 import { CouponFormSheet } from "./coupon-form-sheet";
 import { CouponStatsSheet } from "./coupon-stats-sheet";
 import { api } from "@/lib/api";
+import {
+  couponDeletePatch,
+  couponListParams,
+  couponUpsertPatch,
+  isTemporaryCouponId,
+  setCouponActive,
+} from "@/lib/coupon-cache";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
+import { useOptimisticMutation } from "@/lib/optimistic";
 import { useDashboard } from "@/stores/dashboard-store";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatCurrency, formatDateTime, formatNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type {
   CouponListItem,
   CouponListPage,
@@ -138,78 +152,79 @@ export function CouponsPage() {
   const [status, setStatus] = useState<CouponStatusFilter>("ALL");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
-  const [data, setData] = useState<CouponListPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editCoupon, setEditCoupon] = useState<CouponListItem | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [statsId, setStatsId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CouponListItem | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const search = useDebouncedValue(searchInput.trim(), 300);
+  const runOptimisticMutation = useOptimisticMutation();
 
   useEffect(() => {
     setPage(1);
   }, [search, status]);
 
+  const listParams = useMemo(
+    () => couponListParams({ page, limit, status, search }),
+    [page, limit, status, search],
+  );
+  const listKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/coupons", listParams)
+    : null;
+  const {
+    data,
+    error: listError,
+    isLoading,
+    mutate: mutateList,
+  } = useSWR<CouponListPage>(listKey, () =>
+    fetchDashboard<CouponListPage>("/dashboard/coupons", {
+      storeId: activeStore,
+      params: listParams,
+    }),
+  );
+  const loading = Boolean(activeStore) && isLoading;
+  const error = Boolean(listError) && !data;
+
   useEffect(() => {
-    if (!activeStore) {
-      setData(null);
-      setLoading(false);
-      setError(false);
-      return;
-    }
+    if (!data) return;
+    const lastPage = Math.max(1, data.totalPages);
+    if (page > lastPage) setPage(lastPage);
+  }, [data, page]);
 
-    let active = true;
-    setLoading(true);
-    setError(false);
-
-    api
-      .get("/dashboard/coupons", {
-        params: {
-          page,
-          limit,
-          status,
-          ...(search ? { search } : {}),
-        },
-      })
-      .then((res) => {
-        if (!active) return;
-        const next = res.data.data as CouponListPage;
-        if (page > Math.max(1, next.totalPages)) {
-          setPage(Math.max(1, next.totalPages));
-          return;
-        }
-        setData(next);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeStore, page, limit, search, status, refreshKey]);
-
-  const refresh = () => setRefreshKey((key) => key + 1);
   const summary = data?.summary;
   const coupons = data?.coupons ?? [];
 
   const toggleStatus = async (coupon: CouponListItem) => {
+    if (!activeStore || actionBusy || isTemporaryCouponId(coupon.id)) return;
     const key = `${coupon.id}:status`;
+    const nextActive = !coupon.isActive;
+    const optimistic = setCouponActive(coupon, nextActive);
     setActionBusy(key);
     try {
-      await api.patch(`/dashboard/coupons/${coupon.id}/status`, {
-        isActive: !coupon.isActive,
+      await runOptimisticMutation<
+        { id: string; isActive: boolean },
+        CouponListPage
+      >({
+        request: async () => {
+          const response = await api.patch(
+            `/dashboard/coupons/${coupon.id}/status`,
+            { isActive: nextActive },
+          );
+          return response.data.data as { id: string; isActive: boolean };
+        },
+        patches: [
+          couponUpsertPatch<{ id: string; isActive: boolean }>(
+            activeStore,
+            optimistic,
+            coupon,
+            (result) => setCouponActive(coupon, result.isActive),
+          ),
+        ],
       });
       toast.success(
         coupon.isActive ? "Coupon deactivated." : "Coupon updated.",
       );
-      refresh();
     } catch {
       toast.error("Could not update this coupon.");
     } finally {
@@ -218,19 +233,41 @@ export function CouponsPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    const key = `${deleteTarget.id}:delete`;
+    if (
+      !deleteTarget ||
+      actionBusy ||
+      !activeStore ||
+      isTemporaryCouponId(deleteTarget.id)
+    ) {
+      return;
+    }
+    const target = deleteTarget;
+    const key = `${target.id}:delete`;
     setActionBusy(key);
+    setDeleteTarget(null);
     try {
-      await api.delete(`/dashboard/coupons/${deleteTarget.id}`);
+      await runOptimisticMutation<{ id: string }, CouponListPage>({
+        request: async () => {
+          const response = await api.delete(
+            `/dashboard/coupons/${target.id}`,
+          );
+          return response.data.data as { id: string };
+        },
+        patches: [couponDeletePatch(activeStore, target)],
+      });
       toast.success("Coupon deleted.");
-      setDeleteTarget(null);
-      refresh();
     } catch {
+      setDeleteTarget(target);
       toast.error("Could not delete this coupon.");
     } finally {
       setActionBusy(null);
     }
+  };
+
+  const openEditCoupon = (coupon: CouponListItem) => {
+    if (isTemporaryCouponId(coupon.id)) return;
+    setEditCoupon(coupon);
+    setEditOpen(true);
   };
 
   const tabCount = (value: CouponStatusFilter) => {
@@ -323,7 +360,12 @@ export function CouponsPage() {
       <Card className="border-border shadow-sm">
         <CardContent className="p-0">
           {error && coupons.length === 0 ? (
-            <WidgetError label="coupons" onRetry={refresh} />
+            <WidgetError
+              label="coupons"
+              onRetry={() => {
+                void mutateList();
+              }}
+            />
           ) : !loading && coupons.length === 0 ? (
             <EmptyState
               icon={TicketPercent}
@@ -377,19 +419,30 @@ export function CouponsPage() {
                     coupons.map((coupon) => {
                       const busyStatus = actionBusy === `${coupon.id}:status`;
                       const busyDelete = actionBusy === `${coupon.id}:delete`;
+                      const pending = isTemporaryCouponId(coupon.id);
                       return (
                         <tr
                           key={coupon.id}
-                          tabIndex={0}
-                          aria-label={`Edit coupon ${coupon.name}`}
-                          onClick={() => setEditCoupon(coupon)}
+                          tabIndex={pending ? -1 : 0}
+                          aria-label={
+                            pending
+                              ? `Saving coupon ${coupon.name}`
+                              : `Edit coupon ${coupon.name}`
+                          }
+                          onClick={() => openEditCoupon(coupon)}
                           onKeyDown={(event) => {
+                            if (pending) return;
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault();
-                              setEditCoupon(coupon);
+                              openEditCoupon(coupon);
                             }
                           }}
-                          className="cursor-pointer border-b border-border/50 transition last:border-0 hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none"
+                          className={cn(
+                            "border-b border-border/50 transition last:border-0",
+                            pending
+                              ? "cursor-default opacity-70"
+                              : "cursor-pointer hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none",
+                          )}
                         >
                           <td className="p-3">
                             <p className="text-xs font-semibold text-foreground">
@@ -443,6 +496,7 @@ export function CouponsPage() {
                                 variant="ghost"
                                 size="icon-sm"
                                 title="View stats"
+                                disabled={pending}
                                 onClick={() => setStatsId(coupon.id)}
                               >
                                 <BarChart3 className="h-3.5 w-3.5" />
@@ -455,7 +509,7 @@ export function CouponsPage() {
                                     ? "Deactivate coupon"
                                     : "Activate coupon"
                                 }
-                                disabled={busyStatus}
+                                disabled={busyStatus || pending}
                                 onClick={() => toggleStatus(coupon)}
                               >
                                 {busyStatus ? (
@@ -470,7 +524,7 @@ export function CouponsPage() {
                                 variant="ghost"
                                 size="icon-sm"
                                 title="Delete coupon"
-                                disabled={busyDelete}
+                                disabled={busyDelete || pending}
                                 onClick={() => setDeleteTarget(coupon)}
                               >
                                 {busyDelete ? (
@@ -502,22 +556,16 @@ export function CouponsPage() {
         </CardContent>
       </Card>
 
-      <CouponFormSheet
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        onSaved={refresh}
-      />
+      <CouponFormSheet open={createOpen} onOpenChange={setCreateOpen} />
 
       <CouponFormSheet
         coupon={editCoupon}
-        open={Boolean(editCoupon)}
-        onOpenChange={(open) => {
-          if (!open) setEditCoupon(null);
-        }}
-        onSaved={refresh}
+        open={editOpen}
+        onOpenChange={setEditOpen}
       />
 
       <CouponStatsSheet
+        key={statsId ?? "coupon-stats"}
         couponId={statsId}
         open={Boolean(statsId)}
         onOpenChange={(open) => {

@@ -1,9 +1,12 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { AppError } from "../utils/appError.js";
+import { resolveStoreAnalyticsRange } from "./analytics-window.service.js";
 
 export type CouponStatus = "ACTIVE" | "SCHEDULED" | "EXPIRED" | "INACTIVE";
 export type CouponStatusFilter = CouponStatus | "ALL";
+
+const EXCLUDED_ORDER_STATUSES = ["CANCELLED", "RETURNED"] as const;
 
 const couponInclude = {
   categories: {
@@ -121,10 +124,34 @@ interface CouponProductStat {
   discountAmount: number;
 }
 
+export interface CouponAppliedOrder {
+  orderId: string;
+  orderNumber: string;
+  buyerName: string;
+  buyerEmail: string;
+  status: string;
+  createdAt: string;
+  totalAmount: number;
+  discountAmount: number;
+  units: number;
+}
+
+export interface CouponStatsPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface CouponStatsDetail {
   coupon: CouponListItem;
   totals: CouponStats & { revenue: number };
   products: CouponProductStat[];
+  appliedOrders: CouponAppliedOrder[];
+  pagination: {
+    products: CouponStatsPagination;
+    orders: CouponStatsPagination;
+  };
 }
 
 interface RawCouponProductStat {
@@ -248,123 +275,215 @@ export const getCoupons = async (
   const { page, limit, search, status } = options;
   const now = new Date();
   const skip = (page - 1) * limit;
-  const baseWhere: Prisma.CouponWhereInput = {
-    storeId,
-    deletedAt: null,
-  };
-  const where: Prisma.CouponWhereInput = {
-    ...baseWhere,
-    ...(search
-      ? {
-          OR: [
-            { name: { contains: search, mode: "insensitive" } },
-            { code: { contains: search, mode: "insensitive" } },
-            { description: { contains: search, mode: "insensitive" } },
-          ],
-        }
-      : {}),
-    ...(status !== "ALL" ? statusWhere(status, now) : {}),
-  };
+  const filters = [
+    Prisma.sql`c."storeId" = ${storeId}`,
+    Prisma.sql`AND c."deletedAt" IS NULL`,
+    search
+      ? Prisma.sql`AND (
+          strpos(lower(c.name), lower(${search})) > 0
+          OR strpos(lower(c.code), lower(${search})) > 0
+          OR strpos(lower(COALESCE(c.description, '')), lower(${search})) > 0
+        )`
+      : Prisma.empty,
+    status === "INACTIVE"
+      ? Prisma.sql`AND NOT c."isActive"`
+      : status === "SCHEDULED"
+        ? Prisma.sql`AND c."isActive" AND c."startsAt" > ${now}`
+        : status === "EXPIRED"
+          ? Prisma.sql`AND c."isActive" AND c."endsAt" < ${now}`
+          : status === "ACTIVE"
+            ? Prisma.sql`AND c."isActive"
+                AND (c."startsAt" IS NULL OR c."startsAt" <= ${now})
+                AND (c."endsAt" IS NULL OR c."endsAt" >= ${now})`
+            : Prisma.empty,
+  ];
 
-  const [
-    coupons,
-    total,
-    totalCoupons,
-    active,
-    scheduled,
-    expired,
-    inactive,
-    orders,
-    unitAggregate,
-    discountAggregate,
-  ] = await Promise.all([
-    prisma.coupon.findMany({
-      where,
-      include: couponInclude,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take: limit,
-    }),
-    prisma.coupon.count({ where }),
-    prisma.coupon.count({ where: baseWhere }),
-    prisma.coupon.count({
-      where: { ...baseWhere, ...statusWhere("ACTIVE", now) },
-    }),
-    prisma.coupon.count({
-      where: { ...baseWhere, ...statusWhere("SCHEDULED", now) },
-    }),
-    prisma.coupon.count({
-      where: { ...baseWhere, ...statusWhere("EXPIRED", now) },
-    }),
-    prisma.coupon.count({
-      where: { ...baseWhere, ...statusWhere("INACTIVE", now) },
-    }),
-    prisma.couponRedemption.count({
-      where: { storeId, coupon: { deletedAt: null } },
-    }),
-    prisma.couponRedemptionItem.aggregate({
-      where: { coupon: { storeId, deletedAt: null } },
-      _sum: { quantity: true },
-    }),
-    prisma.couponRedemption.aggregate({
-      where: { storeId, coupon: { deletedAt: null } },
-      _sum: { discountAmount: true },
-    }),
-  ]);
+  const summaryRows = await prisma.$queryRaw<
+    Array<{
+      total: number;
+      active: number;
+      scheduled: number;
+      expired: number;
+      inactive: number;
+      orders: number;
+      units: number;
+      discount_amount: unknown;
+      filtered_total: number;
+      coupons: Array<{
+        id: string;
+        name: string;
+        code: string;
+        description: string | null;
+        discountType: "PERCENTAGE" | "FIXED";
+        discountValue: number;
+        maxDiscountAmount: number | null;
+        scope: "ALL" | "CATEGORIES" | "VARIANTS";
+        isActive: boolean;
+        startsAt: string | null;
+        endsAt: string | null;
+        createdAt: string;
+        categories: CouponTargetCategory[] | null;
+        variants: CouponTargetVariant[] | null;
+        orders: number;
+        units: number;
+        discount_amount: number;
+      }> | null;
+    }>
+  >(Prisma.sql`
+    WITH store_coupons AS (
+      SELECT *
+      FROM "Coupon"
+      WHERE "storeId" = ${storeId} AND "deletedAt" IS NULL
+    ),
+    filtered AS (
+      SELECT c.*
+      FROM "Coupon" c
+      WHERE ${Prisma.join(filters, " ")}
+    ),
+    valid_redemptions AS (
+      SELECT r.id, r."couponId", r."discountAmount"
+      FROM "CouponRedemption" r
+      JOIN "Order" o ON o.id = r."orderId"
+      JOIN store_coupons c ON c.id = r."couponId"
+      WHERE o.status::text NOT IN ('CANCELLED', 'RETURNED')
+    ),
+    units AS (
+      SELECT v."couponId", SUM(ri.quantity)::int AS units
+      FROM valid_redemptions v
+      JOIN "CouponRedemptionItem" ri ON ri."redemptionId" = v.id
+      GROUP BY v."couponId"
+    ),
+    page_stats AS (
+      SELECT
+        v."couponId" AS coupon_id,
+        count(*)::int AS orders,
+        COALESCE(MAX(u.units), 0)::int AS units,
+        COALESCE(SUM(v."discountAmount"), 0) AS discount_amount
+      FROM valid_redemptions v
+      LEFT JOIN units u ON u."couponId" = v."couponId"
+      GROUP BY v."couponId"
+    ),
+    page_rows AS (
+      SELECT
+        c.*,
+        COALESCE(ps.orders, 0)::int AS orders,
+        COALESCE(ps.units, 0)::int AS units,
+        COALESCE(ps.discount_amount, 0) AS discount_amount,
+        COALESCE((
+          SELECT json_agg(json_build_object(
+            'id', cat.id,
+            'name', cat.name,
+            'type', cat.type::text,
+            'parentName', parent.name
+          ))
+          FROM "CouponCategory" cc
+          JOIN "Category" cat ON cat.id = cc."categoryId"
+          LEFT JOIN "Category" parent ON parent.id = cat."parentId"
+          WHERE cc."couponId" = c.id
+        ), '[]'::json) AS categories,
+        COALESCE((
+          SELECT json_agg(json_build_object(
+            'id', v.id,
+            'name', v.name,
+            'sku', v.sku,
+            'variantValue', v."variantValue",
+            'price', v."sellingPrice",
+            'stock', COALESCE(inv.quantity, 0),
+            'image', (
+              SELECT img.url
+              FROM "ProductImage" img
+              WHERE img."productVariantId" = v.id
+              ORDER BY img."isCover" DESC, img."createdAt" ASC
+              LIMIT 1
+            ),
+            'productGroupId', pg.id,
+            'productTitle', pg.title,
+            'productSlug', pg.slug
+          ))
+          FROM "CouponVariant" cv
+          JOIN "ProductVariant" v ON v.id = cv."variantId"
+          JOIN "ProductGroup" pg ON pg.id = v."productGroupId"
+          LEFT JOIN "Inventory" inv ON inv."productVariantId" = v.id
+          WHERE cv."couponId" = c.id
+        ), '[]'::json) AS variants
+      FROM filtered c
+      LEFT JOIN page_stats ps ON ps.coupon_id = c.id
+      ORDER BY c."createdAt" DESC, c.id DESC
+      LIMIT ${limit}::int OFFSET ${skip}::int
+    )
+    SELECT
+      (SELECT count(*) FROM store_coupons)::int AS total,
+      (SELECT count(*) FROM store_coupons
+        WHERE "isActive"
+          AND ("startsAt" IS NULL OR "startsAt" <= ${now})
+          AND ("endsAt" IS NULL OR "endsAt" >= ${now}))::int AS active,
+      (SELECT count(*) FROM store_coupons
+        WHERE "isActive" AND "startsAt" > ${now})::int AS scheduled,
+      (SELECT count(*) FROM store_coupons
+        WHERE "isActive" AND "endsAt" < ${now})::int AS expired,
+      (SELECT count(*) FROM store_coupons
+        WHERE NOT "isActive")::int AS inactive,
+      (SELECT count(*) FROM valid_redemptions)::int AS orders,
+      (SELECT COALESCE(SUM(ri.quantity), 0)::int
+        FROM "CouponRedemptionItem" ri
+        WHERE ri."redemptionId" IN (SELECT id FROM valid_redemptions)) AS units,
+      (SELECT COALESCE(SUM("discountAmount"), 0)
+        FROM valid_redemptions) AS discount_amount,
+      (SELECT count(*)::int FROM filtered) AS filtered_total,
+      COALESCE((
+        SELECT json_agg(row_to_json(p) ORDER BY p."createdAt" DESC, p.id DESC)
+        FROM page_rows p
+      ), '[]'::json) AS coupons
+  `);
+  const summary = summaryRows[0];
+  const coupons: CouponListItem[] = (summary?.coupons ?? []).map((coupon) => {
+    const startsAt = coupon.startsAt ? new Date(coupon.startsAt) : null;
+    const endsAt = coupon.endsAt ? new Date(coupon.endsAt) : null;
 
-  const couponIds = coupons.map((coupon) => coupon.id);
-  const [redemptionRows, itemRows] = await Promise.all([
-    couponIds.length
-      ? prisma.couponRedemption.groupBy({
-          by: ["couponId"],
-          where: { couponId: { in: couponIds } },
-          _count: { _all: true },
-          _sum: { discountAmount: true },
-        })
-      : Promise.resolve([]),
-    couponIds.length
-      ? prisma.couponRedemptionItem.groupBy({
-          by: ["couponId"],
-          where: { couponId: { in: couponIds } },
-          _sum: { quantity: true },
-        })
-      : Promise.resolve([]),
-  ]);
-
-  const orderMap = new Map(
-    redemptionRows.map((row) => [
-      row.couponId,
-      {
-        orders: row._count._all,
-        discountAmount: Number(row._sum.discountAmount ?? 0),
-      },
-    ]),
-  );
-  const unitMap = new Map(
-    itemRows.map((row) => [row.couponId, row._sum.quantity ?? 0]),
-  );
+    return {
+      id: coupon.id,
+      name: coupon.name,
+      code: coupon.code,
+      description: coupon.description,
+      discountType: coupon.discountType,
+      discountValue: Number(coupon.discountValue),
+      maxDiscountAmount:
+        coupon.maxDiscountAmount == null
+          ? null
+          : Number(coupon.maxDiscountAmount),
+      scope: coupon.scope,
+      isActive: coupon.isActive,
+      startsAt: startsAt?.toISOString() ?? null,
+      endsAt: endsAt?.toISOString() ?? null,
+      createdAt: new Date(coupon.createdAt).toISOString(),
+      status: couponStatus(
+        { isActive: coupon.isActive, startsAt, endsAt },
+        now,
+      ),
+      categories: coupon.categories ?? [],
+      variants: coupon.variants ?? [],
+      orders: coupon.orders ?? 0,
+      units: coupon.units ?? 0,
+      discountAmount: round2(Number(coupon.discount_amount ?? 0)),
+    };
+  });
+  const total = summary?.filtered_total ?? 0;
 
   return {
-    coupons: coupons.map((coupon) =>
-      serializeCoupon(coupon, {
-        orders: orderMap.get(coupon.id)?.orders ?? 0,
-        units: unitMap.get(coupon.id) ?? 0,
-        discountAmount: orderMap.get(coupon.id)?.discountAmount ?? 0,
-      }),
-    ),
+    coupons,
     total,
     page,
     limit,
     totalPages: Math.ceil(total / limit),
     summary: {
-      total: totalCoupons,
-      active,
-      scheduled,
-      expired,
-      inactive,
-      orders,
-      units: unitAggregate._sum.quantity ?? 0,
-      discountAmount: round2(Number(discountAggregate._sum.discountAmount ?? 0)),
+      total: summary?.total ?? 0,
+      active: summary?.active ?? 0,
+      scheduled: summary?.scheduled ?? 0,
+      expired: summary?.expired ?? 0,
+      inactive: summary?.inactive ?? 0,
+      orders: summary?.orders ?? 0,
+      units: summary?.units ?? 0,
+      discountAmount: round2(Number(summary?.discount_amount ?? 0)),
     },
   };
 };
@@ -798,6 +917,7 @@ export const deleteCoupon = async (
 export const getCouponStats = async (
   storeId: string,
   couponId: string,
+  options: { productPage?: number; orderPage?: number; limit?: number } = {},
 ): Promise<CouponStatsDetail> => {
   const coupon = await prisma.coupon.findFirst({
     where: { id: couponId, storeId, deletedAt: null },
@@ -808,16 +928,68 @@ export const getCouponStats = async (
     throw new AppError("Coupon not found.", "COUPON_NOT_FOUND", 404);
   }
 
-  const [redemptionAggregate, itemAggregate, productRows] = await Promise.all([
+  const normalizePage = (value?: number) => {
+    const parsed = Math.trunc(Number(value));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  };
+  const productPage = normalizePage(options.productPage);
+  const orderPage = normalizePage(options.orderPage);
+  const requestedLimit = Math.trunc(Number(options.limit));
+  const limit =
+    Number.isFinite(requestedLimit) && requestedLimit > 0
+      ? Math.min(requestedLimit, 20)
+      : 5;
+
+  const range = await resolveStoreAnalyticsRange(storeId);
+  const redemptionWhere: Prisma.CouponRedemptionWhereInput = {
+    couponId,
+    storeId,
+    createdAt: { gte: range.start, lt: range.endExclusive },
+    order: { status: { notIn: [...EXCLUDED_ORDER_STATUSES] } },
+  };
+  const itemWhere: Prisma.CouponRedemptionItemWhereInput = {
+    couponId,
+    redemption: {
+      createdAt: { gte: range.start, lt: range.endExclusive },
+      order: { status: { notIn: [...EXCLUDED_ORDER_STATUSES] } },
+    },
+  };
+  const validOrderSql = Prisma.sql`
+    ri."couponId" = ${couponId}
+    AND r."storeId" = ${storeId}
+    AND r."createdAt" >= ${range.start}
+    AND r."createdAt" < ${range.endExclusive}
+    AND o.status NOT IN ('CANCELLED', 'RETURNED')
+  `;
+
+  const [
+    redemptionAggregate,
+    itemAggregate,
+    productCountRows,
+    productRows,
+    orderTotal,
+    appliedOrders,
+  ] = await Promise.all([
     prisma.couponRedemption.aggregate({
-      where: { couponId, storeId },
+      where: redemptionWhere,
       _count: { _all: true },
       _sum: { discountAmount: true },
     }),
     prisma.couponRedemptionItem.aggregate({
-      where: { couponId },
+      where: itemWhere,
       _sum: { quantity: true, lineTotal: true },
     }),
+    prisma.$queryRaw<{ total: number }[]>(Prisma.sql`
+      SELECT COUNT(*)::int AS total
+      FROM (
+        SELECT 1
+        FROM "CouponRedemptionItem" ri
+        JOIN "CouponRedemption" r ON r.id = ri."redemptionId"
+        JOIN "Order" o ON o.id = r."orderId"
+        WHERE ${validOrderSql}
+        GROUP BY ri."productGroupId", ri."variantId"
+      ) grouped
+    `),
     prisma.$queryRaw<RawCouponProductStat[]>(Prisma.sql`
       SELECT
         ri."productGroupId",
@@ -831,12 +1003,36 @@ export const getCouponStats = async (
         COALESCE(SUM(ri."discountAmount"), 0) AS "discountAmount"
       FROM "CouponRedemptionItem" ri
       JOIN "CouponRedemption" r ON r.id = ri."redemptionId"
-      WHERE ri."couponId" = ${couponId} AND r."storeId" = ${storeId}
+      JOIN "Order" o ON o.id = r."orderId"
+      WHERE ${validOrderSql}
       GROUP BY ri."productGroupId", ri."variantId"
-      ORDER BY units DESC, "productTitle" ASC
+      ORDER BY units DESC, "productTitle" ASC, ri."productGroupId" ASC, ri."variantId" ASC
+      LIMIT ${limit} OFFSET ${(productPage - 1) * limit}
     `),
+    prisma.couponRedemption.count({ where: redemptionWhere }),
+    prisma.couponRedemption.findMany({
+      where: redemptionWhere,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (orderPage - 1) * limit,
+      take: limit,
+      select: {
+        orderId: true,
+        discountAmount: true,
+        items: { select: { quantity: true } },
+        order: {
+          select: {
+            orderNumber: true,
+            status: true,
+            totalAmount: true,
+            createdAt: true,
+            buyer: { select: { name: true, email: true } },
+          },
+        },
+      },
+    }),
   ]);
 
+  const productTotal = Number(productCountRows[0]?.total ?? 0);
   const totals = {
     orders: redemptionAggregate._count._all,
     units: itemAggregate._sum.quantity ?? 0,
@@ -864,5 +1060,30 @@ export const getCouponStats = async (
       revenue: round2(Number(row.revenue)),
       discountAmount: round2(Number(row.discountAmount)),
     })),
+    appliedOrders: appliedOrders.map((row) => ({
+      orderId: row.orderId,
+      orderNumber: row.order.orderNumber,
+      buyerName: row.order.buyer.name,
+      buyerEmail: row.order.buyer.email,
+      status: row.order.status,
+      createdAt: row.order.createdAt.toISOString(),
+      totalAmount: round2(Number(row.order.totalAmount)),
+      discountAmount: round2(Number(row.discountAmount)),
+      units: row.items.reduce((sum, item) => sum + item.quantity, 0),
+    })),
+    pagination: {
+      products: {
+        page: productPage,
+        limit,
+        total: productTotal,
+        totalPages: Math.ceil(productTotal / limit),
+      },
+      orders: {
+        page: orderPage,
+        limit,
+        total: orderTotal,
+        totalPages: Math.ceil(orderTotal / limit),
+      },
+    },
   };
 };

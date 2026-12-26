@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import useSWR from "swr";
+import Link from "next/link";
 import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Loader2,
   PackageCheck,
   ReceiptText,
@@ -21,12 +26,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatsCard } from "@/components/seller/dashboard/stats-card";
 import { EmptyState } from "@/components/seller/dashboard/empty-state";
 import { WidgetError } from "@/components/seller/dashboard/widget-error";
-import { api } from "@/lib/api";
+import { OrderStatusBadge } from "@/temp/seller-dashboard-data";
+import { couponStatsKey } from "@/lib/coupon-cache";
+import { fetchDashboard } from "@/lib/dashboard-cache";
 import { useDashboard } from "@/stores/dashboard-store";
 import {
   formatCurrency,
   formatDateTime,
   formatNumber,
+  orderStatusLabel,
 } from "@/lib/format";
 import type {
   CouponListItem,
@@ -39,6 +47,8 @@ interface CouponStatsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
+
+const PAGE_SIZE = 5;
 
 const statusClass: Record<CouponStatus, string> = {
   ACTIVE:
@@ -97,8 +107,301 @@ function StatsSkeleton() {
           </Card>
         ))}
       </div>
-      <Skeleton className="h-44 w-full rounded-xl" />
+      <Skeleton className="h-48 w-full rounded-xl" />
+      <Skeleton className="h-48 w-full rounded-xl" />
     </div>
+  );
+}
+
+function SheetPager({
+  page,
+  total,
+  totalPages,
+  disabled,
+  onPageChange,
+}: {
+  page: number;
+  total: number;
+  totalPages: number;
+  disabled: boolean;
+  onPageChange: (page: number) => void;
+}) {
+  if (total === 0) return null;
+
+  const start = (page - 1) * PAGE_SIZE + 1;
+  const end = Math.min(page * PAGE_SIZE, total);
+
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5">
+      <span className="text-[11px] text-muted-foreground">
+        Showing {formatNumber(start)}–{formatNumber(end)} of{" "}
+        {formatNumber(total)}
+      </span>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-muted-foreground">
+          Page {page} of {Math.max(totalPages, 1)}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Previous page"
+            disabled={disabled || page <= 1}
+            onClick={() => onPageChange(page - 1)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Next page"
+            disabled={disabled || page >= totalPages}
+            onClick={() => onPageChange(page + 1)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProductsCard({
+  data,
+  loading,
+  onPageChange,
+}: {
+  data: CouponStatsDetail;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+}) {
+  const { products } = data;
+  const page = data.pagination.products;
+  const total = page.total;
+
+  return (
+    <Card className="border-border shadow-sm">
+      <CardContent className="p-0">
+        <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Product-wise usage
+            </h3>
+            <p className="text-[11px] text-muted-foreground">
+              Every product variant ordered with this coupon.
+            </p>
+          </div>
+          {total > 0 && (
+            <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {formatNumber(total)} product{total === 1 ? "" : "s"}
+            </span>
+          )}
+        </div>
+
+        {products.length === 0 ? (
+          <EmptyState
+            icon={PackageCheck}
+            title="No product usage yet"
+            description="Valid orders that redeem this coupon will appear here."
+          />
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50">
+                    <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Product
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:table-cell">
+                      SKU
+                    </th>
+                    <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Units
+                    </th>
+                    <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Orders
+                    </th>
+                    <th className="hidden p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:table-cell">
+                      Sales
+                    </th>
+                    <th className="hidden p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground lg:table-cell">
+                      Discount
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {products.map((product) => (
+                    <tr
+                      key={`${product.productGroupId}-${product.variantId ?? "none"}`}
+                      className="border-b border-border/50 last:border-0"
+                    >
+                      <td className="p-3">
+                        <p className="text-xs font-medium text-foreground">
+                          {product.productTitle}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {product.variantName ?? "Product"}
+                        </p>
+                      </td>
+                      <td className="hidden p-3 text-xs text-muted-foreground sm:table-cell">
+                        {product.sku ?? "-"}
+                      </td>
+                      <td className="p-3 text-right text-xs font-semibold text-foreground">
+                        {formatNumber(product.units)}
+                      </td>
+                      <td className="p-3 text-right text-xs text-foreground">
+                        {formatNumber(product.orders)}
+                      </td>
+                      <td className="hidden p-3 text-right text-xs text-foreground md:table-cell">
+                        {formatCurrency(product.revenue)}
+                      </td>
+                      <td className="hidden p-3 text-right text-xs text-foreground lg:table-cell">
+                        {formatCurrency(product.discountAmount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <SheetPager
+              page={page.page}
+              total={total}
+              totalPages={page.totalPages}
+              disabled={loading}
+              onPageChange={onPageChange}
+            />
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AppliedOrdersCard({
+  data,
+  loading,
+  onPageChange,
+  onNavigate,
+}: {
+  data: CouponStatsDetail;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+  onNavigate: () => void;
+}) {
+  const { appliedOrders } = data;
+  const page = data.pagination.orders;
+  const total = page.total;
+
+  return (
+    <Card className="border-border shadow-sm">
+      <CardContent className="p-0">
+        <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Orders using this coupon
+            </h3>
+            <p className="text-[11px] text-muted-foreground">
+              Open any order to view its full details.
+            </p>
+          </div>
+          {total > 0 && (
+            <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {formatNumber(total)} order{total === 1 ? "" : "s"}
+            </span>
+          )}
+        </div>
+
+        {appliedOrders.length === 0 ? (
+          <EmptyState
+            icon={ReceiptText}
+            title="No coupon orders yet"
+            description="Valid orders that redeem this coupon will appear here."
+          />
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50">
+                    <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Order
+                    </th>
+                    <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:table-cell">
+                      Customer
+                    </th>
+                    <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Units
+                    </th>
+                    <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Discount
+                    </th>
+                    <th className="hidden p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:table-cell">
+                      Order total
+                    </th>
+                    <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Status
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {appliedOrders.map((order) => (
+                    <tr
+                      key={order.orderId}
+                      className="border-b border-border/50 last:border-0"
+                    >
+                      <td className="p-3 align-top">
+                        <Link
+                          href={`/orders/${encodeURIComponent(order.orderNumber)}`}
+                          onClick={onNavigate}
+                          title={`Open order ${order.orderNumber}`}
+                          className="group inline-flex items-center gap-1 whitespace-nowrap rounded font-mono text-xs font-semibold text-foreground transition hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                        >
+                          {order.orderNumber}
+                          <ArrowUpRight className="h-3 w-3 text-muted-foreground transition group-hover:text-accent" />
+                        </Link>
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          {formatDateTime(order.createdAt)}
+                        </p>
+                      </td>
+                      <td className="hidden p-3 align-top md:table-cell">
+                        <p className="text-xs font-medium text-foreground">
+                          {order.buyerName}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {order.buyerEmail}
+                        </p>
+                      </td>
+                      <td className="p-3 text-right align-top text-xs font-semibold text-foreground">
+                        {formatNumber(order.units)}
+                      </td>
+                      <td className="p-3 text-right align-top text-xs text-foreground">
+                        {formatCurrency(order.discountAmount)}
+                      </td>
+                      <td className="hidden p-3 text-right align-top text-xs text-foreground sm:table-cell">
+                        {formatCurrency(order.totalAmount)}
+                      </td>
+                      <td className="p-3 align-top">
+                        <OrderStatusBadge
+                          status={orderStatusLabel(order.status)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <SheetPager
+              page={page.page}
+              total={total}
+              totalPages={page.totalPages}
+              disabled={loading}
+              onPageChange={onPageChange}
+            />
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -108,48 +411,55 @@ export function CouponStatsSheet({
   onOpenChange,
 }: CouponStatsSheetProps) {
   const activeStore = useDashboard((state) => state.activeStore);
-  const [data, setData] = useState<CouponStatsDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
+  const [productPage, setProductPage] = useState(1);
+  const [orderPage, setOrderPage] = useState(1);
 
   useEffect(() => {
-    if (!open || !couponId || !activeStore) {
-      setData(null);
-      setLoading(false);
-      setError(false);
-      return;
+    if (!open) {
+      setProductPage(1);
+      setOrderPage(1);
     }
+  }, [open]);
 
-    let active = true;
-    setLoading(true);
-    setError(false);
-    setData(null);
-
-    api
-      .get(`/dashboard/coupons/${couponId}/stats`)
-      .then((res) => {
-        if (!active) return;
-        setData(res.data.data as CouponStatsDetail);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeStore, couponId, open, retryKey]);
+  const statsKey =
+    open && couponId && activeStore
+      ? couponStatsKey(activeStore, couponId, {
+          productPage,
+          orderPage,
+          limit: PAGE_SIZE,
+        })
+      : null;
+  const {
+    data,
+    error: statsError,
+    isValidating,
+    mutate,
+  } = useSWR<CouponStatsDetail>(
+    statsKey,
+    () =>
+      fetchDashboard<CouponStatsDetail>(
+        `/dashboard/coupons/${encodeURIComponent(couponId!)}/stats`,
+        {
+          storeId: activeStore,
+          params: {
+            productPage,
+            orderPage,
+            limit: PAGE_SIZE,
+          },
+        },
+      ),
+    { keepPreviousData: true },
+  );
 
   const coupon = data?.coupon;
+  const initialLoading =
+    Boolean(statsKey) && !data && !statsError;
+  const loading = Boolean(statsKey) && isValidating;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-hidden p-0 sm:max-w-[50rem]">
-        <SheetHeader className="border-b border-border">
+      <SheetContent className="w-full gap-0 overflow-hidden p-0 sm:max-w-[50rem]">
+        <SheetHeader className="shrink-0 border-b border-border p-4 pr-12">
           <SheetTitle className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted">
               <TicketPercent className="h-4 w-4" />
@@ -157,17 +467,23 @@ export function CouponStatsSheet({
             Coupon performance
           </SheetTitle>
           <SheetDescription>
-            Orders and products that used this coupon.
+            Products and orders that used this coupon. Cancelled and returned
+            orders are excluded.
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {loading ? (
+        <div
+          className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4"
+          data-lenis-prevent
+        >
+          {initialLoading ? (
             <StatsSkeleton />
-          ) : error ? (
+          ) : statsError ? (
             <WidgetError
               label="coupon stats"
-              onRetry={() => setRetryKey((key) => key + 1)}
+              onRetry={() => {
+                void mutate();
+              }}
             />
           ) : !data || !coupon ? (
             <div className="flex items-center gap-2 py-16 text-sm text-muted-foreground">
@@ -175,7 +491,11 @@ export function CouponStatsSheet({
               Loading coupon stats...
             </div>
           ) : (
-            <div className="space-y-5">
+            <div
+              className={`space-y-5 transition-opacity ${
+                loading ? "pointer-events-none opacity-60" : "opacity-100"
+              }`}
+            >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -224,85 +544,18 @@ export function CouponStatsSheet({
                 />
               </div>
 
-              <Card className="border-border shadow-sm">
-                <CardContent className="p-0">
-                  <div className="border-b border-border px-4 py-3">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      Product-wise usage
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground">
-                      Every product variant ordered with this coupon.
-                    </p>
-                  </div>
+              <ProductsCard
+                data={data}
+                loading={loading}
+                onPageChange={setProductPage}
+              />
 
-                  {data.products.length === 0 ? (
-                    <EmptyState
-                      icon={PackageCheck}
-                      title="No product usage yet"
-                      description="Product-wise stats will appear here after customers redeem this coupon at checkout."
-                    />
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-border bg-muted/50">
-                            <th className="p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                              Product
-                            </th>
-                            <th className="hidden p-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:table-cell">
-                              SKU
-                            </th>
-                            <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                              Units
-                            </th>
-                            <th className="p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                              Orders
-                            </th>
-                            <th className="hidden p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:table-cell">
-                              Sales
-                            </th>
-                            <th className="hidden p-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground lg:table-cell">
-                              Discount
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data.products.map((product) => (
-                            <tr
-                              key={`${product.productGroupId}-${product.variantId ?? "none"}`}
-                              className="border-b border-border/50 last:border-0"
-                            >
-                              <td className="p-3">
-                                <p className="text-xs font-medium text-foreground">
-                                  {product.productTitle}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground">
-                                  {product.variantName ?? "Product"}
-                                </p>
-                              </td>
-                              <td className="hidden p-3 text-xs text-muted-foreground sm:table-cell">
-                                {product.sku ?? "-"}
-                              </td>
-                              <td className="p-3 text-right text-xs font-semibold text-foreground">
-                                {formatNumber(product.units)}
-                              </td>
-                              <td className="p-3 text-right text-xs text-foreground">
-                                {formatNumber(product.orders)}
-                              </td>
-                              <td className="hidden p-3 text-right text-xs text-foreground md:table-cell">
-                                {formatCurrency(product.revenue)}
-                              </td>
-                              <td className="hidden p-3 text-right text-xs text-foreground lg:table-cell">
-                                {formatCurrency(product.discountAmount)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+              <AppliedOrdersCard
+                data={data}
+                loading={loading}
+                onPageChange={setOrderPage}
+                onNavigate={() => onOpenChange(false)}
+              />
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import prisma from "../db/prisma.js";
 import { uploadImage } from "../utils/cloudinary/uploadImage.js";
 import { invalidateStore } from "./catalog-cache.service.js";
+import { invalidateAnalyticsVerifiedAt } from "./analytics-window.service.js";
 import { successResponse, errorResponse } from "../utils/apiResponse.js";
 import { STORE_CATEGORIES } from "../constants/storeCategories.js";
 import { processLogo } from "../utils/processLogo.js";
@@ -158,7 +159,13 @@ export const setupStore = async (
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
-      sellerApplication: true,
+      sellerApplication: {
+        include: {
+          currentSubmission: {
+            select: { status: true, processedAt: true },
+          },
+        },
+      },
       sellerOnboarding: true,
     },
   });
@@ -168,6 +175,18 @@ export const setupStore = async (
   }
 
   const app = user.sellerApplication;
+  const approvedAt =
+    app.verificationStatus === "APPROVED"
+      ? (app.currentSubmission?.processedAt ?? app.reviewedAt)
+      : null;
+
+  if (app.verificationStatus === "APPROVED" && !approvedAt) {
+    return errorResponse(
+      "Store approval timestamp is missing. Please contact support.",
+      "VERIFICATION_TIME_UNAVAILABLE",
+      409,
+    );
+  }
 
   const logoResult = await uploadImage(logoBuffer, "store-logos");
 
@@ -182,6 +201,7 @@ export const setupStore = async (
         categories,
         ownerId: userId,
         sellerApplicationId: app.id,
+        verifiedAt: approvedAt,
         members: {
           create: {
             userId,
@@ -199,6 +219,7 @@ export const setupStore = async (
   ]);
 
   await invalidateStore({ storeId: store.id, slug: store.slug });
+  await invalidateAnalyticsVerifiedAt(store.id);
 
   return successResponse("Store created successfully.", {
     storeId: store.id,

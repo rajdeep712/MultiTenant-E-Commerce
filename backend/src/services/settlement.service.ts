@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 
+import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { resolveSettlementBankLast4 } from "../integrations/cashfree/vendorProfile.js";
 import { AppError } from "../utils/appError.js";
@@ -125,46 +126,129 @@ export const getSettlements = async (
     ? options.status!.toUpperCase()
     : undefined;
 
-  const where = { storeId, ...(status ? { status: status as never } : {}) };
+  const statusFilter = status
+    ? Prisma.sql`AND s.status::text = ${status}`
+    : Prisma.empty;
+  const skip = (page - 1) * limit;
 
-  const [rows, total, grouped] = await Promise.all([
-    prisma.settlement.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }, { eligibleAt: "desc" }],
-      skip: (page - 1) * limit,
-      take: limit,
-      include: {
-        order: {
-          select: {
-            orderNumber: true,
-            status: true,
-            paymentStatus: true,
-            deliveredAt: true,
-            returnPeriodDays: true,
-            items: { select: { returnPeriodDays: true } },
-            buyer: { select: { name: true } },
-          },
-        },
-        store: {
-          select: {
-            owner: {
-              select: {
-                sellerApplication: { select: { bankDetails: true } },
-              },
-            },
-          },
-        },
-      },
-    }),
-    prisma.settlement.count({ where }),
-    prisma.settlement.groupBy({
-      by: ["status"],
-      where: { storeId },
-      _sum: { amount: true },
-      _count: { _all: true },
-    }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      total: number;
+      summary:
+        | Array<{ status: string; amount: unknown; count: number }>
+        | null;
+      bank_details: unknown;
+      rows:
+        | Array<{
+            id: string;
+            order_number: string;
+            amount: unknown;
+            refunded_amount: unknown;
+            currency: string;
+            status: string;
+            eligible_at: string;
+            delivered_at: string | null;
+            settled_at: string | null;
+            reference: string | null;
+            created_at: string;
+            order_status: string;
+            payment_status: string;
+            buyer_name: string | null;
+            return_days: number;
+          }>
+        | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      (
+        SELECT count(*)::int
+        FROM "Settlement" s
+        WHERE s."storeId" = ${storeId}
+          ${statusFilter}
+      ) AS total,
+      (
+        SELECT json_agg(
+          json_build_object(
+            'status', grouped.status,
+            'amount', grouped.amount,
+            'count', grouped.count
+          )
+        )
+        FROM (
+          SELECT
+            s.status::text AS status,
+            SUM(s.amount) AS amount,
+            count(*)::int AS count
+          FROM "Settlement" s
+          WHERE s."storeId" = ${storeId}
+          GROUP BY s.status
+        ) grouped
+      ) AS summary,
+      (
+        SELECT sa."bankDetails"
+        FROM "Store" st
+        JOIN "User" u ON u.id = st."ownerId"
+        JOIN "SellerApplication" sa ON sa."userId" = u.id
+        WHERE st.id = ${storeId}
+        LIMIT 1
+      ) AS bank_details,
+      COALESCE((
+        SELECT json_agg(
+          json_build_object(
+            'id', page.id,
+            'order_number', page.order_number,
+            'amount', page.amount,
+            'refunded_amount', page.refunded_amount,
+            'currency', page.currency,
+            'status', page.status,
+            'eligible_at', page.eligible_at,
+            'delivered_at', page.delivered_at,
+            'settled_at', page.settled_at,
+            'reference', page.reference,
+            'created_at', page.created_at,
+            'order_status', page.order_status,
+            'payment_status', page.payment_status,
+            'buyer_name', page.buyer_name,
+            'return_days', page.return_days
+          )
+        )
+        FROM (
+          SELECT
+            s.id,
+            o."orderNumber" AS order_number,
+            s.amount,
+            s."refundedAmount" AS refunded_amount,
+            s.currency,
+            s.status::text AS status,
+            s."eligibleAt" AS eligible_at,
+            o."deliveredAt" AS delivered_at,
+            s."settledAt" AS settled_at,
+            s.reference,
+            s."createdAt" AS created_at,
+            o.status::text AS order_status,
+            o."paymentStatus"::text AS payment_status,
+            u.name AS buyer_name,
+            GREATEST(
+              o."returnPeriodDays",
+              COALESCE((
+                SELECT MAX(oi."returnPeriodDays")
+                FROM "OrderItem" oi
+                WHERE oi."orderId" = o.id
+              ), o."returnPeriodDays")
+            ) AS return_days
+          FROM "Settlement" s
+          JOIN "Order" o ON o.id = s."orderId"
+          LEFT JOIN "User" u ON u.id = o."buyerId"
+          WHERE s."storeId" = ${storeId}
+            ${statusFilter}
+          ORDER BY s."createdAt" DESC, s."eligibleAt" DESC
+          LIMIT ${limit}::int OFFSET ${skip}::int
+        ) page
+      ), '[]'::json) AS rows
+  `);
 
+  const result = rows[0];
+  const bankLast4 = bankLast4From(result?.bank_details ?? null);
   const summary = {
     pendingAmount: 0,
     successAmount: 0,
@@ -174,45 +258,46 @@ export const getSettlements = async (
     cancelledCount: 0,
   };
 
-  for (const row of grouped) {
-    const amount = round2(Number(row._sum.amount ?? 0));
+  for (const row of result?.summary ?? []) {
+    const amount = round2(Number(row.amount ?? 0));
     if (row.status === "SUCCESS") {
       summary.successAmount += amount;
-      summary.successCount += row._count._all;
+      summary.successCount += row.count;
     } else if (row.status === "CANCELLED" || row.status === "REVERSED") {
       summary.cancelledAmount += amount;
-      summary.cancelledCount += row._count._all;
+      summary.cancelledCount += row.count;
     } else {
       summary.pendingAmount += amount;
-      summary.pendingCount += row._count._all;
+      summary.pendingCount += row.count;
     }
   }
 
+  const total = result?.total ?? 0;
+
   return {
-    settlements: rows.map((row) => {
-      const returnDays = returnDaysFor(row.order);
+    settlements: (result?.rows ?? []).map((row) => {
+      const deliveredAt = row.delivered_at
+        ? new Date(row.delivered_at)
+        : null;
+      const eligibleAt = deliveredAt
+        ? eligibleAtFor(deliveredAt, row.return_days)
+        : new Date(row.eligible_at);
       return {
         id: row.id,
-        orderNumber: row.order.orderNumber,
+        orderNumber: row.order_number,
         amount: round2(Number(row.amount)),
-        refundedAmount: round2(Number(row.refundedAmount)),
+        refundedAmount: round2(Number(row.refunded_amount)),
         currency: row.currency,
         status: row.status,
-        eligibleAt: (
-          row.order.deliveredAt
-            ? eligibleAtFor(row.order.deliveredAt, returnDays)
-            : row.eligibleAt
-        ).toISOString(),
-        deliveredAt: row.order.deliveredAt?.toISOString() ?? null,
-        settledAt: row.settledAt?.toISOString() ?? null,
+        eligibleAt: eligibleAt.toISOString(),
+        deliveredAt: deliveredAt?.toISOString() ?? null,
+        settledAt: row.settled_at ? new Date(row.settled_at).toISOString() : null,
         reference: row.reference,
-        bankLast4: bankLast4From(
-          row.store.owner.sellerApplication?.bankDetails,
-        ),
-        createdAt: row.createdAt.toISOString(),
-        orderStatus: row.order.status,
-        paymentStatus: row.order.paymentStatus,
-        buyerName: row.order.buyer?.name ?? "Guest",
+        bankLast4,
+        createdAt: new Date(row.created_at).toISOString(),
+        orderStatus: row.order_status,
+        paymentStatus: row.payment_status,
+        buyerName: row.buyer_name ?? "Guest",
       };
     }),
     total,

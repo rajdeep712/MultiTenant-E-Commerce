@@ -102,6 +102,7 @@ model Store {
   isActive            Boolean               @default(true)
   ownerId             String
   sellerApplicationId String?               @unique
+  verifiedAt          DateTime?
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   sellerApplication   SellerApplication?    @relation(fields: [sellerApplicationId], references: [id], onDelete: SetNull)
@@ -164,7 +165,7 @@ model CartItem {
   variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
   @@unique([cartId, variantId, sizeLabel])
-  @@index([variantId])
+  @@index([variantId, createdAt, id])
 }
 
 model StoreCartItem {
@@ -182,7 +183,7 @@ model StoreCartItem {
 
   @@unique([userId, storeId, variantId, sizeLabel])
   @@index([userId, storeId])
-  @@index([storeId])
+  @@index([storeId, createdAt, id])
   @@index([variantId])
 }
 
@@ -196,7 +197,7 @@ model WishlistItem {
 
   @@unique([userId, productGroupId])
   @@index([userId, createdAt])
-  @@index([productGroupId])
+  @@index([productGroupId, createdAt, id])
 }
 
 model CartSyncState {
@@ -255,10 +256,12 @@ model Order {
 
   @@unique([checkoutId, storeId])
   @@index([buyerId])
-  @@index([storeId])
   @@index([status])
   @@index([paymentStatus])
-  @@index([checkoutId])
+  @@index([storeId, createdAt(sort: Desc)])
+  @@index([storeId, status, createdAt(sort: Desc)])
+  @@index([storeId, buyerId, createdAt(sort: Desc)])
+  @@index([storeId, status, paymentStatus])
 }
 
 model Category {
@@ -308,10 +311,12 @@ model ProductGroup {
   searchState    ProductSearchState?
   sizeConfig     ProductSizeConfig?
 
-  @@index([storeId])
   @@index([categoryId])
   @@index([status])
   @@index([brand])
+  @@index([storeId, categoryId])
+  @@index([storeId, brand])
+  @@index([storeId, title, id])
 }
 
 model ProductSearchState {
@@ -366,9 +371,10 @@ model ProductVariant {
   productGroup     ProductGroup           @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
   sizeInventories  VariantSizeInventory[]
 
-  @@index([productGroupId])
   @@index([sku])
   @@index([status])
+  @@index([productGroupId, createdAt(sort: Desc)])
+  @@index([productGroupId, status, variantStatus, createdAt(sort: Desc)])
 }
 
 model ProductReview {
@@ -417,7 +423,7 @@ model ProductImage {
   createdAt        DateTime       @default(now())
   productVariant   ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
 
-  @@index([productVariantId])
+  @@index([productVariantId, isCover(sort: Desc), createdAt])
 }
 
 model Inventory {
@@ -444,7 +450,7 @@ model OrderItem {
   variant          ProductVariant? @relation(fields: [variantId], references: [id])
   refund           Refund?
 
-  @@index([orderId])
+  @@index([orderId, variantId])
   @@index([variantId])
 }
 
@@ -579,7 +585,7 @@ model Refund {
   notifications    Notification[]
 
   @@index([checkoutId])
-  @@index([orderId])
+  @@index([orderId, createdAt(sort: Desc)])
   @@index([cfRefundId])
   @@index([merchantRefundId])
 }
@@ -633,9 +639,10 @@ model Settlement {
   order          Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
   store          Store            @relation(fields: [storeId], references: [id])
 
-  @@index([storeId])
   @@index([status])
   @@index([eligibleAt])
+  @@index([storeId, createdAt(sort: Desc), eligibleAt(sort: Desc)])
+  @@index([storeId, status, createdAt(sort: Desc), eligibleAt(sort: Desc)])
 }
 
 model SellerApplication {
@@ -731,7 +738,6 @@ model StoreDailyStat {
   store               Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@unique([storeId, date])
-  @@index([storeId])
   @@index([date])
 }
 
@@ -773,8 +779,8 @@ model Payout {
   paidAt    DateTime?
   store     Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
-  @@index([storeId])
   @@index([status])
+  @@index([storeId, status, paidAt(sort: Desc), createdAt(sort: Desc)])
 }
 
 model Coupon {
@@ -801,7 +807,7 @@ model Coupon {
   checkoutStores    CheckoutStore[]
 
   @@unique([storeId, code])
-  @@index([storeId, deletedAt])
+  @@index([storeId, deletedAt, createdAt(sort: Desc)])
   @@index([storeId, isActive])
   @@index([storeId, startsAt])
   @@index([storeId, endsAt])
@@ -845,6 +851,7 @@ model CouponRedemption {
   @@unique([couponId, userId])
   @@index([storeId, createdAt])
   @@index([couponId, createdAt])
+  @@index([storeId, couponId, createdAt(sort: Desc)])
   @@index([userId])
 }
 
@@ -865,7 +872,7 @@ model CouponRedemptionItem {
   coupon         Coupon           @relation(fields: [couponId], references: [id], onDelete: Cascade)
 
   @@index([redemptionId])
-  @@index([couponId])
+  @@index([couponId, productGroupId, variantId])
   @@index([productGroupId])
   @@index([variantId])
 }
@@ -1186,6 +1193,6 @@ model VariantSizeInventory {
   chart             SizeChart?     @relation(fields: [chartId], references: [id], onDelete: SetNull)
 
   @@unique([productVariantId, sizeLabel])
-  @@index([productVariantId])
+  @@index([productVariantId, sortOrder])
   @@index([chartId])
 }

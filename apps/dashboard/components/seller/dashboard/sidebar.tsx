@@ -37,17 +37,10 @@ export function AppSidebar() {
   const { data: stores, loading: storesLoading } = useWidget<StoreSummary[]>(
     "/dashboard/stores",
   );
-  const { data: orderCounts, retry: retryOrderCounts } = useWidget<OrderCounts>(
+  const { data: orderCounts } = useWidget<OrderCounts>(
     "/dashboard/order-counts",
   );
   const { activeStore: activeStoreId, setActiveStore } = useDashboard();
-
-  useEffect(() => {
-    const handleOrdersChanged = () => retryOrderCounts();
-    window.addEventListener("orders:changed", handleOrdersChanged);
-    return () =>
-      window.removeEventListener("orders:changed", handleOrdersChanged);
-  }, [retryOrderCounts]);
 
   useEffect(() => {
     if (!stores || stores.length === 0) return;

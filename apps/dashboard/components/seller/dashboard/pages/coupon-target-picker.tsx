@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import useSWR from "swr";
 import {
   Check,
   FolderTree,
@@ -10,7 +11,10 @@ import {
   X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
 import { useDashboard } from "@/stores/dashboard-store";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import type {
@@ -18,48 +22,7 @@ import type {
   CouponTargetVariant,
 } from "@/lib/dashboard-types";
 
-const TARGET_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_RENDERED_TARGETS = 100;
-const targetCache = new Map<
-  string,
-  { data: unknown[]; expiresAt: number }
->();
-
-const targetCacheKey = (
-  kind: "categories" | "variants",
-  storeId: string,
-) => `${kind}:${storeId}`;
-
-const readTargetCache = <T,>(
-  kind: "categories" | "variants",
-  storeId: string,
-): T[] | null => {
-  const key = targetCacheKey(kind, storeId);
-  const entry = targetCache.get(key);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    targetCache.delete(key);
-    return null;
-  }
-  return entry.data as T[];
-};
-
-const writeTargetCache = (
-  kind: "categories" | "variants",
-  storeId: string,
-  data: unknown[],
-) => {
-  targetCache.set(targetCacheKey(kind, storeId), {
-    data,
-    expiresAt: Date.now() + TARGET_CACHE_TTL_MS,
-  });
-  if (targetCache.size > 100) {
-    const now = Date.now();
-    for (const [key, entry] of targetCache) {
-      if (entry.expiresAt <= now) targetCache.delete(key);
-    }
-  }
-};
 
 const categoryLabel = (category: CouponTargetCategory) =>
   category.parentName
@@ -77,14 +40,22 @@ export function CouponCategoryPicker({
 }: CategoryPickerProps) {
   const activeStore = useDashboard((state) => state.activeStore);
   const [search, setSearch] = useState("");
-  const cachedOptions = activeStore
-    ? readTargetCache<CouponTargetCategory>("categories", activeStore)
+  const targetKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/coupons/targets/categories")
     : null;
-  const [options, setOptions] = useState<CouponTargetCategory[]>(
-    cachedOptions ?? [],
+  const {
+    data: targetData,
+    error: targetError,
+    isLoading,
+  } = useSWR<CouponTargetCategory[]>(targetKey, () =>
+    fetchDashboard<CouponTargetCategory[]>(
+      "/dashboard/coupons/targets/categories",
+      { storeId: activeStore },
+    ),
   );
-  const [loading, setLoading] = useState(!cachedOptions);
-  const [error, setError] = useState(false);
+  const options = targetData ?? [];
+  const loading = Boolean(activeStore) && isLoading;
+  const error = Boolean(targetError) && !targetData;
   const selectedIds = new Set(selected.map((category) => category.id));
   const filteredOptions = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -96,44 +67,6 @@ export function CouponCategoryPicker({
     );
   }, [options, search]);
   const visibleOptions = filteredOptions.slice(0, MAX_RENDERED_TARGETS);
-
-  useEffect(() => {
-    if (!activeStore) return;
-
-    const cached = readTargetCache<CouponTargetCategory>(
-      "categories",
-      activeStore,
-    );
-    if (cached) {
-      setOptions(cached);
-      setLoading(false);
-      setError(false);
-      return;
-    }
-
-    let active = true;
-    setLoading(true);
-    setError(false);
-
-    api
-      .get("/dashboard/coupons/targets/categories")
-      .then((res) => {
-        if (!active) return;
-        const next = res.data.data as CouponTargetCategory[];
-        writeTargetCache("categories", activeStore, next);
-        setOptions(next);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeStore]);
 
   const toggle = (category: CouponTargetCategory) => {
     if (selectedIds.has(category.id)) {
@@ -258,14 +191,22 @@ export function CouponVariantPicker({
 }: VariantPickerProps) {
   const activeStore = useDashboard((state) => state.activeStore);
   const [search, setSearch] = useState("");
-  const cachedOptions = activeStore
-    ? readTargetCache<CouponTargetVariant>("variants", activeStore)
+  const targetKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/coupons/targets/variants")
     : null;
-  const [options, setOptions] = useState<CouponTargetVariant[]>(
-    cachedOptions ?? [],
+  const {
+    data: targetData,
+    error: targetError,
+    isLoading,
+  } = useSWR<CouponTargetVariant[]>(targetKey, () =>
+    fetchDashboard<CouponTargetVariant[]>(
+      "/dashboard/coupons/targets/variants",
+      { storeId: activeStore },
+    ),
   );
-  const [loading, setLoading] = useState(!cachedOptions);
-  const [error, setError] = useState(false);
+  const options = targetData ?? [];
+  const loading = Boolean(activeStore) && isLoading;
+  const error = Boolean(targetError) && !targetData;
   const selectedIds = new Set(selected.map((variant) => variant.id));
   const filteredOptions = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -278,41 +219,6 @@ export function CouponVariantPicker({
     );
   }, [options, search]);
   const visibleOptions = filteredOptions.slice(0, MAX_RENDERED_TARGETS);
-
-  useEffect(() => {
-    if (!activeStore) return;
-
-    const cached = readTargetCache<CouponTargetVariant>("variants", activeStore);
-    if (cached) {
-      setOptions(cached);
-      setLoading(false);
-      setError(false);
-      return;
-    }
-
-    let active = true;
-    setLoading(true);
-    setError(false);
-
-    api
-      .get("/dashboard/coupons/targets/variants")
-      .then((res) => {
-        if (!active) return;
-        const next = res.data.data as CouponTargetVariant[];
-        writeTargetCache("variants", activeStore, next);
-        setOptions(next);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeStore]);
 
   const toggle = (variant: CouponTargetVariant) => {
     if (selectedIds.has(variant.id)) {

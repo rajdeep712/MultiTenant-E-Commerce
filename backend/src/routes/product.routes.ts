@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
+import { invalidateDashboardAnalyticsOnWrite } from "../lib/dashboard-response-cache.js";
 import { productUpload } from "../configs/multerProduct.js";
 import { bulkImportUpload } from "../configs/multerBulkImport.js";
 import {
@@ -39,53 +40,53 @@ const productRouter = Router();
 productRouter.get(
   "/discounts",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getDiscountsController,
 );
 productRouter.patch(
   "/discounts/variants/:variantId",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   updateVariantDiscountController,
 );
 
-productRouter.get("/products", authenticate, dashboardGuard, getProductsController);
+productRouter.get("/products", authenticate, dashboardGuard, invalidateDashboardAnalyticsOnWrite, getProductsController);
 productRouter.get(
   "/products/options",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getProductOptionsController,
 );
 
 productRouter.get(
   "/products/groups/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getGroupDetailController,
 );
 
 productRouter.get(
   "/products/variants/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getVariantDetailController,
 );
 
 productRouter.patch(
   "/products/variants/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   productUpload.any(),
   updateVariantController,
 );
 
-productRouter.get("/categories", authenticate, dashboardGuard, getCategoriesController);
-productRouter.get("/brands", authenticate, dashboardGuard, getBrandsController);
-productRouter.get("/inventory", authenticate, dashboardGuard, getInventoryController);
+productRouter.get("/categories", authenticate, dashboardGuard, invalidateDashboardAnalyticsOnWrite, getCategoriesController);
+productRouter.get("/brands", authenticate, dashboardGuard, invalidateDashboardAnalyticsOnWrite, getBrandsController);
+productRouter.get("/inventory", authenticate, dashboardGuard, invalidateDashboardAnalyticsOnWrite, getInventoryController);
 productRouter.patch(
   "/inventory/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   updateInventoryController,
 );
 
@@ -93,28 +94,28 @@ productRouter.patch(
 productRouter.get(
   "/products/export",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   exportProductsController,
 );
 
 productRouter.get(
   "/products/bulk-import",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   listBulkImportsController,
 );
 
 productRouter.get(
   "/products/bulk-import/:id",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   getBulkImportController,
 );
 
 productRouter.post(
   "/products/bulk-import",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   bulkImportUpload.fields([
     { name: "csv", maxCount: 1 },
     { name: "imagesZip", maxCount: 1 },
@@ -124,25 +125,25 @@ productRouter.post(
 productRouter.patch(
   "/products/bulk/archive",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   archiveProductsController,
 );
 productRouter.patch(
   "/products/bulk/status",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   updateProductsStatusController,
 );
 productRouter.patch(
   "/products/bulk/category",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   updateProductsCategoryController,
 );
 productRouter.delete(
   "/products/bulk",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   deleteProductsController,
 );
 
@@ -150,7 +151,7 @@ productRouter.delete(
 productRouter.post(
   "/products",
   authenticate,
-  dashboardGuard,
+  dashboardGuard, invalidateDashboardAnalyticsOnWrite,
   productUpload.any(),
   createProductController,
 );

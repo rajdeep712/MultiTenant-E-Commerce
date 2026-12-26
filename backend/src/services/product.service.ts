@@ -798,154 +798,206 @@ export const getProducts = async (
   storeId: string,
   options: ProductListOptions,
 ): Promise<ProductListPage> => {
-  const { page, limit } = options;
-  const groupWhere: Prisma.ProductGroupWhereInput = { storeId };
+  const { page, limit, status, search, categoryId, brand, minPrice, maxPrice } =
+    options;
+  const offset = (page - 1) * limit;
 
-  if (options.categoryId) groupWhere.categoryId = options.categoryId;
-  if (options.brand) groupWhere.brand = options.brand;
+  const filters = [
+    Prisma.sql`pg."storeId" = ${storeId}`,
+    categoryId
+      ? Prisma.sql`AND pg."categoryId" = ${categoryId}`
+      : Prisma.empty,
+    brand ? Prisma.sql`AND pg.brand = ${brand}` : Prisma.empty,
+    minPrice !== undefined
+      ? Prisma.sql`AND pv."sellingPrice" >= ${minPrice}`
+      : Prisma.empty,
+    maxPrice !== undefined
+      ? Prisma.sql`AND pv."sellingPrice" <= ${maxPrice}`
+      : Prisma.empty,
+    search
+      ? Prisma.sql`AND (
+          strpos(lower(pv.name), lower(${search})) > 0
+          OR strpos(lower(pv.sku), lower(${search})) > 0
+          OR strpos(lower(pg.title), lower(${search})) > 0
+          OR strpos(lower(pg.brand), lower(${search})) > 0
+          OR ${search} = ANY(pg.tags)
+        )`
+      : Prisma.empty,
+  ];
+  const pageStatusFilter = status
+    ? Prisma.sql`WHERE f.derived_status = ${status}`
+    : Prisma.empty;
 
-  const baseWhere: Prisma.ProductVariantWhereInput = {
-    productGroup: groupWhere,
-    ...(options.search
-      ? buildSearchWhere(options.search)
-      : {}),
-    ...(options.minPrice !== undefined
-      ? { sellingPrice: { gte: options.minPrice } }
-      : {}),
-    ...(options.maxPrice !== undefined
-      ? {
-          sellingPrice: {
-            ...(options.minPrice !== undefined
-              ? { gte: options.minPrice }
-              : {}),
-            lte: options.maxPrice,
-          },
-        }
-      : {}),
+  const summaryRows = await prisma.$queryRaw<
+    Array<{
+      all_count: number;
+      published_count: number;
+      draft_count: number;
+      out_of_stock_count: number;
+      archived_count: number;
+      id: string | null;
+      createdAt: Date | null;
+      name: string | null;
+      variant_value: string | null;
+      sku: string | null;
+      selling_price: unknown;
+      actual_price: unknown;
+      pv_status: string | null;
+      variant_status: string | null;
+      group_id: string | null;
+      title: string | null;
+      brand: string | null;
+      group_status: string | null;
+      category_id: string | null;
+      category_name: string | null;
+      category_group_name: string | null;
+      inventory_quantity: number | null;
+      inventory_low_stock_threshold: number | null;
+      image_url: string | null;
+      sales: number | null;
+      size_inventories:
+        | Array<{
+            sizeLabel: string;
+            quantity: number;
+            lowStockThreshold: number;
+            sortOrder: number;
+            sellingPrice?: unknown;
+            actualPrice?: unknown;
+          }>
+        | null;
+    }>
+  >(Prisma.sql`
+    WITH filtered AS (
+      SELECT
+        pv.id,
+        pv."createdAt",
+        pv.name,
+        pv."variantValue",
+        pv.sku,
+        pv."sellingPrice" AS selling_price,
+        pv."actualPrice" AS actual_price,
+        pv.status::text AS pv_status,
+        pv."variantStatus"::text AS variant_status,
+        pg.id AS group_id,
+        pg.title,
+        pg.brand,
+        pg.status::text AS group_status,
+        pg."categoryId" AS category_id,
+        COALESCE(inv.quantity, 0)::int AS inventory_quantity,
+        inv."lowStockThreshold" AS inventory_low_stock_threshold,
+        CASE
+          WHEN pv.status::text = 'ARCHIVED' OR pg.status::text = 'ARCHIVED' THEN 'ARCHIVED'
+          WHEN pv.status::text = 'DRAFT' OR pg.status::text = 'DRAFT' THEN 'DRAFT'
+          WHEN pv."variantStatus"::text = 'OUT_OF_STOCK'
+            OR COALESCE(inv.quantity, 0) <= 0 THEN 'OUT_OF_STOCK'
+          ELSE 'PUBLISHED'
+        END AS derived_status
+      FROM "ProductVariant" pv
+      JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"
+      LEFT JOIN "Inventory" inv ON inv."productVariantId" = pv.id
+      WHERE ${Prisma.join(filters, " ")}
+    ),
+    counts AS (
+      SELECT
+        count(*)::int AS all_count,
+        count(*) FILTER (WHERE derived_status = 'PUBLISHED')::int AS published_count,
+        count(*) FILTER (WHERE derived_status = 'DRAFT')::int AS draft_count,
+        count(*) FILTER (WHERE derived_status = 'OUT_OF_STOCK')::int AS out_of_stock_count,
+        count(*) FILTER (WHERE derived_status = 'ARCHIVED')::int AS archived_count
+      FROM filtered
+    ),
+    page_rows AS (
+      SELECT
+        f.*,
+        c.name AS category_name,
+        parent.name AS category_group_name,
+        COALESCE((
+          SELECT json_agg(s ORDER BY s."sortOrder", s."sizeLabel")
+          FROM (
+            SELECT
+              si."sizeLabel",
+              si.quantity,
+              si."lowStockThreshold",
+              si."sortOrder",
+              si."sellingPrice",
+              si."actualPrice"
+            FROM "VariantSizeInventory" si
+            WHERE si."productVariantId" = f.id
+          ) s
+        ), '[]'::json) AS size_inventories,
+        (
+          SELECT pi.url
+          FROM "ProductImage" pi
+          WHERE pi."productVariantId" = f.id
+          ORDER BY pi."isCover" DESC, pi."createdAt" ASC
+          LIMIT 1
+        ) AS image_url,
+        COALESCE((
+          SELECT SUM(oi.quantity)
+          FROM "OrderItem" oi
+          WHERE oi."variantId" = f.id
+        ), 0)::int AS sales
+      FROM filtered f
+      LEFT JOIN "Category" c ON c.id = f.category_id
+      LEFT JOIN "Category" parent ON parent.id = c."parentId"
+      ${pageStatusFilter}
+      ORDER BY f."createdAt" DESC, f.id DESC
+      LIMIT ${limit}::int OFFSET ${offset}::int
+    )
+    SELECT c.*, p.*
+    FROM counts c
+    LEFT JOIN page_rows p ON true
+    ORDER BY p."createdAt" DESC NULLS LAST, p.id DESC NULLS LAST
+  `);
+
+  const summary = summaryRows[0];
+  const counts = {
+    all: summary?.all_count ?? 0,
+    PUBLISHED: summary?.published_count ?? 0,
+    DRAFT: summary?.draft_count ?? 0,
+    OUT_OF_STOCK: summary?.out_of_stock_count ?? 0,
+    ARCHIVED: summary?.archived_count ?? 0,
   };
+  const total = status ? counts[status] : counts.all;
 
-  const allWhere = baseWhere;
-  const pageWhere: Prisma.ProductVariantWhereInput = options.status
-    ? { AND: [baseWhere, statusWhere(options.status)] }
-    : baseWhere;
+  const products: ProductVariantRow[] = summaryRows.flatMap((row) => {
+    if (!row.id || !row.createdAt) return [];
+    const quantity = row.inventory_quantity ?? 0;
+    const variantStatus = row.variant_status ?? "";
+    const groupStatus = row.group_status ?? "";
 
-  const [rows, total, all, published, draft, outOfStock, archived] =
-    await Promise.all([
-      prisma.productVariant.findMany({
-        where: pageWhere,
-        orderBy: { createdAt: "desc" },
-        skip: (page - 1) * limit,
-        take: limit,
-        select: {
-          id: true,
-          name: true,
-          variantValue: true,
-          sku: true,
-          sellingPrice: true,
-          actualPrice: true,
-          status: true,
-          variantStatus: true,
-          createdAt: true,
-          productGroup: {
-            select: {
-              id: true,
-              title: true,
-              brand: true,
-              status: true,
-              categoryId: true,
-              category: {
-                select: {
-                  name: true,
-                  parent: { select: { name: true } },
-                },
-              },
-            },
-          },
-          inventory: {
-            select: { quantity: true, lowStockThreshold: true },
-          },
-          sizeInventories: {
-            orderBy: { sortOrder: "asc" },
-            select: {
-              sizeLabel: true,
-              quantity: true,
-              lowStockThreshold: true,
-              sortOrder: true,
-              sellingPrice: true,
-              actualPrice: true,
-            },
-          },
-          images: {
-            orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
-            take: 1,
-            select: { url: true },
-          },
-        },
-      }),
-      prisma.productVariant.count({ where: pageWhere }),
-      prisma.productVariant.count({ where: allWhere }),
-      prisma.productVariant.count({
-        where: { AND: [baseWhere, statusWhere("PUBLISHED")] },
-      }),
-      prisma.productVariant.count({
-        where: { AND: [baseWhere, statusWhere("DRAFT")] },
-      }),
-      prisma.productVariant.count({
-        where: { AND: [baseWhere, statusWhere("OUT_OF_STOCK")] },
-      }),
-      prisma.productVariant.count({
-        where: { AND: [baseWhere, statusWhere("ARCHIVED")] },
-      }),
-    ]);
-
-  const variantIds = rows.map((row) => row.id);
-  const salesRows =
-    variantIds.length > 0
-      ? await prisma.orderItem.groupBy({
-          by: ["variantId"],
-          where: { variantId: { in: variantIds } },
-          _sum: { quantity: true },
-        })
-      : [];
-
-  const salesByVariant = new Map(
-    salesRows.map((row) => [row.variantId, row._sum.quantity ?? 0]),
-  );
-
-  const products = rows.map((row) => {
-    const quantity = row.inventory?.quantity ?? 0;
-    const group = row.productGroup;
-
-    return {
-      id: row.id,
-      groupId: group.id,
-      title: group.title,
-      name: row.name,
-      variantValue: row.variantValue,
-      sku: row.sku,
-      brand: group.brand,
-      categoryId: group.categoryId,
-      categoryName: group.category.name,
-      categoryGroupName: group.category.parent?.name ?? null,
-      price: Number(row.sellingPrice),
-      compareAtPrice: Number(row.actualPrice),
-      stock: quantity,
-      lowStockThreshold: row.inventory?.lowStockThreshold ?? 5,
-      sales: salesByVariant.get(row.id) ?? 0,
-      status: deriveStatus({
-        status: row.status,
-        variantStatus: row.variantStatus,
-        groupStatus: group.status,
-        quantity,
-      }),
-      variantStatus: row.variantStatus,
-      image: row.images[0]?.url ?? null,
-      createdAt: row.createdAt.toISOString(),
-      sizes: mapVariantSizes(row.sizeInventories, {
-        sellingPrice: row.sellingPrice,
-        actualPrice: row.actualPrice,
-      }),
-    };
+    return [
+      {
+        id: row.id,
+        groupId: row.group_id ?? "",
+        title: row.title ?? "",
+        name: row.name ?? "",
+        variantValue: row.variant_value,
+        sku: row.sku ?? "",
+        brand: row.brand ?? "",
+        categoryId: row.category_id ?? "",
+        categoryName: row.category_name ?? "",
+        categoryGroupName: row.category_group_name ?? null,
+        price: Number(row.selling_price),
+        compareAtPrice: Number(row.actual_price),
+        stock: quantity,
+        lowStockThreshold: row.inventory_low_stock_threshold ?? 5,
+        sales: row.sales ?? 0,
+        status: deriveStatus({
+          status: row.pv_status ?? "",
+          variantStatus,
+          groupStatus,
+          quantity,
+        }),
+        variantStatus,
+        image: row.image_url ?? null,
+        createdAt: row.createdAt.toISOString(),
+        sizes: mapVariantSizes(row.size_inventories, {
+          sellingPrice: row.selling_price,
+          actualPrice: row.actual_price,
+        }),
+      },
+    ];
   });
 
   return {
@@ -954,46 +1006,66 @@ export const getProducts = async (
     page,
     limit,
     totalPages: Math.ceil(total / limit),
-    counts: {
-      all,
-      PUBLISHED: published,
-      DRAFT: draft,
-      OUT_OF_STOCK: outOfStock,
-      ARCHIVED: archived,
-    },
+    counts,
   };
 };
 
 export const getProductOptions = async (storeId: string) => {
-  const [categories, brands, store] = await Promise.all([
-    prisma.category.findMany({
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        type: true,
-        parent: { select: { name: true } },
-      },
-    }),
-    prisma.productGroup.findMany({
-      where: { storeId },
-      distinct: ["brand"],
-      orderBy: { brand: "asc" },
-      select: { brand: true },
-    }),
-    prisma.store.findUnique({
-      where: { id: storeId },
-      select: { name: true, slug: true, logo: true },
-    }),
-  ]);
+  const [result] = await prisma.$queryRaw<
+    Array<{
+      categories: Array<{
+        id: string;
+        name: string;
+        slug: string;
+        type: "GROUP" | "LEAF";
+        parentName: string | null;
+      }>;
+      brands: string[];
+      store: { name: string; slug: string; logo: string | null } | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      COALESCE((
+        SELECT json_agg(x)
+        FROM (
+          SELECT
+            c.id,
+            c.name,
+            c.slug,
+            c.type::text AS type,
+            p.name AS "parentName"
+          FROM "Category" c
+          LEFT JOIN "Category" p ON p.id = c."parentId"
+        ) x
+      ), '[]'::json) AS categories,
+      COALESCE((
+        SELECT json_agg(x.brand ORDER BY x.brand)
+        FROM (
+          SELECT DISTINCT brand
+          FROM "ProductGroup"
+          WHERE "storeId" = ${storeId}
+        ) x
+      ), '[]'::json) AS brands,
+      (
+        SELECT row_to_json(s)
+        FROM (
+          SELECT name, slug, logo
+          FROM "Store"
+          WHERE id = ${storeId}
+        ) s
+      ) AS store
+  `);
+  const categories = result?.categories ?? [];
+  const brands = result?.brands ?? [];
+  const store = result?.store ?? null;
 
   categories.sort((a, b) => {
     const order =
       getTaxonomyCategoryOrder(a.type, a.slug) -
       getTaxonomyCategoryOrder(b.type, b.slug);
     if (order !== 0) return order;
-    const aLabel = `${a.parent?.name ?? a.name} ${a.name}`;
-    const bLabel = `${b.parent?.name ?? b.name} ${b.name}`;
+    const aLabel = `${a.parentName ?? a.name} ${a.name}`;
+    const bLabel = `${b.parentName ?? b.name} ${b.name}`;
     return aLabel.localeCompare(bLabel);
   });
 
@@ -1002,9 +1074,9 @@ export const getProductOptions = async (storeId: string) => {
       id: category.id,
       name: category.name,
       type: category.type,
-      parentName: category.parent?.name ?? null,
+      parentName: category.parentName ?? null,
     })),
-    brands: brands.map((row) => row.brand),
+    brands,
     popularBrands: POPULAR_BRANDS,
     store: store
       ? { name: store.name, slug: store.slug, logo: store.logo }

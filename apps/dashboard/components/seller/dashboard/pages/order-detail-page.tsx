@@ -121,7 +121,7 @@ const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
 export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
   const order = useWidget<OrderDetail>(`/dashboard/orders/${orderNumber}`);
-  const { run, isBusy, busyAction } = useOrderActions(order.retry);
+  const { run, isBusy, busyAction } = useOrderActions();
 
   const backLink = (
     <Link

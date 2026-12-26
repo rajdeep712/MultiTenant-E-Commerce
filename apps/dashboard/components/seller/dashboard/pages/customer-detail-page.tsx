@@ -96,12 +96,7 @@ function BreakdownRow({
 export function CustomerDetailPage({ customerId }: { customerId: string }) {
   const customer = useWidget<CustomerDetail>(`/dashboard/customers/${customerId}`);
   const orders = usePaginatedOrders("all", customerId);
-
-  const handleActionDone = () => {
-    orders.refresh();
-    customer.retry();
-  };
-  const { run, isBusy, busyAction } = useOrderActions(handleActionDone);
+  const { run, isBusy, busyAction } = useOrderActions();
 
   const backLink = (
     <Link

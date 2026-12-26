@@ -9,7 +9,17 @@ export const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const activeStore = useDashboard.getState().activeStore;
-  if (activeStore) {
+  if (!activeStore) return config;
+
+  const headers = config.headers as
+    | (Record<string, unknown> & { get?: (name: string) => unknown })
+    | undefined;
+  const explicitStore =
+    typeof headers?.get === "function"
+      ? headers.get("x-store-id")
+      : headers?.["x-store-id"] ?? headers?.["X-Store-Id"];
+
+  if (!explicitStore) {
     config.headers = config.headers ?? {};
     (config.headers as Record<string, string>)["x-store-id"] = activeStore;
   }

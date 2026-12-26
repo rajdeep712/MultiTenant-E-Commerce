@@ -9,6 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import useSWR from "swr";
 import axios from "axios";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -49,6 +50,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
+import { useOptimisticMutation } from "@/lib/optimistic";
+import { revalidateDashboardPathPatch } from "@/lib/product-cache";
 import {
   buildProductMetaTitle,
   productMetaTitleSuffix,
@@ -289,20 +296,19 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 
 /* ─────────────────────────── page ─────────────────────────── */
 
+const EMPTY_PRODUCT_OPTIONS: ProductOptions = {
+  categories: [],
+  brands: [],
+  popularBrands: [],
+  store: null,
+};
+
 export function ProductCreatePage() {
   const router = useRouter();
   const activeStore = useDashboard((state) => state.activeStore);
+  const runOptimisticMutation = useOptimisticMutation();
 
   const [form, setForm] = useState<FormState>(initialForm);
-  const [options, setOptions] = useState<ProductOptions>({
-    categories: [],
-    brands: [],
-    popularBrands: [],
-    store: null,
-  });
-  const [optionsLoading, setOptionsLoading] = useState(true);
-  const [optionsError, setOptionsError] = useState(false);
-  const [optionsKey, setOptionsKey] = useState(0);
   const [saving, setSaving] = useState<"DRAFT" | "PUBLISHED" | null>(null);
   const [tagInput, setTagInput] = useState("");
   const [customType, setCustomType] = useState("");
@@ -314,6 +320,43 @@ export function ProductCreatePage() {
   const [bottomActionsVisible, setBottomActionsVisible] = useState(false);
   const topActionsRef = useRef<HTMLDivElement | null>(null);
   const bottomActionsRef = useRef<HTMLDivElement | null>(null);
+  const loadedGroupIdRef = useRef<string | null>(null);
+  const groupErrorShownRef = useRef(false);
+
+  const optionsKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/products/options")
+    : null;
+  const {
+    data: optionsData,
+    error: optionsRequestError,
+    isLoading: optionsRequestLoading,
+    mutate: mutateOptions,
+  } = useSWR<ProductOptions>(optionsKey, () =>
+    fetchDashboard<ProductOptions>("/dashboard/products/options", {
+      storeId: activeStore,
+    }),
+  );
+  const options = optionsData ?? EMPTY_PRODUCT_OPTIONS;
+  const optionsLoading =
+    !optionsKey || (optionsRequestLoading && !optionsData);
+  const optionsError = Boolean(optionsRequestError) && !optionsData;
+
+  const groupKey =
+    activeStore && targetGroupId
+      ? dashboardStoreKey(
+          activeStore,
+          `/dashboard/products/groups/${targetGroupId}`,
+        )
+      : null;
+  const {
+    data: duplicatedGroup,
+    error: duplicatedGroupError,
+  } = useSWR<ProductGroupDetail>(groupKey, () =>
+    fetchDashboard<ProductGroupDetail>(
+      `/dashboard/products/groups/${targetGroupId}`,
+      { storeId: activeStore },
+    ),
+  );
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
@@ -335,90 +378,61 @@ export function ProductCreatePage() {
     return () => observer.disconnect();
   }, []);
 
-  // Duplicate from the products page: /products/new?groupId=<id>
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("groupId");
-    if (!id) return;
-
-    let active = true;
-    setTargetGroupId(id);
-
-    api
-      .get(`/dashboard/products/groups/${id}`)
-      .then((response) => {
-        if (!active) return;
-        const group = response.data.data as ProductGroupDetail;
-        const copiedConfig = group.sizeConfig;
-        setGroupTitle(group.title);
-        setForm((current) => ({
-          ...current,
-          title: group.title,
-          brand: group.brand,
-          categoryId: group.categoryId,
-          description: group.description,
-          shippingWeight: String(group.shippingWeight),
-          tags: group.tags ?? [],
-          seoTitle: stripProductMetaTitleSuffix(
-            group.seoTitle,
-            options.store?.name,
-          ),
-          seoDescription: group.seoDescription,
-          manufacturer: manufacturerRowsFrom(group.manufacturer),
-          warranty: warrantyRowsFrom(group.warranty),
-          hasVariants: true,
-          variantType: group.variantType || current.variantType,
-          variants: [
-            createVariant({
-              variantType: group.variantType || "",
-              nestedSizeEnabled: Boolean(
-                copiedConfig?.nestedSizeEnabled &&
-                  !isSizeVariantType(group.variantType),
-              ),
-            }),
-          ],
-          sizeConfig: copiedConfig
-            ? {
-                useSizeChart: copiedConfig.useSizeChart,
-                chartId: copiedConfig.chartId ?? "",
-                selectedSizes: copiedConfig.selectedSizes ?? [],
-                subtype: copiedConfig.subtype ?? "",
-              }
-            : { ...emptyProductSizeConfig },
-        }));
-        setActiveVariantIdx(0);
-      })
-      .catch(() => {
-        if (!active) return;
-        toast.error("Could not load the product group.");
-      });
-
-    return () => {
-      active = false;
-    };
+    if (id) setTargetGroupId(id);
   }, []);
 
   useEffect(() => {
-    let active = true;
-    setOptionsLoading(true);
-    setOptionsError(false);
+    if (!duplicatedGroup || !targetGroupId) return;
+    if (loadedGroupIdRef.current === targetGroupId) return;
+    loadedGroupIdRef.current = targetGroupId;
 
-    api
-      .get("/dashboard/products/options")
-      .then((res) => {
-        if (!active) return;
-        setOptions(res.data.data as ProductOptions);
-        setOptionsLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setOptionsError(true);
-        setOptionsLoading(false);
-      });
+    const copiedConfig = duplicatedGroup.sizeConfig;
+    setGroupTitle(duplicatedGroup.title);
+    setForm((current) => ({
+      ...current,
+      title: duplicatedGroup.title,
+      brand: duplicatedGroup.brand,
+      categoryId: duplicatedGroup.categoryId,
+      description: duplicatedGroup.description,
+      shippingWeight: String(duplicatedGroup.shippingWeight),
+      tags: duplicatedGroup.tags ?? [],
+      seoTitle: stripProductMetaTitleSuffix(
+        duplicatedGroup.seoTitle,
+        options.store?.name,
+      ),
+      seoDescription: duplicatedGroup.seoDescription,
+      manufacturer: manufacturerRowsFrom(duplicatedGroup.manufacturer),
+      warranty: warrantyRowsFrom(duplicatedGroup.warranty),
+      hasVariants: true,
+      variantType: duplicatedGroup.variantType || current.variantType,
+      variants: [
+        createVariant({
+          variantType: duplicatedGroup.variantType || "",
+          nestedSizeEnabled: Boolean(
+            copiedConfig?.nestedSizeEnabled &&
+              !isSizeVariantType(duplicatedGroup.variantType),
+          ),
+        }),
+      ],
+      sizeConfig: copiedConfig
+        ? {
+            useSizeChart: copiedConfig.useSizeChart,
+            chartId: copiedConfig.chartId ?? "",
+            selectedSizes: copiedConfig.selectedSizes ?? [],
+            subtype: copiedConfig.subtype ?? "",
+          }
+        : { ...emptyProductSizeConfig },
+    }));
+    setActiveVariantIdx(0);
+  }, [duplicatedGroup, options.store?.name, targetGroupId]);
 
-    return () => {
-      active = false;
-    };
-  }, [activeStore, optionsKey]);
+  useEffect(() => {
+    if (!duplicatedGroupError || groupErrorShownRef.current) return;
+    groupErrorShownRef.current = true;
+    toast.error("Could not load the product group.");
+  }, [duplicatedGroupError]);
 
   const update = (patch: Partial<FormState>) =>
     setForm((current) => ({ ...current, ...patch }));
@@ -946,6 +960,10 @@ export function ProductCreatePage() {
 
   const handleSave = async (status: "DRAFT" | "PUBLISHED") => {
     if (saving) return;
+    if (!activeStore) {
+      toast.error("Select a store before saving the product.");
+      return;
+    }
 
     const found = validate();
     setErrors(found);
@@ -988,14 +1006,27 @@ export function ProductCreatePage() {
         });
       });
 
-      await api.post("/dashboard/products", body, {
-        headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: (event) => {
-          if (!event.total) return;
-          uploadProgress.setProgress(
-            Math.round((event.loaded / event.total) * 90),
-          );
+      await runOptimisticMutation<unknown, any>({
+        request: async () => {
+          await api.post("/dashboard/products", body, {
+            headers: { "Content-Type": "multipart/form-data" },
+            onUploadProgress: (event) => {
+              if (!event.total) return;
+              uploadProgress.setProgress(
+                Math.round((event.loaded / event.total) * 90),
+              );
+            },
+          });
         },
+        patches: [
+          revalidateDashboardPathPatch(activeStore, "/dashboard/products"),
+          revalidateDashboardPathPatch(
+            activeStore,
+            "/dashboard/products/options",
+          ),
+          revalidateDashboardPathPatch(activeStore, "/dashboard/inventory"),
+          revalidateDashboardPathPatch(activeStore, "/dashboard/discounts"),
+        ],
       });
       if (hasFiles) uploadProgress.finish();
 
@@ -1005,7 +1036,6 @@ export function ProductCreatePage() {
           : "Draft saved successfully.",
       );
       router.push("/products");
-      router.refresh();
     } catch (error) {
       if (hasFiles) uploadProgress.finish();
       toast.error(
@@ -1115,7 +1145,7 @@ export function ProductCreatePage() {
           </div>
           <button
             type="button"
-            onClick={() => setOptionsKey((key) => key + 1)}
+            onClick={() => void mutateOptions()}
             className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
           >
             <RefreshCw className="h-3.5 w-3.5" />

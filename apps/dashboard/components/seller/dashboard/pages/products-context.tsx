@@ -11,11 +11,29 @@ import {
 } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import useSWR from "swr";
 import { api } from "@/lib/api";
+import {
+  dashboardStoreKey,
+  fetchDashboard,
+} from "@/lib/dashboard-cache";
 import { downloadProductsCsv } from "@/lib/product-export";
 import { ALLOWED_PAGE_SIZES } from "@/lib/pagination";
 import { useDashboard } from "@/stores/dashboard-store";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import {
+  useOptimisticMutation,
+  type OptimisticPatch,
+} from "@/lib/optimistic";
+import {
+  applyProductArchive,
+  applyProductStatus,
+  productCategoryPatch,
+  productDeletePatch,
+  productListParams,
+  productTransitionsPatch,
+  revalidateDashboardPathPatch,
+} from "@/lib/product-cache";
 import type {
   ProductCategoryOption,
   ProductListPage,
@@ -130,12 +148,6 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   const [page, setPageState] = useState(1);
   const [limit, setLimitState] = useState(10);
   const [selected, setSelected] = useState<string[]>([]);
-  const [data, setData] = useState<ProductListPage | null>(null);
-  const [options, setOptions] = useState<ProductOptions>(EMPTY_OPTIONS);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [optionsRefreshKey, setOptionsRefreshKey] = useState(0);
   const [modal, setModalState] = useState<ModalType>(null);
   const [confirmText, setConfirmText] = useState("");
   const [selectedStatus, setSelectedStatus] =
@@ -155,89 +167,56 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const debouncedSearch = useDebouncedValue(search.trim(), 350);
+  const runOptimisticMutation = useOptimisticMutation();
 
-  useEffect(() => {
-    if (!activeStore) {
-      setData(null);
-      setLoading(false);
-      setError(false);
-      return;
-    }
-
-    let active = true;
-    setLoading(true);
-    setError(false);
-
-    api
-      .get("/dashboard/products", {
-        params: {
-          page,
-          limit,
-          ...(tab !== "all" ? { status: tab } : {}),
-          ...(debouncedSearch ? { search: debouncedSearch } : {}),
-          ...(filterCategory !== "All"
-            ? { categoryId: filterCategory }
-            : {}),
-          ...(filterBrand !== "All" ? { brand: filterBrand } : {}),
-          ...(filterMinPrice ? { minPrice: Number(filterMinPrice) } : {}),
-          ...(filterMaxPrice ? { maxPrice: Number(filterMaxPrice) } : {}),
-        },
-      })
-      .then((res) => {
-        if (!active) return;
-        const next = res.data.data as ProductListPage;
-        if (next.total > 0 && page > next.totalPages) {
-          setPageState(next.totalPages);
-          return;
-        }
-        setData(next);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    activeStore,
-    page,
-    limit,
-    tab,
-    debouncedSearch,
-    filterCategory,
-    filterBrand,
-    filterMinPrice,
-    filterMaxPrice,
-    refreshKey,
-  ]);
-
-  useEffect(() => {
-    if (!activeStore) {
-      setOptions(EMPTY_OPTIONS);
-      return;
-    }
-
-    let active = true;
-
-    api
-      .get("/dashboard/products/options")
-      .then((res) => {
-        if (!active) return;
-        setOptions(res.data.data as ProductOptions);
-      })
-      .catch(() => {
-        if (!active) return;
-        setOptions(EMPTY_OPTIONS);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeStore, optionsRefreshKey]);
+  const listParams = useMemo(
+    () =>
+      productListParams({
+        page,
+        limit,
+        tab,
+        search: debouncedSearch,
+        categoryId: filterCategory,
+        brand: filterBrand,
+        minPrice: filterMinPrice,
+        maxPrice: filterMaxPrice,
+      }),
+    [
+      page,
+      limit,
+      tab,
+      debouncedSearch,
+      filterCategory,
+      filterBrand,
+      filterMinPrice,
+      filterMaxPrice,
+    ],
+  );
+  const listKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/products", listParams)
+    : null;
+  const {
+    data,
+    error: listError,
+    isLoading: listLoading,
+    mutate: mutateList,
+  } = useSWR<ProductListPage>(listKey, () =>
+    fetchDashboard<ProductListPage>("/dashboard/products", {
+      storeId: activeStore,
+      params: listParams,
+    }),
+  );
+  const optionsKey = activeStore
+    ? dashboardStoreKey(activeStore, "/dashboard/products/options")
+    : null;
+  const { data: optionsData } = useSWR<ProductOptions>(optionsKey, () =>
+    fetchDashboard<ProductOptions>("/dashboard/products/options", {
+      storeId: activeStore,
+    }),
+  );
+  const options = optionsData ?? EMPTY_OPTIONS;
+  const loading = Boolean(activeStore) && listLoading;
+  const error = Boolean(listError) && !data;
 
   useEffect(() => {
     setPageState(1);
@@ -263,10 +242,9 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     filterBrand,
     filterMinPrice,
     filterMaxPrice,
-    refreshKey,
   ]);
 
-  const products = data?.products ?? [];
+  const products = useMemo(() => data?.products ?? [], [data]);
   const counts = data?.counts ?? EMPTY_COUNTS;
   const total = data?.total ?? 0;
   const totalPages = data?.totalPages ?? 0;
@@ -285,8 +263,8 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const retry = useCallback(() => {
-    setRefreshKey((key) => key + 1);
-  }, []);
+    void mutateList();
+  }, [mutateList]);
 
   const toggleAll = useCallback(() => {
     setSelected((current) =>
@@ -415,7 +393,14 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   }, [products, selected, targetProduct]);
 
   const handleConfirmAction = useCallback(async () => {
-    if (!modal || actionTargets.length === 0 || working) return;
+    if (
+      !modal ||
+      !activeStore ||
+      actionTargets.length === 0 ||
+      working
+    ) {
+      return;
+    }
     if (modal === "delete" && confirmText !== "DELETE") return;
     if (
       modal === "archive" &&
@@ -423,24 +408,116 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     ) {
       return;
     }
+    const categoryOption =
+      modal === "category"
+        ? options.categories.find(
+            (category) => category.id === selectedCategory,
+          )
+        : undefined;
+    if (modal === "category" && !selectedCategory) {
+      toast.error("Select a category first.");
+      return;
+    }
+
+    const rows = products.filter((row) =>
+      actionTargets.includes(row.id),
+    );
+    const invalidateOptions = () =>
+      revalidateDashboardPathPatch(
+        activeStore,
+        "/dashboard/products/options",
+      );
+    const invalidateInventory = () =>
+      revalidateDashboardPathPatch(
+        activeStore,
+        "/dashboard/inventory",
+      );
+    const invalidateDiscounts = () =>
+      revalidateDashboardPathPatch(activeStore, "/dashboard/discounts");
+
+    let request: () => Promise<unknown>;
+    let patches: OptimisticPatch<any, unknown>[];
+
+    if (modal === "delete") {
+      request = async () => {
+        await api.delete("/dashboard/products/bulk", {
+          data: { ids: actionTargets },
+        });
+      };
+      patches = [
+        productDeletePatch(activeStore, rows),
+        invalidateOptions(),
+        invalidateInventory(),
+        invalidateDiscounts(),
+      ];
+    } else if (modal === "archive") {
+      const archived = !isUnarchive;
+      request = async () => {
+        await api.patch("/dashboard/products/bulk/archive", {
+          ids: actionTargets,
+          archived,
+        });
+      };
+      patches = [
+        productTransitionsPatch(
+          activeStore,
+          rows.map((previous) => ({
+            previous,
+            next: applyProductArchive(previous, archived),
+            preserveSearch: true,
+          })),
+        ),
+        invalidateDiscounts(),
+      ];
+    } else if (modal === "status") {
+      request = async () => {
+        await api.patch("/dashboard/products/bulk/status", {
+          ids: actionTargets,
+          status: selectedStatus,
+        });
+      };
+      patches = [
+        productTransitionsPatch(
+          activeStore,
+          rows.map((previous) => ({
+            previous,
+            next: applyProductStatus(previous, selectedStatus),
+            preserveSearch: true,
+          })),
+        ),
+        invalidateDiscounts(),
+      ];
+    } else {
+      request = async () => {
+        await api.patch("/dashboard/products/bulk/category", {
+          ids: actionTargets,
+          categoryId: selectedCategory,
+        });
+      };
+      patches = [
+        productCategoryPatch(activeStore, rows, {
+          id: selectedCategory,
+          name: categoryOption?.name ?? selectedCategory,
+          parentName: categoryOption?.parentName ?? null,
+        }),
+        invalidateOptions(),
+        invalidateInventory(),
+        invalidateDiscounts(),
+      ];
+    }
 
     setWorking(true);
 
     try {
+      await runOptimisticMutation<unknown, any>({ request, patches });
+
       if (modal === "delete") {
-        await api.delete("/dashboard/products/bulk", {
-          data: { ids: actionTargets },
-        });
         toast.success(
           actionTargets.length === 1
             ? "Product deleted."
             : `${actionTargets.length} products deleted.`,
         );
       } else if (modal === "archive") {
-        await api.patch("/dashboard/products/bulk/archive", {
-          ids: actionTargets,
-          archived: !isUnarchive,
-        });
         toast.success(
           isUnarchive
             ? actionTargets.length === 1
@@ -451,35 +528,21 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
               : `${actionTargets.length} products archived.`,
         );
       } else if (modal === "status") {
-        await api.patch("/dashboard/products/bulk/status", {
-          ids: actionTargets,
-          status: selectedStatus,
-        });
         toast.success(
           actionTargets.length === 1
             ? "Product status updated."
             : `${actionTargets.length} product statuses updated.`,
         );
-      } else if (modal === "category") {
-        if (!selectedCategory) {
-          toast.error("Select a category first.");
-          return;
-        }
-        await api.patch("/dashboard/products/bulk/category", {
-          ids: actionTargets,
-          categoryId: selectedCategory,
-        });
+      } else {
         toast.success(
           actionTargets.length === 1
             ? "Product category updated."
             : `${actionTargets.length} product categories updated.`,
         );
-        setOptionsRefreshKey((key) => key + 1);
       }
 
       closeModal();
       setSelected([]);
-      setRefreshKey((key) => key + 1);
     } catch (actionError) {
       toast.error(
         getErrorMessage(actionError, "Could not update the selected products."),
@@ -489,10 +552,14 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     }
   }, [
     actionTargets,
+    activeStore,
     closeModal,
     confirmText,
     isUnarchive,
     modal,
+    options.categories,
+    products,
+    runOptimisticMutation,
     selectedCategory,
     selectedStatus,
     working,

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import useSWR from "swr";
 import {
   AlertTriangle,
   Check,
@@ -33,6 +34,18 @@ import type {
   SizeChartContext,
 } from "@/lib/dashboard-types";
 import { api } from "@/lib/api";
+import { dashboardStoreKey, fetchDashboard } from "@/lib/dashboard-cache";
+import { useOptimisticMutation } from "@/lib/optimistic";
+import {
+  buildOptimisticSizeChart,
+  sizeChartContextMatcher,
+  sizeChartListMatcher,
+  upsertSizeChartInContext,
+  upsertSizeChartInList,
+  type SizeChartListData,
+} from "@/lib/size-chart-cache";
+import { useDashboard } from "@/stores/dashboard-store";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   SizeChartBuilder,
   chartDraftToPayload,
@@ -275,62 +288,89 @@ export function ProductSizeChartSection({
   variantType,
   savedChart = null,
 }: ProductSizeChartSectionProps) {
-  const [context, setContext] = useState<SizeChartContext | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [contextKey, setContextKey] = useState(0);
+  const activeStore = useDashboard((state) => state.activeStore);
+  const debouncedBrand = useDebouncedValue(brand.trim(), 300);
+  const debouncedSubtype = useDebouncedValue(value.subtype, 300);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [createCatalog, setCreateCatalog] =
-    useState<SizeChartCatalogMetadata | null>(null);
-  const [createCatalogLoading, setCreateCatalogLoading] = useState(false);
   const [createDraft, setCreateDraft] = useState<ChartDraft | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdChart, setCreatedChart] = useState<SizeChart | null>(null);
+  const runOptimisticMutation = useOptimisticMutation();
+
+  const contextParams = useMemo(
+    () => ({
+      categoryId,
+      ...(debouncedBrand ? { brand: debouncedBrand } : {}),
+      ...(debouncedSubtype ? { subtype: debouncedSubtype } : {}),
+    }),
+    [categoryId, debouncedBrand, debouncedSubtype],
+  );
+  const contextKey =
+    activeStore && categoryId
+      ? dashboardStoreKey(activeStore, "/dashboard/size-charts/context", contextParams)
+      : null;
+  const {
+    data: contextData,
+    error: contextQueryError,
+    isLoading: contextIsLoading,
+  } = useSWR<SizeChartContext>(contextKey, () =>
+    fetchDashboard<SizeChartContext>("/dashboard/size-charts/context", {
+      storeId: activeStore,
+      params: contextParams,
+    }),
+  );
+  const context =
+    !categoryId || contextQueryError ? null : contextData ?? null;
+  const loading = Boolean(contextKey) && contextIsLoading;
+  const error = !categoryId
+    ? null
+    : contextQueryError
+      ? "Could not load size charts for this category."
+      : catalogError;
+
+  const createCatalogKey =
+    createOpen && activeStore
+      ? dashboardStoreKey(activeStore, "/dashboard/size-charts/catalog")
+      : null;
+  const {
+    data: createCatalogData,
+    error: createCatalogQueryError,
+    isLoading: createCatalogIsLoading,
+  } = useSWR<SizeChartCatalogMetadata>(createCatalogKey, () =>
+    fetchDashboard<SizeChartCatalogMetadata>("/dashboard/size-charts/catalog", {
+      storeId: activeStore,
+    }),
+  );
+  const createCatalog = createCatalogData ?? null;
+  const createCatalogLoading =
+    Boolean(createOpen && createCatalogKey) &&
+    !createCatalogQueryError &&
+    (createCatalogIsLoading || !createCatalog);
 
   useEffect(() => {
-    if (!categoryId) {
-      setContext(null);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      setError(null);
-      api
-        .get("/dashboard/size-charts/context", {
-          params: {
-            categoryId,
-            brand: brand.trim() || undefined,
-            subtype: value.subtype || undefined,
-          },
-          signal: controller.signal,
-        })
-        .then((response) => {
-          if (controller.signal.aborted) return;
-          setContext(response.data.data as SizeChartContext);
-          setLoading(false);
-        })
-        .catch((err) => {
-          if (controller.signal.aborted || axios.isCancel(err)) return;
-          setContext(null);
-          setError("Could not load size charts for this category.");
-          setLoading(false);
-        });
-    }, 300);
+    if (!createOpen || createDraft || !createCatalog) return;
+    setCreateDraft(
+      newChartDraft(createCatalog, {
+        categorySlug: context?.config?.categorySlug ?? "",
+        brand,
+      }),
+    );
+  }, [createOpen, createDraft, createCatalog, context?.config?.categorySlug, brand]);
 
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [categoryId, brand, value.subtype, contextKey]);
+  useEffect(() => {
+    if (!createOpen || !createCatalogQueryError) return;
+    setCreateOpen(false);
+    setCreateDraft(null);
+    setCatalogError("Could not load the size chart catalog.");
+  }, [createOpen, createCatalogQueryError]);
 
   const openCreateChart = () => {
     setCreateOpen(true);
     setCreateError(null);
+    setCatalogError(null);
     if (createCatalog) {
       setCreateDraft(
         newChartDraft(createCatalog, {
@@ -340,24 +380,7 @@ export function ProductSizeChartSection({
       );
       return;
     }
-    setCreateCatalogLoading(true);
-    api
-      .get("/dashboard/size-charts/catalog")
-      .then((response) => {
-        const catalog = response.data.data as SizeChartCatalogMetadata;
-        setCreateCatalog(catalog);
-        setCreateDraft(
-          newChartDraft(catalog, {
-            categorySlug: context?.config?.categorySlug ?? "",
-            brand,
-          }),
-        );
-      })
-      .catch(() => {
-        setCreateOpen(false);
-        setError("Could not load the size chart catalog.");
-      })
-      .finally(() => setCreateCatalogLoading(false));
+    setCreateDraft(null);
   };
 
   const closeCreateChart = () => {
@@ -367,41 +390,98 @@ export function ProductSizeChartSection({
     setCreateError(null);
   };
 
+  const chartCachePatches = (optimisticChart: SizeChart) => [
+    {
+      match: sizeChartListMatcher(activeStore),
+      optimisticData: (
+        current: SizeChartListData | undefined,
+        key: string,
+      ) => upsertSizeChartInList(key, current, activeStore, optimisticChart),
+      reconcile: (
+        current: SizeChartListData | undefined,
+        result: { chart: SizeChart },
+        key: string,
+      ) => upsertSizeChartInList(key, current, activeStore, result.chart),
+    },
+    {
+      match: sizeChartContextMatcher(activeStore),
+      optimisticData: (
+        current: SizeChartContext | undefined,
+        key: string,
+      ) =>
+        upsertSizeChartInContext(key, current, activeStore, optimisticChart),
+      reconcile: (
+        current: SizeChartContext | undefined,
+        result: { chart: SizeChart },
+        key: string,
+      ) =>
+        upsertSizeChartInContext(key, current, activeStore, result.chart),
+    },
+  ];
+
   const saveCreatedChart = async () => {
-    if (!createDraft || creating) return;
-    const validation = validateChartDraft(createDraft, createCatalog);
+    if (!createDraft || creating || !activeStore) return;
+    const draftToSave = createDraft;
+    const validation = validateChartDraft(draftToSave, createCatalog);
     if (validation) {
       setCreateError(validation);
       return;
     }
+    const payload = chartDraftToPayload(draftToSave);
+    const optimisticChart = buildOptimisticSizeChart(payload, {
+      storeId: activeStore,
+    });
+    const previous = {
+      useSizeChart: value.useSizeChart,
+      chartId: value.chartId,
+      selectedSizes: [...value.selectedSizes],
+      nestedSizeEnabled,
+      createdChart,
+    };
     setCreating(true);
+    setCreateOpen(false);
+    setCreateDraft(null);
     setCreateError(null);
+    setCreatedChart(optimisticChart);
+    onChange({
+      useSizeChart: true,
+      chartId: optimisticChart.id,
+      selectedSizes: optimisticChart.rows.map((row) => row.label),
+    });
+    onNestedSizeEnabledChange(false);
     try {
-      const response = await api.post(
-        "/dashboard/size-charts",
-        chartDraftToPayload(createDraft),
-      );
-      const created = response.data.data.chart as SizeChart;
-      setCreateOpen(false);
-      setCreateDraft(null);
-      setCreateError(null);
+      const result = await runOptimisticMutation<
+        { chart: SizeChart },
+        SizeChartListData
+      >({
+        request: async () => {
+          const response = await api.post("/dashboard/size-charts", payload);
+          return response.data.data as { chart: SizeChart };
+        },
+        patches: chartCachePatches(optimisticChart),
+      });
+      const created = result.chart;
       setCreatedChart(created);
-      setContextKey((key) => key + 1);
       onChange({
         useSizeChart: true,
         chartId: created.id,
         selectedSizes: created.rows.map((row) => row.label),
       });
-      onNestedSizeEnabledChange(false);
     } catch (err) {
-      if (axios.isAxiosError(err)) {
-        const message =
-          (err.response?.data as { message?: string } | undefined)?.message ??
-          "Could not save the size chart.";
-        setCreateError(message);
-      } else {
-        setCreateError("Could not save the size chart.");
-      }
+      const message = axios.isAxiosError(err)
+        ? ((err.response?.data as { message?: string } | undefined)?.message ??
+          "Could not save the size chart.")
+        : "Could not save the size chart.";
+      setCreatedChart(previous.createdChart);
+      onChange({
+        useSizeChart: previous.useSizeChart,
+        chartId: previous.chartId,
+        selectedSizes: previous.selectedSizes,
+      });
+      onNestedSizeEnabledChange(previous.nestedSizeEnabled);
+      setCreateOpen(true);
+      setCreateDraft(draftToSave);
+      setCreateError(message);
     } finally {
       setCreating(false);
     }
@@ -875,6 +955,12 @@ export function ProductSizeChartSection({
               soon as you save it.
             </DialogDescription>
           </DialogHeader>
+          {createError && (
+            <div className="flex items-center gap-2 rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {createError}
+            </div>
+          )}
           {createCatalogLoading || !createDraft ? (
             <div className="flex items-center gap-2 py-8 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

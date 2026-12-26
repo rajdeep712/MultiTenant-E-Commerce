@@ -28,6 +28,7 @@ import {
   getCustomerDetailController,
   getCustomerMetricsController,
   getAnalyticsOverviewController,
+  getAnalyticsWindowController,
   getAnalyticsRevenueTrendController,
   getAnalyticsTrafficController,
   getAnalyticsVisitorsController,
@@ -61,6 +62,10 @@ import {
   getAnnouncementsController,
   updateAnnouncementController,
 } from "../controllers/announcement.controller.js";
+import {
+  cachedAnalyticsHandler,
+  invalidateDashboardAnalyticsOnWrite,
+} from "../lib/dashboard-response-cache.js";
 
 const dashboardRouter = Router();
 
@@ -69,6 +74,7 @@ dashboardRouter.get("/stores", authenticate, getStoresController);
 
 // All remaining dashboard routes require authentication + store access.
 dashboardRouter.use(authenticate, dashboardGuard);
+dashboardRouter.use(invalidateDashboardAnalyticsOnWrite);
 
 dashboardRouter.get("/design", getDesignController);
 dashboardRouter.patch("/design", saveDesignController);
@@ -106,87 +112,112 @@ dashboardRouter.get("/customers", getCustomersController);
 dashboardRouter.get("/customer-metrics", getCustomerMetricsController);
 dashboardRouter.get("/customers/:customerId", getCustomerDetailController);
 
-dashboardRouter.get("/analytics/overview", getAnalyticsOverviewController);
+const cachedAnalytics = (handler: Parameters<typeof cachedAnalyticsHandler>[0]) =>
+  cachedAnalyticsHandler(handler);
+
+dashboardRouter.get(
+  "/analytics/window",
+  cachedAnalytics(getAnalyticsWindowController),
+);
+dashboardRouter.get(
+  "/analytics/overview",
+  cachedAnalytics(getAnalyticsOverviewController),
+);
 dashboardRouter.get(
   "/analytics/revenue-trend",
-  getAnalyticsRevenueTrendController,
+  cachedAnalytics(getAnalyticsRevenueTrendController),
 );
-dashboardRouter.get("/analytics/traffic", getAnalyticsTrafficController);
+dashboardRouter.get(
+  "/analytics/traffic",
+  cachedAnalytics(getAnalyticsTrafficController),
+);
 dashboardRouter.get(
   "/analytics/visitors",
-  getAnalyticsVisitorsController,
+  cachedAnalytics(getAnalyticsVisitorsController),
 );
 dashboardRouter.get(
   "/analytics/traffic-sources",
-  getAnalyticsTrafficSourcesController,
+  cachedAnalytics(getAnalyticsTrafficSourcesController),
 );
 dashboardRouter.get(
   "/analytics/storefront",
-  getAnalyticsStorefrontController,
+  cachedAnalytics(getAnalyticsStorefrontController),
 );
 dashboardRouter.get(
   "/analytics/daily-stats",
-  getAnalyticsDailyStatsController,
+  cachedAnalytics(getAnalyticsDailyStatsController),
 );
-dashboardRouter.get("/analytics/breakdown", getAnalyticsBreakdownController);
+dashboardRouter.get(
+  "/analytics/breakdown",
+  cachedAnalytics(getAnalyticsBreakdownController),
+);
 dashboardRouter.get(
   "/analytics/top-products",
-  getAnalyticsTopProductsController,
+  cachedAnalytics(getAnalyticsTopProductsController),
 );
 dashboardRouter.get(
   "/analytics/product-summary",
-  getAnalyticsProductSummaryController,
+  cachedAnalytics(getAnalyticsProductSummaryController),
 );
 dashboardRouter.get(
   "/analytics/clicks-and-views",
-  getAnalyticsProductClicksViewsController,
+  cachedAnalytics(getAnalyticsProductClicksViewsController),
 );
-dashboardRouter.get("/analytics/weekday", getAnalyticsWeekdayController);
-dashboardRouter.get("/analytics/order-value", getAnalyticsOrderValueController);
+dashboardRouter.get(
+  "/analytics/weekday",
+  cachedAnalytics(getAnalyticsWeekdayController),
+);
+dashboardRouter.get(
+  "/analytics/order-value",
+  cachedAnalytics(getAnalyticsOrderValueController),
+);
 dashboardRouter.get(
   "/analytics/customer-growth",
-  getAnalyticsCustomerGrowthController,
+  cachedAnalytics(getAnalyticsCustomerGrowthController),
 );
 dashboardRouter.get(
   "/analytics/customer-summary",
-  getAnalyticsCustomerSummaryController,
+  cachedAnalytics(getAnalyticsCustomerSummaryController),
 );
 dashboardRouter.get(
   "/analytics/top-customers",
-  getAnalyticsTopCustomersController,
+  cachedAnalytics(getAnalyticsTopCustomersController),
 );
 dashboardRouter.get(
   "/analytics/sales-summary",
-  getAnalyticsSalesSummaryController,
+  cachedAnalytics(getAnalyticsSalesSummaryController),
 );
 dashboardRouter.get(
   "/analytics/sales-hours",
-  getAnalyticsSalesHoursController,
+  cachedAnalytics(getAnalyticsSalesHoursController),
 );
-dashboardRouter.get("/analytics/refunds", getAnalyticsRefundsController);
+dashboardRouter.get(
+  "/analytics/refunds",
+  cachedAnalytics(getAnalyticsRefundsController),
+);
 dashboardRouter.get(
   "/analytics/cart-wishlist/summary",
-  getCartWishlistSummaryController,
+  cachedAnalytics(getCartWishlistSummaryController),
 );
 dashboardRouter.get(
   "/analytics/cart-wishlist/products",
-  getCartWishlistProductsController,
+  cachedAnalytics(getCartWishlistProductsController),
 );
 dashboardRouter.get(
   "/analytics/cart-wishlist/customers",
-  getCartWishlistCustomersController,
+  cachedAnalytics(getCartWishlistCustomersController),
 );
 dashboardRouter.get(
   "/analytics/cart-wishlist/customers/:userId/items",
-  getCartWishlistCustomerItemsController,
+  cachedAnalytics(getCartWishlistCustomerItemsController),
 );
 dashboardRouter.get(
   "/analytics/order-acceptance/summary",
-  getOrderAcceptanceSummaryController,
+  cachedAnalytics(getOrderAcceptanceSummaryController),
 );
 dashboardRouter.get(
   "/analytics/order-acceptance/customers",
-  getOrderAcceptanceCustomersController,
+  cachedAnalytics(getOrderAcceptanceCustomersController),
 );
 
 dashboardRouter.get("/stats", getStatsController);

@@ -1,49 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useCallback } from "react";
+import useSWR from "swr";
 import { useDashboard } from "@/stores/dashboard-store";
+import {
+  dashboardKey,
+  fetchDashboard,
+  isGlobalDashboardPath,
+} from "@/lib/dashboard-cache";
 
-interface WidgetState<T> {
-  data: T | null;
-  loading: boolean;
-  error: boolean;
-}
-
-/**
- * Fetches a single dashboard widget endpoint with its own isolated
- * loading/error state, so one failed request never affects the others.
- */
 export function useWidget<T>(path: string) {
-  const [state, setState] = useState<WidgetState<T>>({
-    data: null,
-    loading: true,
-    error: false,
-  });
-  const [reloadKey, setReloadKey] = useState(0);
   const activeStore = useDashboard((state) => state.activeStore);
+  const isGlobal = isGlobalDashboardPath(path);
+  const key = dashboardKey(activeStore, path);
+  const storeId = isGlobal ? null : activeStore;
 
-  const retry = useCallback(() => setReloadKey((key) => key + 1), []);
+  const { data, error, isLoading, mutate } = useSWR<T>(key, () =>
+    fetchDashboard<T>(path, { storeId }),
+  );
 
-  useEffect(() => {
-    let active = true;
-    setState({ data: null, loading: true, error: false });
+  const retry = useCallback(() => {
+    void mutate();
+  }, [mutate]);
 
-    api
-      .get(path)
-      .then((res) => {
-        if (!active) return;
-        setState({ data: res.data.data as T, loading: false, error: false });
-      })
-      .catch(() => {
-        if (!active) return;
-        setState({ data: null, loading: false, error: true });
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [path, reloadKey, activeStore]);
-
-  return { ...state, retry };
+  return {
+    data: data ?? null,
+    loading: !key || isLoading,
+    error: Boolean(error),
+    retry,
+  };
 }

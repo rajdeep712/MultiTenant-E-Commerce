@@ -325,11 +325,20 @@ export interface SalesPaymentMethodRow {
   revenue: number;
 }
 
-export interface SalesDiscountSummary {
+export interface SalesTopCoupon {
+  code: string;
+  name: string;
   orders: number;
-  ordersWithDiscount: number;
   discountTotal: number;
-  revenueFromDiscounted: number;
+}
+
+export interface SalesCouponSummary {
+  orders: number;
+  ordersWithCoupon: number;
+  uniqueCoupons: number;
+  couponDiscountTotal: number;
+  revenueFromCouponOrders: number;
+  topCoupon: SalesTopCoupon | null;
 }
 
 export interface AnalyticsSalesSummary {
@@ -345,7 +354,7 @@ export interface AnalyticsSalesSummary {
   refundRate: AnalyticsMetric;
   byOrigin: SalesOriginPerformance[];
   paymentMethods: SalesPaymentMethodRow[];
-  discounts: SalesDiscountSummary;
+  coupons: SalesCouponSummary;
 }
 
 export interface SalesHourPoint {
