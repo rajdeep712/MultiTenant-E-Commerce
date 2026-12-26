@@ -1,4 +1,9 @@
-import { Router } from "express";
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { dashboardGuard } from "../middleware/dashboard.middleware.js";
 import {
@@ -53,6 +58,9 @@ import {
   getCartWishlistCustomerItemsController,
   getOrderAcceptanceSummaryController,
   getOrderAcceptanceCustomersController,
+  searchDashboardController,
+  searchDashboardPagesController,
+  searchDashboardEntitiesController,
 } from "../controllers/dashboard.controller.js";
 import {
   getDesignController,
@@ -71,6 +79,39 @@ const dashboardRouter = Router();
 
 // The store switcher must work before an active store is resolved.
 dashboardRouter.get("/stores", authenticate, getStoresController);
+
+const noStoreSearch = (
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+};
+
+dashboardRouter.get(
+  "/search/pages",
+  noStoreSearch,
+  authenticate,
+  dashboardGuard,
+  searchDashboardPagesController,
+);
+
+dashboardRouter.get(
+  "/search/entities",
+  noStoreSearch,
+  authenticate,
+  dashboardGuard,
+  searchDashboardEntitiesController,
+);
+
+dashboardRouter.get(
+  "/search",
+  noStoreSearch,
+  authenticate,
+  dashboardGuard,
+  searchDashboardController,
+);
 
 // All remaining dashboard routes require authentication + store access.
 dashboardRouter.use(authenticate, dashboardGuard);

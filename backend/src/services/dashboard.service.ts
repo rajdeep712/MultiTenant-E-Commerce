@@ -1148,7 +1148,10 @@ export const getOrderDetail = async (
   orderNumber: string,
 ): Promise<OrderDetail> => {
   const order = await prisma.order.findFirst({
-    where: { storeId, orderNumber },
+    where: {
+      storeId,
+      OR: [{ orderNumber }, { id: orderNumber }],
+    },
     select: orderDetailSelect,
   });
 

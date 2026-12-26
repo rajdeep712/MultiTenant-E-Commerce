@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, ChevronRight, Sun, Moon } from "lucide-react";
+import { ChevronRight, Sun, Moon } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { DashboardCommandSearch } from "@/components/seller/dashboard/command-search";
 import { NotificationsMenu } from "@/components/seller/dashboard/notifications-menu";
 import { UploadProgressBar } from "@/components/seller/dashboard/upload-progress-bar";
 import { useDashboard } from "@/stores/dashboard-store";
@@ -73,10 +74,7 @@ export function DashboardTopbar() {
           )}
         </button>
 
-        <div className="hidden md:flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5">
-          <Search className="h-3.5 w-3.5 text-muted-foreground" />
-          <input placeholder="Search..." className="bg-transparent text-xs outline-none w-40 text-foreground placeholder:text-muted-foreground" />
-        </div>
+        <DashboardCommandSearch />
 
         <NotificationsMenu />
 

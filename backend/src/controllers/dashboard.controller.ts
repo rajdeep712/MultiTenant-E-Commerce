@@ -66,6 +66,11 @@ import {
   markNotificationSeen,
 } from "../services/notification.service.js";
 import { getReturns } from "../services/return.service.js";
+import {
+  searchDashboard,
+  searchDashboardEntities,
+  searchDashboardPages,
+} from "../services/dashboardSearch.service.js";
 import { AppError } from "../utils/appError.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
@@ -1189,6 +1194,92 @@ export const getOrderAcceptanceSummaryController = async (
   return res
     .status(200)
     .json(successResponse("Order acceptance analytics fetched.", data));
+};
+
+const parseDashboardSearchQuery = (
+  req: Request,
+  res: Response,
+): string | null => {
+  const query =
+    typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (query.length < 3) {
+    res
+      .status(400)
+      .json(
+        errorResponse(
+          "Search query must be at least 3 characters.",
+          "INVALID_SEARCH_QUERY",
+          400,
+        ),
+      );
+    return null;
+  }
+  return query;
+};
+
+export const searchDashboardController = async (
+  req: Request,
+  res: Response,
+) => {
+  res.setHeader("Cache-Control", "no-store");
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const query = parseDashboardSearchQuery(req, res);
+  if (!query) return;
+
+  try {
+    const data = await searchDashboard(query, storeId);
+    return res.status(200).json(data);
+  } catch (error) {
+    console.error("Dashboard search failed:", error);
+    return res
+      .status(500)
+      .json(errorResponse("Dashboard search failed.", "SEARCH_FAILED", 500));
+  }
+};
+
+export const searchDashboardPagesController = async (
+  req: Request,
+  res: Response,
+) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!storeIdOf(req)) return noStoreResponse(res);
+
+  const query = parseDashboardSearchQuery(req, res);
+  if (!query) return;
+
+  try {
+    const data = await searchDashboardPages(query);
+    return res.status(200).json(data);
+  } catch (error) {
+    console.error("Dashboard page search failed:", error);
+    return res
+      .status(500)
+      .json(errorResponse("Dashboard search failed.", "SEARCH_FAILED", 500));
+  }
+};
+
+export const searchDashboardEntitiesController = async (
+  req: Request,
+  res: Response,
+) => {
+  res.setHeader("Cache-Control", "no-store");
+  const storeId = storeIdOf(req);
+  if (!storeId) return noStoreResponse(res);
+
+  const query = parseDashboardSearchQuery(req, res);
+  if (!query) return;
+
+  try {
+    const data = await searchDashboardEntities(query, storeId);
+    return res.status(200).json(data);
+  } catch (error) {
+    console.error("Dashboard entity search failed:", error);
+    return res
+      .status(500)
+      .json(errorResponse("Dashboard search failed.", "SEARCH_FAILED", 500));
+  }
 };
 
 export const getOrderAcceptanceCustomersController = async (

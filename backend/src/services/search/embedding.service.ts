@@ -147,6 +147,40 @@ export const embedDocumentTexts = async (
 let queryFailureCount = 0;
 let queryCircuitOpenUntil = 0;
 
+const requestQueryEmbedding = async (
+  query: string,
+): Promise<number[] | null> => {
+  const normalized = normalizeSearchText(query);
+  if (!normalized) return null;
+  if (Date.now() < queryCircuitOpenUntil) return null;
+
+  try {
+    const [vector] = await requestEmbeddings(
+      [buildQueryEmbeddingInput(query)],
+      getQueryTimeoutMs(),
+    );
+    queryFailureCount = 0;
+    queryCircuitOpenUntil = 0;
+    return vector;
+  } catch (error) {
+    queryFailureCount += 1;
+    if (queryFailureCount >= 2) {
+      queryCircuitOpenUntil = Date.now() + 30_000;
+    }
+    if (queryFailureCount <= 2) {
+      console.warn(
+        "Query embedding unavailable; using keyword search:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+    return null;
+  }
+};
+
+export const embedQueryTextUncached = async (
+  query: string,
+): Promise<number[] | null> => requestQueryEmbedding(query);
+
 export const embedQueryText = async (query: string): Promise<number[] | null> => {
   const normalized = normalizeSearchText(query);
   if (!normalized) return null;
@@ -165,30 +199,10 @@ export const embedQueryText = async (query: string): Promise<number[] | null> =>
     return cached.map(Number);
   }
 
-  if (Date.now() < queryCircuitOpenUntil) return null;
-
-  try {
-    const [vector] = await requestEmbeddings(
-      [buildQueryEmbeddingInput(query)],
-      getQueryTimeoutMs(),
-    );
-    queryFailureCount = 0;
-    queryCircuitOpenUntil = 0;
-    await cacheSetJson(cacheKeyValue, vector, getQueryCacheTtlSeconds());
-    return vector;
-  } catch (error) {
-    queryFailureCount += 1;
-    if (queryFailureCount >= 2) {
-      queryCircuitOpenUntil = Date.now() + 30_000;
-    }
-    if (queryFailureCount <= 2) {
-      console.warn(
-        "Query embedding unavailable; using keyword search:",
-        error instanceof Error ? error.message : error,
-      );
-    }
-    return null;
-  }
+  const vector = await requestQueryEmbedding(query);
+  if (!vector) return null;
+  await cacheSetJson(cacheKeyValue, vector, getQueryCacheTtlSeconds());
+  return vector;
 };
 
 export const resetQueryEmbeddingBreakerForTests = (): void => {
