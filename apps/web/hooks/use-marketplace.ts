@@ -17,7 +17,117 @@ interface ApiEnvelope<T> {
   data: T;
 }
 
+export type MarketplaceProductsController = MarketplaceProductsState & {
+  category: string | null;
+  setCategory: (category: string | null) => void;
+  onProductNavigate: () => void;
+};
+
 const PAGE_LIMIT = 16;
+const HISTORY_ENTRY_KEY = "__marketlyMarketplaceEntry";
+const FEED_STATE_KEY_PREFIX = "marketly:marketplace:feed:";
+const SCROLL_STATE_KEY_PREFIX = "marketly:marketplace:scroll:";
+const FEED_STATE_VERSION = 1;
+
+interface PersistedMarketplaceFeed {
+  version: number;
+  groups: MarketplaceGroup[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  total: number;
+  category: string | null;
+}
+
+const getOrCreateMarketplaceEntryKey = (): string | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    const state = (window.history.state ?? {}) as Record<string, unknown>;
+    const existing = state[HISTORY_ENTRY_KEY];
+    if (typeof existing === "string" && existing) return existing;
+    const entryKey = `${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
+    window.history.replaceState(
+      { ...state, [HISTORY_ENTRY_KEY]: entryKey },
+      document.title,
+    );
+    return entryKey;
+  } catch {
+    return null;
+  }
+};
+
+const readPersistedMarketplaceFeed = (
+  entryKey: string,
+): PersistedMarketplaceFeed | null => {
+  try {
+    const raw = window.sessionStorage.getItem(
+      `${FEED_STATE_KEY_PREFIX}${entryKey}`,
+    );
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object") return null;
+    const feed = value as Partial<PersistedMarketplaceFeed>;
+    const valid =
+      feed.version === FEED_STATE_VERSION &&
+      Array.isArray(feed.groups) &&
+      feed.groups.every(
+        (group) =>
+          Boolean(group) &&
+          typeof group === "object" &&
+          typeof (group as { groupId?: unknown }).groupId === "string",
+      ) &&
+      typeof feed.total === "number" &&
+      typeof feed.hasMore === "boolean" &&
+      (feed.nextCursor === null || typeof feed.nextCursor === "string") &&
+      (feed.category === null || typeof feed.category === "string");
+    return valid ? (feed as PersistedMarketplaceFeed) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writePersistedMarketplaceFeed = (
+  entryKey: string,
+  feed: PersistedMarketplaceFeed,
+) => {
+  try {
+    window.sessionStorage.setItem(
+      `${FEED_STATE_KEY_PREFIX}${entryKey}`,
+      JSON.stringify(feed),
+    );
+  } catch {
+    return;
+  }
+};
+
+const readPersistedMarketplaceScroll = (entryKey: string): number => {
+  try {
+    const raw = window.sessionStorage.getItem(
+      `${SCROLL_STATE_KEY_PREFIX}${entryKey}`,
+    );
+    if (!raw) return 0;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+};
+
+const writePersistedMarketplaceScroll = (
+  entryKey: string,
+  scrollY: number,
+) => {
+  try {
+    window.sessionStorage.setItem(
+      `${SCROLL_STATE_KEY_PREFIX}${entryKey}`,
+      String(Math.max(0, Math.round(scrollY))),
+    );
+  } catch {
+    return;
+  }
+};
+
 const sizeGuideRequests = new Map<
   string,
   Promise<ProductSizeGuide | null>
@@ -62,9 +172,9 @@ const isValidInitialData = (
 
 export function useMarketplaceProducts(
   initialData: MarketplaceProductsInitialData | null = null,
-  category: string | null = null,
-): MarketplaceProductsState {
+): MarketplaceProductsController {
   const seed = isValidInitialData(initialData) ? initialData : null;
+  const [category, setCategoryState] = useState<string | null>(null);
   const [groups, setGroups] = useState<MarketplaceGroup[]>(
     seed?.groups ?? [],
   );
@@ -75,6 +185,8 @@ export function useMarketplaceProducts(
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [persistRevision, setPersistRevision] = useState(0);
 
   const cursorRef = useRef<string | null>(seed?.nextCursor ?? null);
   const hasMoreRef = useRef(seed?.hasMore ?? true);
@@ -85,6 +197,13 @@ export function useMarketplaceProducts(
   const initializedRef = useRef(Boolean(seed));
   const skipInitialFetchRef = useRef(Boolean(seed));
   const generationRef = useRef(0);
+  const entryKeyRef = useRef<string | null>(null);
+  const snapshotCategoryRef = useRef<string | null>(null);
+  const skipFetchForRestoreRef = useRef(false);
+  const restoredCategoryRef = useRef<string | null>(null);
+  const pendingScrollRef = useRef(0);
+  const scrollRestoreDoneRef = useRef(false);
+  const ignoreScrollPersistRef = useRef(false);
 
   const fetchPage = useCallback(
     async (cursor: string | null, categorySlug: string | null) => {
@@ -102,7 +221,49 @@ export function useMarketplaceProducts(
   );
 
   useEffect(() => {
+    const entryKey = getOrCreateMarketplaceEntryKey();
+    entryKeyRef.current = entryKey;
+    const persisted = entryKey
+      ? readPersistedMarketplaceFeed(entryKey)
+      : null;
+
+    if (persisted) {
+      seenRef.current = new Set(
+        persisted.groups.map((group) => group.groupId),
+      );
+      initializedRef.current = true;
+      cursorRef.current = persisted.nextCursor;
+      hasMoreRef.current = persisted.hasMore;
+      skipInitialFetchRef.current = true;
+      skipFetchForRestoreRef.current = true;
+      restoredCategoryRef.current = persisted.category;
+      snapshotCategoryRef.current = persisted.category;
+      pendingScrollRef.current = entryKey
+        ? readPersistedMarketplaceScroll(entryKey)
+        : 0;
+      setGroups(persisted.groups);
+      setTotal(persisted.total);
+      setHasMore(persisted.hasMore);
+      setCategoryState(persisted.category);
+      setLoading(false);
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
+
+    if (skipFetchForRestoreRef.current) {
+      if (category !== restoredCategoryRef.current) {
+        return () => {
+          cancelled = true;
+        };
+      }
+      skipFetchForRestoreRef.current = false;
+      return () => {
+        cancelled = true;
+      };
+    }
 
     if (
       skipInitialFetchRef.current &&
@@ -138,10 +299,12 @@ export function useMarketplaceProducts(
         );
         setGroups(data.groups);
         initializedRef.current = true;
+        snapshotCategoryRef.current = category;
         cursorRef.current = data.nextCursor;
         hasMoreRef.current = data.hasMore;
         setHasMore(data.hasMore);
         setTotal(data.total);
+        setPersistRevision((value) => value + 1);
       } catch {
         if (!cancelled && generationRef.current === generation) {
           setError("We couldn't load products right now. Please try again.");
@@ -159,6 +322,90 @@ export function useMarketplaceProducts(
       cancelled = true;
     };
   }, [category, fetchPage, reloadToken]);
+
+  useEffect(() => {
+    if (!ready || loading || refreshing || loadingMore) return;
+    const entryKey = entryKeyRef.current;
+    if (!entryKey || category !== snapshotCategoryRef.current) return;
+    writePersistedMarketplaceFeed(entryKey, {
+      version: FEED_STATE_VERSION,
+      groups,
+      nextCursor: cursorRef.current,
+      hasMore: hasMoreRef.current,
+      total,
+      category,
+    });
+  }, [
+    ready,
+    loading,
+    refreshing,
+    loadingMore,
+    groups,
+    total,
+    hasMore,
+    category,
+    persistRevision,
+  ]);
+
+  useEffect(() => {
+    if (!ready || scrollRestoreDoneRef.current) return;
+    const target = pendingScrollRef.current;
+    if (target <= 0) {
+      scrollRestoreDoneRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    let frame = 0;
+    let timer = 0;
+    let attempts = 0;
+
+    const apply = () => {
+      if (cancelled) return;
+      window.scrollTo(0, target);
+      attempts += 1;
+      if (attempts < 3) {
+        timer = window.setTimeout(apply, 80);
+      } else {
+        scrollRestoreDoneRef.current = true;
+      }
+    };
+
+    frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        timer = window.setTimeout(apply, 0);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const handlePageHide = () => {
+      const entryKey = entryKeyRef.current;
+      if (!entryKey || ignoreScrollPersistRef.current) return;
+      writePersistedMarketplaceScroll(entryKey, window.scrollY);
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => window.removeEventListener("pagehide", handlePageHide);
+  }, [ready]);
+
+  const setCategory = useCallback((nextCategory: string | null) => {
+    ignoreScrollPersistRef.current = false;
+    setCategoryState(nextCategory);
+  }, []);
+
+  const onProductNavigate = useCallback(() => {
+    const entryKey = entryKeyRef.current;
+    if (!entryKey) return;
+    ignoreScrollPersistRef.current = true;
+    writePersistedMarketplaceScroll(entryKey, window.scrollY);
+  }, []);
 
   const loadMore = useCallback(async () => {
     if (inFlight.current || loading || refreshing || loadingMore) return;
@@ -191,6 +438,7 @@ export function useMarketplaceProducts(
       cursorRef.current = cursor;
       hasMoreRef.current = more;
       setHasMore(more);
+      setPersistRevision((value) => value + 1);
       setError(null);
     } catch {
       if (generationRef.current === generation) {
@@ -218,6 +466,9 @@ export function useMarketplaceProducts(
     error,
     loadMore,
     retry,
+    category,
+    setCategory,
+    onProductNavigate,
   };
 }
 

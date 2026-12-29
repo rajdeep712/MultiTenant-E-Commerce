@@ -898,6 +898,16 @@ function DetailsTabs({
     [variant?.specifications],
   );
 
+  const detailTags = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          detail.tags.map((tag) => tag.trim()).filter(Boolean),
+        ),
+      ),
+    [detail.tags],
+  );
+
   const warrantyEntries = useMemo(
     () => Object.entries(detail.warranty ?? {}),
     [detail.warranty],
@@ -941,11 +951,11 @@ function DetailsTabs({
           <p className="text-sm leading-relaxed text-foreground/80 whitespace-pre-line">
             {detail.description?.trim() || "No description available."}
           </p>
-          {detail.tags.length > 0 && (
+          {detailTags.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {detail.tags.map((tag) => (
+              {detailTags.map((tag, index) => (
                 <span
-                  key={tag}
+                  key={`${tag}-${index}`}
                   className="px-3 py-1 rounded-full border border-foreground/10 bg-foreground/[0.03] text-xs text-muted-foreground"
                 >
                   {tag}

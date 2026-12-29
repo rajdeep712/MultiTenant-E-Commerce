@@ -40,6 +40,11 @@ const toHttps = (url: string | null | undefined): string | null =>
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+const uniqueTags = (tags: string[] | null | undefined): string[] =>
+  Array.from(
+    new Set((tags ?? []).map((tag) => tag.trim()).filter(Boolean)),
+  );
+
 const discountPercent = (actual: number, selling: number): number =>
   actual > selling && actual > 0
     ? Math.round(((actual - selling) / actual) * 100)
@@ -268,7 +273,7 @@ const mapGroup = (g: GroupRow, rating?: RatingInfo) => ({
   title: g.title,
   slug: g.slug,
   brand: g.brand,
-  tags: g.tags,
+  tags: uniqueTags(g.tags),
   createdAt: g.createdAt.toISOString(),
   category: { name: g.category.name, slug: g.category.slug },
   store: {
@@ -2135,7 +2140,7 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
     description: group.description,
     seoTitle: group.seoTitle ?? null,
     seoDescription: group.seoDescription ?? null,
-    tags: group.tags,
+    tags: uniqueTags(group.tags),
     shippingWeight: Number(group.shippingWeight),
     hasVariants: group.hasVariants,
     category: { name: group.category.name, slug: group.category.slug },

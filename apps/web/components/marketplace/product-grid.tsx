@@ -33,7 +33,11 @@ export function ProductGrid({
   loadMore,
   retry,
   emptyMessage,
-}: MarketplaceProductsState & { emptyMessage?: string }) {
+  onProductNavigate,
+}: MarketplaceProductsState & {
+  emptyMessage?: string;
+  onProductNavigate?: () => void;
+}) {
   const sentinelRef = useInfiniteScroll<HTMLDivElement>(loadMore, {
     enabled: hasMore && !loading && !loadingMore && !refreshing && !error,
   });
@@ -80,7 +84,12 @@ export function ProductGrid({
         )}
       >
         {groups.map((group, index) => (
-          <ProductCard key={group.groupId} group={group} index={index} />
+          <ProductCard
+            key={group.groupId}
+            group={group}
+            index={index}
+            onNavigate={onProductNavigate}
+          />
         ))}
         {loadingMore &&
           Array.from({ length: 4 }).map((_, index) => (
@@ -129,7 +138,15 @@ export function ProductGrid({
   );
 }
 
-export function ProductCard({ group, index }: { group: MarketplaceGroup; index: number }) {
+export function ProductCard({
+  group,
+  index,
+  onNavigate,
+}: {
+  group: MarketplaceGroup;
+  index: number;
+  onNavigate?: () => void;
+}) {
   const [selected, setSelected] = useState(0);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
@@ -158,6 +175,7 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
         (guide?.variants.length === 1 ? guide.variants[0] : null);
       if (nestedVariant?.nestedSizeEnabled) {
         toast.info("Select a size to add this item.");
+        onNavigate?.();
         router.push(`/products/${group.slug}`);
         return;
       }
@@ -197,15 +215,16 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
   return (
     <Link
       href={`/products/${group.slug}`}
-      onClick={() =>
+      onClick={() => {
+        onNavigate?.();
         trackEvent({
           storeId: group.store.id,
           type: "PRODUCT_CLICK",
           channel: "MARKETPLACE",
           productGroupId: group.groupId,
           path: `/products/${group.slug}`,
-        })
-      }
+        });
+      }}
       className="group flex flex-col border border-foreground/10 rounded-2xl overflow-hidden hover:border-foreground/25 hover:-translate-y-1 transition-all duration-500 bg-card"
       style={{ animationDelay: `${(index % 9) * 40}ms` }}
     >

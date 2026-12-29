@@ -10,6 +10,14 @@ const manufacturerSchema = z.record(z.string(), specSectionSchema);
 
 const warrantySchema = z.record(z.string(), z.string());
 
+const tagsSchema = z
+  .array(z.string())
+  .optional()
+  .default([])
+  .transform((tags) =>
+    Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean))),
+  );
+
 const variantSchema = z.object({
   variantType: z.string().max(80).optional().default(""),
   variantValue: z.string().max(200).optional().default(""),
@@ -35,7 +43,7 @@ export const createProductSchema = z.object({
   categoryId: z.string().min(1, "Category is required"),
   description: z.string().optional().default(""),
   shippingWeight: z.number().min(0, "Weight must be ≥ 0"),
-  tags: z.array(z.string()).optional().default([]),
+  tags: tagsSchema,
   seoTitle: z.string().max(200).optional().default(""),
   seoDescription: z.string().max(500).optional().default(""),
   manufacturer: manufacturerSchema.optional().default({}),
@@ -54,7 +62,7 @@ export const updateVariantSchema = z.object({
   categoryId: z.string().min(1, "Category is required"),
   description: z.string().optional().default(""),
   shippingWeight: z.number().min(0, "Weight must be ≥ 0"),
-  tags: z.array(z.string()).optional().default([]),
+  tags: tagsSchema,
   seoTitle: z.string().max(200).optional().default(""),
   seoDescription: z.string().max(500).optional().default(""),
   manufacturer: manufacturerSchema.optional().default({}),

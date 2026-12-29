@@ -260,7 +260,11 @@ const importProduct = async (input: {
   }
 
   const tags = Array.isArray(combine.TAGS)
-    ? combine.TAGS.map((tag) => String(tag))
+    ? Array.from(
+        new Set(
+          combine.TAGS.map((tag) => String(tag).trim()).filter(Boolean),
+        ),
+      )
     : [];
   const variantType = normalizeOptionalText(combine.VARIANT_CATEGORY);
   const configEntry = getCategorySizeConfig(category.slug);

@@ -120,7 +120,11 @@ const importProduct = async (input: {
   const rawWeight = Number(combine.shippingWeight ?? 0);
   const shippingWeight = Number.isFinite(rawWeight) ? rawWeight : 0;
   const tags = Array.isArray(combine.TAGS)
-    ? combine.TAGS.map((tag) => String(tag))
+    ? Array.from(
+        new Set(
+          combine.TAGS.map((tag) => String(tag).trim()).filter(Boolean),
+        ),
+      )
     : [];
   const variantType =
     combine.VARIANT_CATEGORY === null ||

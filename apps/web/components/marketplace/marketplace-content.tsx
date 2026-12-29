@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { MarketplaceNavigation } from "./marketplace-navigation";
 import { BentoGrid } from "./bento-grid";
 import { MarketplaceCategories } from "./marketplace-categories";
@@ -24,8 +23,20 @@ export function MarketplaceContent({
   initialHome?: MarketplaceHome | null;
   initialCategories?: MarketplaceCategoryNavigation | null;
 }) {
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const products = useMarketplaceProducts(initialProducts, selectedCategory);
+  const products = useMarketplaceProducts(initialProducts);
+  const { category: selectedCategory, setCategory, onProductNavigate } =
+    products;
+  const {
+    groups,
+    total,
+    hasMore,
+    loading,
+    refreshing,
+    loadingMore,
+    error,
+    loadMore,
+    retry,
+  } = products;
   const home = useMarketplaceHome(initialHome);
   const categories = useMarketplaceCategories(initialCategories);
 
@@ -55,7 +66,7 @@ export function MarketplaceContent({
             navigation={categories.data}
             loading={categories.loading}
             selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
+            onSelectCategory={setCategory}
           />
 
           <div className="mb-8">
@@ -63,16 +74,25 @@ export function MarketplaceContent({
               {selectedCategoryName ?? "All Products"}
             </h2>
             <p className="text-sm text-muted-foreground mt-0.5">
-              {products.loading
+              {loading
                 ? "Loading..."
-                : products.refreshing
+                : refreshing
                   ? "Updating..."
-                  : `${products.total} result${products.total === 1 ? "" : "s"}`}
+                  : `${total} result${total === 1 ? "" : "s"}`}
             </p>
           </div>
 
           <ProductGrid
-            {...products}
+            groups={groups}
+            total={total}
+            hasMore={hasMore}
+            loading={loading}
+            refreshing={refreshing}
+            loadingMore={loadingMore}
+            error={error}
+            loadMore={loadMore}
+            retry={retry}
+            onProductNavigate={onProductNavigate}
             emptyMessage={
               selectedCategory
                 ? "No products are available in this category yet."
