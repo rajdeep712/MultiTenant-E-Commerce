@@ -28,6 +28,7 @@ import {
 } from "../config/categoryTaxonomy.js";
 import { embedQueryText } from "./search/embedding.service.js";
 import { effectiveSizePrices } from "../utils/sizePricing.js";
+import { publicStoreRating } from "./storeRating.service.js";
 
 const DEFAULT_LIMIT = 16;
 const MAX_LIMIT = 48;
@@ -195,6 +196,19 @@ interface VariantRow {
   images: { url: string; isCover: boolean }[];
 }
 
+const storeRatingSnapshotSelect = {
+  score: true,
+  displayState: true,
+  verifiedReviewCount: true,
+  acceptedOrderCount: true,
+  manualCancelCount: true,
+  nonAcceptanceCount: true,
+} satisfies Prisma.StoreRatingSnapshotSelect;
+
+type StoreRatingSnapshotRow = Prisma.StoreRatingSnapshotGetPayload<{
+  select: typeof storeRatingSnapshotSelect;
+}>;
+
 interface GroupRow {
   id: string;
   title: string;
@@ -212,6 +226,7 @@ interface GroupRow {
     logo: string | null;
     banner: string | null;
     owner: { isVerified: boolean };
+    ratingSnapshot: StoreRatingSnapshotRow | null;
   };
   variants: VariantRow[];
 }
@@ -261,6 +276,7 @@ const mapGroup = (g: GroupRow, rating?: RatingInfo) => ({
     logo: toHttps(g.store.logo),
     banner: toHttps(g.store.banner),
     verified: g.store.owner?.isVerified ?? false,
+    ...publicStoreRating(g.store.ratingSnapshot),
   },
   rating: round2(rating?.avg ?? g.averageRating ?? 0),
   totalReviews: rating?.count ?? g.totalReviews ?? 0,
@@ -395,6 +411,7 @@ const marketplaceGroupInclude = Prisma.validator<Prisma.ProductGroupInclude>()({
       logo: true,
       banner: true,
       owner: { select: { isVerified: true } },
+      ratingSnapshot: { select: storeRatingSnapshotSelect },
     },
   },
   variants: {
@@ -1549,7 +1566,10 @@ interface HomeStoreRow {
   categories: string[];
   created_at: Date;
   product_count: number;
-  rating: number | null;
+  score: number | null;
+  display_state: string | null;
+  review_count: number | null;
+  order_count: number | null;
 }
 
 const computeMarketplaceHome = async () => {
@@ -1607,15 +1627,21 @@ const computeMarketplaceHome = async () => {
           FROM "ProductGroup" pg
           WHERE pg."storeId" = s.id AND pg.status = 'PUBLISHED'
         ) AS product_count,
+        srs.score,
+        srs."displayState"::text AS display_state,
+        srs."verifiedReviewCount" AS review_count,
         (
-          SELECT AVG(pr.rating)::float8
-          FROM "ProductReview" pr
-          JOIN "ProductGroup" pg ON pg.id = pr."productGroupId"
-          WHERE pg."storeId" = s.id
-        ) AS rating
+          srs."acceptedOrderCount" +
+          srs."manualCancelCount" +
+          srs."nonAcceptanceCount"
+        ) AS order_count
       FROM "Store" s
+      LEFT JOIN "StoreRatingSnapshot" srs ON srs."storeId" = s.id
       WHERE s."isActive" = true
-      ORDER BY product_count DESC, rating DESC NULLS LAST, s."createdAt" DESC
+      ORDER BY
+        product_count DESC,
+        CASE WHEN srs."displayState" = 'RATED' THEN srs.score ELSE NULL END DESC NULLS LAST,
+        s."createdAt" DESC
       LIMIT 50
     `),
     prisma.$queryRaw<
@@ -1665,7 +1691,18 @@ const computeMarketplaceHome = async () => {
     banner: toHttps(store.banner),
     categories: store.categories ?? [],
     productCount: store.product_count,
-    rating: round2(store.rating ?? 0),
+    ...publicStoreRating(
+      store.display_state
+        ? {
+            score: Number(store.score ?? 0),
+            displayState: store.display_state,
+            verifiedReviewCount: Number(store.review_count ?? 0),
+            acceptedOrderCount: Number(store.order_count ?? 0),
+            manualCancelCount: 0,
+            nonAcceptanceCount: 0,
+          }
+        : null,
+    ),
     createdAt: store.created_at,
   }));
   const stores = allStores.slice(0, 8);
@@ -1936,7 +1973,15 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
     where: { slug, status: "PUBLISHED" },
     include: {
       category: { select: { name: true, slug: true } },
-      store: { select: { name: true, slug: true, logo: true, banner: true } },
+      store: {
+        select: {
+          name: true,
+          slug: true,
+          logo: true,
+          banner: true,
+          ratingSnapshot: { select: storeRatingSnapshotSelect },
+        },
+      },
       variants: {
         where: { status: "PUBLISHED" },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -1985,15 +2030,10 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
     };
   });
 
-  const [ratingRows, storeAgg, relatedRows] = await Promise.all([
+  const [ratingRows, relatedRows] = await Promise.all([
     prisma.productReview.groupBy({
       by: ["rating"],
       where: { productGroupId: group.id },
-      _count: { _all: true },
-    }),
-    prisma.productReview.aggregate({
-      where: { productGroup: { storeId: group.storeId } },
-      _avg: { rating: true },
       _count: { _all: true },
     }),
     prisma.productGroup.findMany({
@@ -2092,7 +2132,7 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
       slug: group.store.slug,
       logo: toHttps(group.store.logo),
       banner: toHttps(group.store.banner),
-      rating: storeAgg._count._all > 0 ? round2(storeAgg._avg.rating ?? 0) : 0,
+      ...publicStoreRating(group.store.ratingSnapshot),
     },
     rating,
     totalReviews,
@@ -2201,6 +2241,10 @@ export interface StorefrontStoreSummary {
   categories: string[];
   template: string;
   preset: string;
+  rating: number | null;
+  ratingStatus: "NEW" | "RATED";
+  reviewCount: number;
+  orderCount: number;
 }
 
 const STOREFRONT_PRODUCT_LIMIT = 8;
@@ -2216,6 +2260,7 @@ const STOREFRONT_STORE_SELECT = {
   template: true,
   preset: true,
   editorState: true,
+  ratingSnapshot: { select: storeRatingSnapshotSelect },
 } satisfies Prisma.StoreSelect;
 
 const storefrontProductInclude = Prisma.validator<Prisma.ProductGroupInclude>()({
@@ -2263,6 +2308,7 @@ const mapStorefrontStore = (store: {
   categories: string[];
   template: string | null;
   preset: string | null;
+  ratingSnapshot: StoreRatingSnapshotRow | null;
 }): StorefrontStoreSummary => ({
   id: store.id,
   name: store.name,
@@ -2273,6 +2319,7 @@ const mapStorefrontStore = (store: {
   categories: store.categories,
   template: store.template ?? "pulse",
   preset: store.preset ?? "electronics",
+  ...publicStoreRating(store.ratingSnapshot),
 });
 
 const parseStorefrontLayout = (editorState: string | null): unknown => {

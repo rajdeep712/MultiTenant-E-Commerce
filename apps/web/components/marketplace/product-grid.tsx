@@ -300,7 +300,9 @@ export function ProductCard({ group, index }: { group: MarketplaceGroup; index: 
               slug: group.store.slug,
               logo: group.store.logo,
               banner: group.store.banner,
-              rating: group.rating,
+              rating: group.store.rating,
+              ratingStatus: group.store.ratingStatus,
+              reviewCount: group.store.reviewCount,
               category: group.category.name,
               categorySlug: group.category.slug,
             }}

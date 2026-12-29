@@ -4,9 +4,15 @@ import { serializeReturn, type ReturnListItem } from "./return.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+export type NotificationTypeValue =
+  | "ORDER"
+  | "REFUND"
+  | "ORDER_ACCEPTANCE_REMINDER"
+  | "ORDER_AUTO_CANCELLED";
+
 export interface NotificationListItem {
   id: string;
-  type: "ORDER" | "REFUND";
+  type: NotificationTypeValue;
   title: string;
   description: string;
   orderNumber: string;
@@ -29,9 +35,41 @@ export const createOrderNotification = async (
   orderId: string,
 ) => {
   await tx.notification.upsert({
-    where: { orderId },
+    where: { orderId_type: { orderId, type: "ORDER" } },
     update: {},
     create: { storeId, type: "ORDER", orderId },
+  });
+};
+
+export const createOrderAcceptanceReminderNotification = async (
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  orderId: string,
+) => {
+  await tx.notification.upsert({
+    where: {
+      orderId_type: { orderId, type: "ORDER_ACCEPTANCE_REMINDER" },
+    },
+    update: {},
+    create: {
+      storeId,
+      type: "ORDER_ACCEPTANCE_REMINDER",
+      orderId,
+    },
+  });
+};
+
+export const createOrderAutoCancelledNotification = async (
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  orderId: string,
+) => {
+  await tx.notification.upsert({
+    where: {
+      orderId_type: { orderId, type: "ORDER_AUTO_CANCELLED" },
+    },
+    update: {},
+    create: { storeId, type: "ORDER_AUTO_CANCELLED", orderId },
   });
 };
 
@@ -56,6 +94,7 @@ interface RawNotificationRow {
   n_total_amount: unknown;
   n_currency: string | null;
   n_buyer_name: string | null;
+  n_acceptance_deadline: Date | null;
   r_id: string | null;
   r_amount: unknown;
   r_currency: string | null;
@@ -93,6 +132,7 @@ export const getNotifications = async (
       o."totalAmount" AS n_total_amount,
       o.currency AS n_currency,
       bu.name AS n_buyer_name,
+      o."acceptanceDeadline" AS n_acceptance_deadline,
       r.id AS r_id,
       r.amount AS r_amount,
       r.currency AS r_currency,
@@ -190,6 +230,53 @@ export const getNotifications = async (
         type: "ORDER",
         title: "New order received",
         description: `${buyerName} placed order ${row.n_order_number}`,
+        orderNumber: row.n_order_number,
+        buyerName,
+        amount: round2(Number(row.n_total_amount ?? 0)),
+        currency: row.n_currency ?? "INR",
+        refundId: null,
+        refund: null,
+        createdAt: row.created_at.toISOString(),
+      });
+      continue;
+    }
+
+    if (row.type === "ORDER_ACCEPTANCE_REMINDER" && row.n_order_number) {
+      const buyerName = row.n_buyer_name ?? "Guest";
+      const deadlineText = row.n_acceptance_deadline
+        ? row.n_acceptance_deadline.toLocaleString("en-IN", {
+            day: "numeric",
+            month: "short",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZone: "Asia/Kolkata",
+          })
+        : null;
+      notifications.push({
+        id: row.id,
+        type: "ORDER_ACCEPTANCE_REMINDER",
+        title: "Order waiting for acceptance",
+        description: deadlineText
+          ? `Accept or cancel order ${row.n_order_number} by ${deadlineText} to avoid automatic cancellation.`
+          : `Accept or cancel order ${row.n_order_number} to avoid automatic cancellation.`,
+        orderNumber: row.n_order_number,
+        buyerName,
+        amount: round2(Number(row.n_total_amount ?? 0)),
+        currency: row.n_currency ?? "INR",
+        refundId: null,
+        refund: null,
+        createdAt: row.created_at.toISOString(),
+      });
+      continue;
+    }
+
+    if (row.type === "ORDER_AUTO_CANCELLED" && row.n_order_number) {
+      const buyerName = row.n_buyer_name ?? "Guest";
+      notifications.push({
+        id: row.id,
+        type: "ORDER_AUTO_CANCELLED",
+        title: "Order automatically cancelled",
+        description: `Order ${row.n_order_number} was cancelled because it was not accepted within 48 hours. The buyer's refund has been started.`,
         orderNumber: row.n_order_number,
         buyerName,
         amount: round2(Number(row.n_total_amount ?? 0)),

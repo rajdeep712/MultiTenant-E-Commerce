@@ -109,7 +109,7 @@ function StoreCard({ store }: { store: MarketplaceStore }) {
         <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Star className="w-3.5 h-3.5 fill-foreground/70 text-foreground/70" />
-            {store.rating.toFixed(1)}
+            {store.rating !== null ? store.rating.toFixed(1) : "New"}
           </span>
           <span className="inline-flex items-center gap-1">
             <Package className="w-3.5 h-3.5" />

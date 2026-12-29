@@ -321,7 +321,11 @@ export function applyOrderActionToDetail(
   };
 
   if (action === "confirm") {
-    return { ...base, confirmedAt: timestamp };
+    return {
+      ...base,
+      confirmedAt: timestamp,
+      confirmedOnceAt: base.confirmedOnceAt ?? timestamp,
+    };
   }
 
   if (action === "cancel") {

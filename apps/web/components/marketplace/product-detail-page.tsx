@@ -831,8 +831,10 @@ function PurchasePanel({
           <div className="min-w-0 flex-1 mt-6">
             <p className="text-sm font-medium truncate">{detail.store.name}</p>
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Stars value={detail.store.rating} size={12} />
-              {detail.store.rating > 0 ? detail.store.rating.toFixed(1) : "New"}
+                <Stars value={detail.store.rating ?? 0} size={12} />
+                {detail.store.rating !== null
+                  ? detail.store.rating.toFixed(1)
+                  : "New"}
             </span>
           </div>
           <span className="mt-6 inline-flex items-center gap-1 text-xs font-mono uppercase tracking-wide text-muted-foreground">

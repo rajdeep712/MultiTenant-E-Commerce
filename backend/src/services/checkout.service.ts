@@ -16,6 +16,10 @@ import type {
 import { AppError } from "../utils/appError.js";
 import { effectiveSizePrices } from "../utils/sizePricing.js";
 import { createOrderNotification } from "./notification.service.js";
+import {
+  acceptanceDeadlineFor,
+  enqueueOrderAcceptanceSla,
+} from "../queues/acceptanceSla.queue.js";
 import { refreshStoreDailyStatsForOrdersSafely } from "./storeDailyStat.service.js";
 import { searchSyncQueue } from "../queues/searchSync.queue.js";
 import { refreshProductStockCaches } from "./product-cache.service.js";
@@ -1567,6 +1571,7 @@ export const finalizeCheckout = async (
       if (items.length === 0) continue;
 
       const orderNumber = generateOrderNumber(index);
+      const acceptanceDeadline = acceptanceDeadlineFor(paidAt);
       const order = await tx.order.create({
         data: {
           orderNumber,
@@ -1590,6 +1595,7 @@ export const finalizeCheckout = async (
             : null,
           gatewayOrderId: cashfreeOrderId,
           paidAt,
+          acceptanceDeadline,
           returnPeriodDays: store.maxReturnDays,
           shippingAddress: current.addressSnapshot as object,
           items: {
@@ -1875,6 +1881,32 @@ export const finalizeCheckout = async (
 
   if (finalizedCleanup) {
     await cleanupFinalizedCarts(finalizedCleanup);
+  }
+
+  const slaOrders = await prisma.order.findMany({
+    where: {
+      checkoutId,
+      paidAt: { not: null },
+      acceptanceDeadline: { not: null },
+    },
+    select: { id: true, paidAt: true, acceptanceDeadline: true },
+  });
+  const slaEnqueueResults = await Promise.allSettled(
+    slaOrders.map((order) =>
+      enqueueOrderAcceptanceSla({
+        orderId: order.id,
+        paidAt: order.paidAt as Date,
+        deadline: order.acceptanceDeadline,
+      }),
+    ),
+  );
+  for (const result of slaEnqueueResults) {
+    if (result.status === "rejected") {
+      console.error(
+        "Failed to enqueue order acceptance SLA job:",
+        result.reason instanceof Error ? result.reason.message : result.reason,
+      );
+    }
   }
 
   await refreshStoreDailyStatsForOrdersSafely(createdOrdersForStats);

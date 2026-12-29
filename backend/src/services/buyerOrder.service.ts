@@ -100,6 +100,16 @@ const itemReturnDeadline = (
     ? new Date(deliveredAt.getTime() + returnPeriodDays * DAY_MS).toISOString()
     : null;
 
+const AUTO_CANCEL_BUYER_REASON = "Cancelled by seller";
+
+const buyerFacingRefundReason = (
+  refundReason: string | null,
+  cancellationSource: string | null,
+) =>
+  cancellationSource === "AUTO_ACCEPTANCE_SLA"
+    ? AUTO_CANCEL_BUYER_REASON
+    : refundReason;
+
 const toBuyerRefund = (
   refund:
     | {
@@ -112,6 +122,7 @@ const toBuyerRefund = (
       }
     | null
     | undefined,
+  cancellationSource: string | null = null,
 ): BuyerRefund | null =>
   refund
     ? {
@@ -120,7 +131,7 @@ const toBuyerRefund = (
         reference: refund.cfRefundId,
         requestedAt: refund.initiatedAt?.toISOString() ?? null,
         completedAt: refund.completedAt?.toISOString() ?? null,
-        reason: refund.reason,
+        reason: buyerFacingRefundReason(refund.reason, cancellationSource),
       }
     : null;
 
@@ -295,7 +306,7 @@ export const getBuyerOrders = async (
         canReturn,
         canCancel,
         cancelledBy: order.cancelledBy,
-        refund: toBuyerRefund(order.refunds[0]),
+        refund: toBuyerRefund(order.refunds[0], order.cancellationSource),
         store: order.store,
         shippingAddress:
           order.shippingAddress && typeof order.shippingAddress === "object"
@@ -481,11 +492,16 @@ const buildTimeline = (input: {
 
   const refund = input.refunds[0];
   if (refund) {
+    const isCancellationRefund = input.status === "CANCELLED";
     steps.push(
       {
-        key: "return_requested",
-        label: "Return requested",
-        detail: "The store started your return and refund.",
+        key: isCancellationRefund ? "cancellation_refund" : "return_requested",
+        label: isCancellationRefund ? "Refund started" : "Return requested",
+        detail: isCancellationRefund
+          ? input.cancelledBy === "BUYER"
+            ? "You started the refund for this order."
+            : "The store started the refund for this order."
+          : "The store started your return and refund.",
         at: refund.initiatedAt?.toISOString() ?? null,
         state: "UPCOMING",
       },
@@ -702,11 +718,11 @@ export const getBuyerOrderDetail = async (
       currency: item.currency,
       reference: item.cfRefundId,
       cfOrderId: item.cfOrderId,
-      reason: item.reason,
+      reason: buyerFacingRefundReason(item.reason, order.cancellationSource),
       requestedAt: item.initiatedAt?.toISOString() ?? null,
       completedAt: item.completedAt?.toISOString() ?? null,
     })),
-    refund: toBuyerRefund(order.refunds[0]),
+    refund: toBuyerRefund(order.refunds[0], order.cancellationSource),
     store: order.store,
     items: order.items.map((item) => ({
       id: item.id,
@@ -786,10 +802,16 @@ export const requestBuyerCancel = async (
   return { status };
 };
 
+export interface BuyerReturnInput {
+  reasonCode?: unknown;
+  notes?: unknown;
+  reason?: string;
+}
+
 export const requestBuyerReturn = async (
   buyerId: string,
   orderNumber: string,
-  reason?: string,
+  input: BuyerReturnInput = {},
 ) => {
   const order = await prisma.order.findFirst({
     where: { orderNumber, buyerId },
@@ -803,8 +825,13 @@ export const requestBuyerReturn = async (
   const status = await initiateOrderRefund(
     order.storeId,
     orderNumber,
-    reason,
-    { kind: "RETURN", buyerId },
+    input.reason,
+    {
+      kind: "RETURN",
+      buyerId,
+      returnReasonCode: input.reasonCode,
+      returnNotes: input.notes,
+    },
   );
 
   return { status };
@@ -814,7 +841,7 @@ export const requestBuyerItemReturn = async (
   buyerId: string,
   orderNumber: string,
   itemId: string,
-  reason?: string,
+  input: BuyerReturnInput = {},
 ) => {
   const order = await prisma.order.findFirst({
     where: { orderNumber, buyerId },
@@ -829,8 +856,12 @@ export const requestBuyerItemReturn = async (
     order.storeId,
     orderNumber,
     itemId,
-    reason,
-    { buyerId },
+    input.reason,
+    {
+      buyerId,
+      returnReasonCode: input.reasonCode,
+      returnNotes: input.notes,
+    },
   );
 
   return { status };

@@ -1,6 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../db/prisma.js";
 import { initiateOrderRefund } from "./refund.service.js";
+import { queueStoreRatingRecompute } from "./storeRating.service.js";
 import {
   loadStoreDailyStats,
   type StoreDayStat,
@@ -643,10 +644,13 @@ export interface OrderDetail {
   orderNumber: string;
   status: string;
   cancelledBy: "SELLER" | "BUYER" | null;
+  cancellationSource: string | null;
   paymentStatus: string;
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
+  confirmedOnceAt: string | null;
+  acceptanceDeadline: string | null;
   shippedAt: string | null;
   deliveredAt: string | null;
   cancelledAt: string | null;
@@ -706,6 +710,8 @@ const deriveActions = (order: {
   paymentStatus: string;
   confirmedAt: Date | null;
   confirmedOnceAt: Date | null;
+  acceptanceDeadline: Date | null;
+  acceptanceSlaClaimedAt: Date | null;
   cancelledAt: Date | null;
 }): OrderActions => {
   const isPaid = order.paymentStatus === "PAID";
@@ -714,9 +720,17 @@ const deriveActions = (order: {
   // Once a seller confirms an order it can never be cancelled again, even if
   // the order was moved back to pending with Undo.
   const isCancellable = isPending && isPaid && !order.confirmedOnceAt;
+  const deadlineOpen =
+    !order.acceptanceDeadline ||
+    order.acceptanceDeadline.getTime() > Date.now();
+  const canConfirm =
+    isPending &&
+    isPaid &&
+    (order.confirmedOnceAt !== null ||
+      (deadlineOpen && order.acceptanceSlaClaimedAt === null));
 
   return {
-    canConfirm: isPending && isPaid,
+    canConfirm,
     canCancel: isCancellable,
     canUndo: order.status === "PROCESSING" && order.confirmedAt !== null,
     canShip: order.status === "PROCESSING",
@@ -761,6 +775,8 @@ export const getOrders = async (
         payment_status: string;
         confirmed_at: Date | null;
         confirmed_once_at: Date | null;
+        acceptance_deadline: Date | null;
+        acceptance_claimed_at: Date | null;
         cancelled_at: Date | null;
         created_at: Date;
         buyer_name: string | null;
@@ -778,6 +794,8 @@ export const getOrders = async (
         o."paymentStatus"::text AS payment_status,
         o."confirmedAt" AS confirmed_at,
         o."confirmedOnceAt" AS confirmed_once_at,
+        o."acceptanceDeadline" AS acceptance_deadline,
+        o."acceptanceSlaClaimedAt" AS acceptance_claimed_at,
         o."cancelledAt" AS cancelled_at,
         o."createdAt" AS created_at,
         u.name AS buyer_name,
@@ -823,6 +841,8 @@ export const getOrders = async (
           paymentStatus: row.payment_status,
           confirmedAt: row.confirmed_at,
           confirmedOnceAt: row.confirmed_once_at,
+          acceptanceDeadline: row.acceptance_deadline,
+          acceptanceSlaClaimedAt: row.acceptance_claimed_at,
           cancelledAt: row.cancelled_at,
         }),
         itemRefundState:
@@ -846,11 +866,14 @@ const orderDetailSelect = {
   orderNumber: true,
   status: true,
   cancelledBy: true,
+  cancellationSource: true,
   paymentStatus: true,
   createdAt: true,
   updatedAt: true,
   confirmedAt: true,
   confirmedOnceAt: true,
+  acceptanceDeadline: true,
+  acceptanceSlaClaimedAt: true,
   shippedAt: true,
   deliveredAt: true,
   cancelledAt: true,
@@ -1076,10 +1099,15 @@ const serializeOrderDetail = (
     order.cancelledBy === "SELLER" || order.cancelledBy === "BUYER"
       ? order.cancelledBy
       : null,
+  cancellationSource: order.cancellationSource
+    ? String(order.cancellationSource)
+    : null,
   paymentStatus: order.paymentStatus,
   createdAt: order.createdAt.toISOString(),
   updatedAt: order.updatedAt.toISOString(),
   confirmedAt: order.confirmedAt?.toISOString() ?? null,
+  confirmedOnceAt: order.confirmedOnceAt?.toISOString() ?? null,
+  acceptanceDeadline: order.acceptanceDeadline?.toISOString() ?? null,
   shippedAt: order.shippedAt?.toISOString() ?? null,
   deliveredAt: order.deliveredAt?.toISOString() ?? null,
   cancelledAt: order.cancelledAt?.toISOString() ?? null,
@@ -1170,9 +1198,12 @@ export const confirmOrder = async (
     where: { storeId, orderNumber },
     select: {
       id: true,
+      storeId: true,
       status: true,
       paymentStatus: true,
       confirmedOnceAt: true,
+      acceptanceDeadline: true,
+      acceptanceSlaClaimedAt: true,
     },
   });
 
@@ -1188,8 +1219,34 @@ export const confirmOrder = async (
   }
 
   const now = new Date();
-  await prisma.order.update({
-    where: { id: order.id },
+  const hasPriorConfirmation = order.confirmedOnceAt !== null;
+  if (
+    !hasPriorConfirmation &&
+    order.acceptanceDeadline &&
+    order.acceptanceDeadline.getTime() <= now.getTime()
+  ) {
+    throw new OrderActionError(
+      "ORDER_ACCEPTANCE_EXPIRED",
+      "This order's acceptance deadline has passed and it can no longer be accepted.",
+      409,
+    );
+  }
+
+  const updated = await prisma.order.updateMany({
+    where: {
+      id: order.id,
+      status: "PENDING",
+      paymentStatus: "PAID",
+      ...(hasPriorConfirmation
+        ? {}
+        : {
+            acceptanceSlaClaimedAt: null,
+            OR: [
+              { acceptanceDeadline: null },
+              { acceptanceDeadline: { gt: now } },
+            ],
+          }),
+    },
     data: {
       status: "PROCESSING",
       confirmedAt: now,
@@ -1198,6 +1255,15 @@ export const confirmOrder = async (
     },
   });
 
+  if (updated.count === 0) {
+    throw new OrderActionError(
+      "ORDER_NOT_CONFIRMABLE",
+      "This order changed before it could be confirmed. Refresh and try again.",
+      409,
+    );
+  }
+
+  queueStoreRatingRecompute(order.storeId, "order_accepted");
   return getOrderDetail(storeId, orderNumber);
 };
 
@@ -1300,6 +1366,7 @@ export const deliverOrder = async (
     where: { storeId, orderNumber },
     select: {
       id: true,
+      storeId: true,
       status: true,
       returnPeriodDays: true,
       settlement: { select: { id: true, status: true, eligibleAt: true } },
@@ -1338,6 +1405,7 @@ export const deliverOrder = async (
     }
   });
 
+  queueStoreRatingRecompute(order.storeId, "order_delivered");
   return getOrderDetail(storeId, orderNumber);
 };
 

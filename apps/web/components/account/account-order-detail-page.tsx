@@ -39,12 +39,30 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const RETURN_REASONS = [
-  "Changed my mind",
-  "Item is damaged",
-  "Wrong item received",
-  "Item does not match description",
+const RETURN_REASON_GROUPS = [
+  {
+    label: "Something wrong with the item",
+    options: [
+      { code: "DAMAGED", label: "Item arrived damaged" },
+      { code: "DEFECTIVE", label: "Item is defective or not working" },
+      { code: "WRONG_ITEM", label: "Wrong item or size received" },
+      { code: "NOT_AS_DESCRIBED", label: "Item does not match description" },
+      { code: "MISSING_PARTS", label: "Parts or accessories are missing" },
+    ],
+  },
+  {
+    label: "Something else",
+    options: [
+      { code: "CHANGED_MIND", label: "Changed my mind" },
+      { code: "ORDERED_WRONG", label: "Ordered wrong item or size" },
+    ],
+  },
 ] as const;
+
+type ReturnReasonCode =
+  (typeof RETURN_REASON_GROUPS)[number]["options"][number]["code"];
+
+const DEFAULT_RETURN_REASON: ReturnReasonCode = "DAMAGED";
 
 interface TimelineStep {
   key: string;
@@ -360,7 +378,8 @@ export function AccountOrderDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [returnTarget, setReturnTarget] = useState<OrderItemLine | null>(null);
-  const [returnReason, setReturnReason] = useState<string>(RETURN_REASONS[0]);
+  const [returnReason, setReturnReason] =
+    useState<ReturnReasonCode>(DEFAULT_RETURN_REASON);
   const [returnNotes, setReturnNotes] = useState("");
   const [returning, setReturning] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -415,7 +434,7 @@ export function AccountOrderDetailPage() {
     : null;
 
   const openReturn = (item: OrderItemLine) => {
-    setReturnReason(RETURN_REASONS[0]);
+    setReturnReason(DEFAULT_RETURN_REASON);
     setReturnNotes("");
     setReturnTarget(item);
   };
@@ -455,12 +474,12 @@ export function AccountOrderDetailPage() {
 
     setReturning(true);
     try {
-      const reason = [returnReason, returnNotes.trim()]
-        .filter(Boolean)
-        .join(" — ");
       const response = await api.post(
         `/orders/${order.orderNumber}/items/${returnTarget.id}/return`,
-        { reason },
+        {
+          reasonCode: returnReason,
+          notes: returnNotes.trim() || undefined,
+        },
       );
 
       if (!response.data?.success) {
@@ -1208,26 +1227,34 @@ export function AccountOrderDetailPage() {
               payment method, usually within 5-7 business days.
             </div>
 
-            <div>
-              <p className="mb-2 text-xs font-medium text-foreground">
+            <div className="space-y-3">
+              <p className="text-xs font-medium text-foreground">
                 Why are you returning this item?
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {RETURN_REASONS.map((reason) => (
-                  <button
-                    key={reason}
-                    type="button"
-                    onClick={() => setReturnReason(reason)}
-                    className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
-                      returnReason === reason
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border text-muted-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {reason}
-                  </button>
-                ))}
-              </div>
+              {RETURN_REASON_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">
+                    {group.label}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {group.options.map((option) => (
+                      <button
+                        key={option.code}
+                        type="button"
+                        onClick={() => setReturnReason(option.code)}
+                        aria-pressed={returnReason === option.code}
+                        className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
+                          returnReason === option.code
+                            ? "border-foreground bg-foreground text-background"
+                            : "border-border text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="space-y-1.5">
@@ -1243,7 +1270,7 @@ export function AccountOrderDetailPage() {
                 value={returnNotes}
                 onChange={(event) => setReturnNotes(event.target.value)}
                 rows={3}
-                maxLength={350}
+                maxLength={500}
                 placeholder="Tell the seller what happened so they can process the return quickly."
                 className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               />

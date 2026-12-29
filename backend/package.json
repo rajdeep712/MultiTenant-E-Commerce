@@ -18,6 +18,7 @@
     "publish:products": "tsx scripts/publish-products.ts",
     "sync:typesense": "tsx scripts/sync-typesense.ts",
     "warm:catalog": "tsx scripts/warm-marketplace-cache.ts",
+    "rebuild:store-ratings": "tsx scripts/rebuild-store-ratings.ts",
     "backfill:vendors": "tsx scripts/backfill-vendor-ids.ts",
     "categories:migrate": "tsx scripts/migrate-category-taxonomy.ts"
   },

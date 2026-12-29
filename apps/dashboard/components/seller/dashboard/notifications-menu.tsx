@@ -6,7 +6,9 @@ import {
   Bell,
   BellOff,
   CheckCheck,
+  Clock3,
   Package,
+  PackageX,
   RefreshCw,
   RotateCcw,
   X,
@@ -149,13 +151,27 @@ export function NotificationsMenu() {
                   No new notifications
                 </p>
                 <p className="text-[10px] text-muted-foreground">
-                  New orders and refund requests will appear here.
+                  New orders, acceptance reminders and refund requests will
+                  appear here.
                 </p>
               </div>
             ) : (
               notifications.map((notification) => {
                 const Icon =
-                  notification.type === "REFUND" ? RotateCcw : Package;
+                  notification.type === "REFUND"
+                    ? RotateCcw
+                    : notification.type === "ORDER_ACCEPTANCE_REMINDER"
+                      ? Clock3
+                      : notification.type === "ORDER_AUTO_CANCELLED"
+                        ? PackageX
+                        : Package;
+                const iconTone =
+                  notification.type === "REFUND" ||
+                  notification.type === "ORDER_ACCEPTANCE_REMINDER"
+                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    : notification.type === "ORDER_AUTO_CANCELLED"
+                      ? "bg-red-500/15 text-red-700 dark:text-red-300"
+                      : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
 
                 return (
                   <div
@@ -168,11 +184,7 @@ export function NotificationsMenu() {
                       className="flex w-full items-start gap-3 px-4 py-3 pr-10 text-left transition hover:bg-muted/50"
                     >
                       <span
-                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                          notification.type === "REFUND"
-                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                            : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        }`}
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${iconTone}`}
                       >
                         <Icon className="h-4 w-4" />
                       </span>

@@ -149,6 +149,14 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
 
   const data = order.data;
   const address = data.shippingAddress ?? {};
+  const awaitingAcceptance =
+    data.status === "PENDING" &&
+    data.paymentStatus === "PAID" &&
+    !data.confirmedOnceAt &&
+    Boolean(data.acceptanceDeadline);
+  const acceptanceExpired = data.acceptanceDeadline
+    ? new Date(data.acceptanceDeadline).getTime() <= Date.now()
+    : false;
   const itemRefunds = data.items.flatMap((item) =>
     item.refund ? [{ item, refund: item.refund }] : [],
   );
@@ -227,6 +235,25 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
           size="md"
         />
       </div>
+
+      {awaitingAcceptance && data.acceptanceDeadline && (
+        <div
+          className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs ${
+            data.actions.canConfirm
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+              : "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-200"
+          }`}
+        >
+          <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            {data.actions.canConfirm
+              ? `Accept this order by ${formatDateTime(data.acceptanceDeadline)}. Orders not accepted within 48 hours are cancelled automatically and refunded in full.`
+              : acceptanceExpired
+                ? `The acceptance deadline passed on ${formatDateTime(data.acceptanceDeadline)}. This order can no longer be accepted.`
+                : "Automatic cancellation is being processed because this order was not accepted within 48 hours."}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="border-border shadow-sm">
@@ -668,7 +695,9 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                   {data.status === "RETURNED"
                     ? "Return requested"
                     : data.cancelledBy === "SELLER"
-                      ? "Cancelled by seller"
+                      ? data.cancellationSource === "AUTO_ACCEPTANCE_SLA"
+                        ? "Auto-cancelled (not accepted in 48 hours)"
+                        : "Cancelled by seller"
                       : data.cancelledBy === "BUYER"
                         ? "Cancelled by buyer"
                         : "Cancelled"}
@@ -692,7 +721,9 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
                   {data.status === "RETURNED"
                     ? "Return reason"
                     : data.cancelledBy === "SELLER"
-                      ? "Seller cancellation reason"
+                      ? data.cancellationSource === "AUTO_ACCEPTANCE_SLA"
+                        ? "Automatic cancellation reason"
+                        : "Seller cancellation reason"
                       : data.cancelledBy === "BUYER"
                         ? "Buyer cancellation reason"
                         : "Cancellation reason"}

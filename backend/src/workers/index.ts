@@ -3,6 +3,8 @@ import "./documentVerification.worker.js";
 import "./vendorCreation.worker.js";
 import "./cashfreeWebhook.worker.js";
 import "./settlement.worker.js";
+import "./acceptanceSla.worker.js";
+import "./storeRating.worker.js";
 import "./productImport.worker.js";
 import "./searchSync.worker.js";
 import "./cartSync.worker.js";
@@ -13,5 +15,5 @@ void scheduleSettlementSweep().catch((error) => {
 });
 
 console.log(
-  "Document verification, vendor creation, Cashfree webhook, settlement, product import, search sync and cart sync workers started",
+  "Document verification, vendor creation, Cashfree webhook, settlement, order acceptance SLA, store rating, product import, search sync and cart sync workers started",
 );

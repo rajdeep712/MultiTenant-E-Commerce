@@ -76,12 +76,13 @@ export const requestBuyerReturnController = async (
   }
 
   const orderNumber = String(req.params.orderNumber);
-  const reason =
-    typeof req.body?.reason === "string"
-      ? req.body.reason.trim().slice(0, 500)
-      : undefined;
 
-  const data = await requestBuyerReturn(userId, orderNumber, reason);
+  const data = await requestBuyerReturn(userId, orderNumber, {
+    reasonCode: req.body?.reasonCode,
+    notes: req.body?.notes,
+    reason:
+      typeof req.body?.reason === "string" ? req.body.reason : undefined,
+  });
   return res
     .status(200)
     .json(successResponse("Return requested. Refund started.", data));
@@ -98,17 +99,13 @@ export const requestBuyerItemReturnController = async (
 
   const orderNumber = String(req.params.orderNumber);
   const itemId = String(req.params.itemId);
-  const reason =
-    typeof req.body?.reason === "string"
-      ? req.body.reason.trim().slice(0, 500)
-      : undefined;
 
-  const data = await requestBuyerItemReturn(
-    userId,
-    orderNumber,
-    itemId,
-    reason,
-  );
+  const data = await requestBuyerItemReturn(userId, orderNumber, itemId, {
+    reasonCode: req.body?.reasonCode,
+    notes: req.body?.notes,
+    reason:
+      typeof req.body?.reason === "string" ? req.body.reason : undefined,
+  });
   return res
     .status(200)
     .json(successResponse("Return requested. Refund started.", data));

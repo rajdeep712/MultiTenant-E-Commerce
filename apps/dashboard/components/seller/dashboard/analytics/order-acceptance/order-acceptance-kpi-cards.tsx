@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Clock3,
   Hourglass,
+  PackageX,
   Timer,
   UserX,
   XCircle,
@@ -33,7 +34,7 @@ export function OrderAcceptanceKpiCards({
   if (loading) {
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, index) => (
+        {Array.from({ length: 9 }).map((_, index) => (
           <Skeleton key={index} className="h-[104px] w-full rounded-xl" />
         ))}
       </div>
@@ -75,7 +76,7 @@ export function OrderAcceptanceKpiCards({
         label="Awaiting Acceptance"
         value={formatNumber(metrics.awaitingAcceptanceOrders)}
         icon={Clock3}
-        helpText="Pending orders that have not yet been accepted. Accept or decline them promptly to reduce buyer cancellations."
+        helpText="Pending orders that have not yet been accepted. Accept orders within 48 hours; unaccepted orders are automatically cancelled and refunded."
       />
       <StatsCard
         label="Seller Cancellations"
@@ -85,7 +86,17 @@ export function OrderAcceptanceKpiCards({
           metrics.sellerCancellationRate,
         )} of orders · ${formatCurrency(
           metrics.sellerCancelledValue,
-        )} cancelled value. Includes seller cancellations after acceptance.`}
+        )} cancelled value. Includes manual seller cancellations after acceptance, but excludes automatic 48-hour SLA cancellations.`}
+      />
+      <StatsCard
+        label="Auto-Cancelled"
+        value={formatNumber(metrics.autoCancelledOrders)}
+        icon={PackageX}
+        helpText={`${formatRate(
+          metrics.autoCancellationRate,
+        )} of orders · ${formatCurrency(
+          metrics.autoCancelledValue,
+        )} order value. Orders that were not accepted within 48 hours and were refunded automatically. These count against acceptance, not manual seller cancellations.`}
       />
       <StatsCard
         label="Buyer Cancellations"
@@ -113,7 +124,7 @@ export function OrderAcceptanceKpiCards({
         label="Avg. Seller Cancel Time"
         value={formatHours(metrics.averageSellerCancelHours)}
         icon={Timer}
-        helpText="Average time from order creation to seller cancellation, across seller-cancelled orders. Shows a dash when there are none."
+        helpText="Average time from order creation to manual seller cancellation, across manually seller-cancelled orders. Excludes automatic SLA cancellations and shows a dash when there are none."
       />
     </div>
   );

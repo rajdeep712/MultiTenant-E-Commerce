@@ -21,6 +21,7 @@ const MONTHS_SHORT = [
 export type OrderOutcomeKey =
   | "ACCEPTED"
   | "ACCEPTED_THEN_BUYER_CANCELLED"
+  | "AUTO_CANCELLED"
   | "SELLER_CANCELLED"
   | "BUYER_CANCELLED"
   | "AWAITING_ACCEPTANCE"
@@ -50,12 +51,15 @@ export interface OrderAcceptanceMetrics {
   acceptedOrders: number;
   sellerCancelledOrders: number;
   buyerCancelledOrders: number;
+  autoCancelledOrders: number;
   awaitingAcceptanceOrders: number;
   acceptedThenBuyerCancelledOrders: number;
   acceptanceRate: number;
   sellerCancellationRate: number;
   buyerCancellationRate: number;
+  autoCancellationRate: number;
   sellerCancelledValue: number;
+  autoCancelledValue: number;
   averageAcceptanceHours: number | null;
   averageSellerCancelHours: number | null;
 }
@@ -74,6 +78,7 @@ export interface OrderTrendPoint {
   acceptedOrders: number;
   sellerCancelledOrders: number;
   buyerCancelledOrders: number;
+  autoCancelledOrders: number;
 }
 
 export interface CancellationReasonRow {
@@ -144,6 +149,7 @@ const OUTCOME_DEFS: Array<{ key: OrderOutcomeKey; label: string }> = [
     key: "ACCEPTED_THEN_BUYER_CANCELLED",
     label: "Accepted, then buyer cancelled",
   },
+  { key: "AUTO_CANCELLED", label: "Auto-cancelled (not accepted in 48h)" },
   { key: "SELLER_CANCELLED", label: "Cancelled by seller" },
   { key: "BUYER_CANCELLED", label: "Cancelled by buyer" },
   { key: "AWAITING_ACCEPTANCE", label: "Awaiting acceptance" },
@@ -163,6 +169,7 @@ interface OrderRow {
   confirmedOnceAt: Date | null;
   cancelledAt: Date | null;
   cancelledBy: string | null;
+  cancellationSource: string | null;
   cancellationReason: string | null;
   buyer: {
     id: string;
@@ -273,8 +280,14 @@ const findBucketIndex = (buckets: TrendBucket[], date: Date): number => {
   return -1;
 };
 
+const isAutoCancelled = (order: OrderRow): boolean =>
+  order.status === "CANCELLED" &&
+  order.cancellationSource === "AUTO_ACCEPTANCE_SLA";
+
 const isSellerCancelled = (order: OrderRow): boolean =>
-  order.status === "CANCELLED" && order.cancelledBy === "SELLER";
+  order.status === "CANCELLED" &&
+  order.cancelledBy === "SELLER" &&
+  !isAutoCancelled(order);
 
 const isBuyerCancelled = (order: OrderRow): boolean =>
   order.status === "CANCELLED" && order.cancelledBy === "BUYER";
@@ -290,6 +303,7 @@ const wasAccepted = (order: OrderRow): boolean =>
   );
 
 const classifyOutcome = (order: OrderRow): OrderOutcomeKey => {
+  if (isAutoCancelled(order)) return "AUTO_CANCELLED";
   if (isSellerCancelled(order)) return "SELLER_CANCELLED";
   if (isBuyerCancelled(order)) {
     return wasAccepted(order)
@@ -581,14 +595,17 @@ const buildSummary = async (
     acceptedOrders: 0,
     sellerCancelledOrders: 0,
     buyerCancelledOrders: 0,
+    autoCancelledOrders: 0,
   }));
 
   let acceptedOrders = 0;
   let sellerCancelledOrders = 0;
   let buyerCancelledOrders = 0;
+  let autoCancelledOrders = 0;
   let awaitingAcceptanceOrders = 0;
   let acceptedThenBuyerCancelledOrders = 0;
   let sellerCancelledValue = 0;
+  let autoCancelledValue = 0;
   let acceptanceHoursSum = 0;
   let acceptanceTimedOrders = 0;
   let sellerCancelHoursSum = 0;
@@ -600,6 +617,7 @@ const buildSummary = async (
     outcome.count += 1;
     outcome.value += orderValue;
 
+    const autoCancelled = isAutoCancelled(order);
     const sellerCancelled = isSellerCancelled(order);
     const buyerCancelled = isBuyerCancelled(order);
     const accepted = wasAccepted(order);
@@ -624,6 +642,10 @@ const buildSummary = async (
       buyerCancelledOrders += 1;
       if (accepted) acceptedThenBuyerCancelledOrders += 1;
     }
+    if (autoCancelled) {
+      autoCancelledOrders += 1;
+      autoCancelledValue += orderValue;
+    }
     if (order.status === "PENDING" && !accepted) {
       awaitingAcceptanceOrders += 1;
     }
@@ -635,6 +657,7 @@ const buildSummary = async (
       if (outcomeKey === "ACCEPTED") point.acceptedOrders += 1;
       if (sellerCancelled) point.sellerCancelledOrders += 1;
       if (buyerCancelled) point.buyerCancelledOrders += 1;
+      if (autoCancelled) point.autoCancelledOrders += 1;
     }
   }
 
@@ -648,6 +671,7 @@ const buildSummary = async (
       acceptedOrders,
       sellerCancelledOrders,
       buyerCancelledOrders,
+      autoCancelledOrders,
       awaitingAcceptanceOrders,
       acceptedThenBuyerCancelledOrders,
       acceptanceRate:
@@ -662,7 +686,12 @@ const buildSummary = async (
         totalOrders > 0
           ? round2((buyerCancelledOrders / totalOrders) * 100)
           : 0,
+      autoCancellationRate:
+        totalOrders > 0
+          ? round2((autoCancelledOrders / totalOrders) * 100)
+          : 0,
       sellerCancelledValue: round2(sellerCancelledValue),
+      autoCancelledValue: round2(autoCancelledValue),
       averageAcceptanceHours:
         acceptanceTimedOrders > 0
           ? round2(acceptanceHoursSum / acceptanceTimedOrders)
@@ -710,6 +739,7 @@ const loadOrders = async (
       confirmed_once_at: Date | null;
       cancelled_at: Date | null;
       cancelled_by: string | null;
+      cancellation_source: string | null;
       cancellation_reason: string | null;
       buyer_user_id: string;
       buyer_name: string;
@@ -731,6 +761,7 @@ const loadOrders = async (
       o."confirmedOnceAt" AS confirmed_once_at,
       o."cancelledAt" AS cancelled_at,
       o."cancelledBy"::text AS cancelled_by,
+      o."cancellationSource"::text AS cancellation_source,
       o."cancellationReason" AS cancellation_reason,
       u.id AS buyer_user_id,
       u.name AS buyer_name,
@@ -757,6 +788,7 @@ const loadOrders = async (
     confirmedOnceAt: row.confirmed_once_at,
     cancelledAt: row.cancelled_at,
     cancelledBy: row.cancelled_by,
+    cancellationSource: row.cancellation_source,
     cancellationReason: row.cancellation_reason,
     buyer: {
       id: row.buyer_user_id,

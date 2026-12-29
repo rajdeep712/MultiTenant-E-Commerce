@@ -26,7 +26,7 @@ export function CancellationReasonsCard({
   return (
     <ChartCard
       title="Why sellers cancel"
-      helpText="Top seller cancellation reasons in the selected period, grouped from the cancellation reason recorded on each order. After the top five, remaining reasons are combined into one row. Buyer cancellations are not included."
+      helpText="Top manual seller cancellation reasons in the selected period, grouped from the cancellation reason recorded on each order. After the top five, remaining reasons are combined into one row. Buyer cancellations and automatic 48-hour SLA cancellations are not included."
       badge={
         data && sellerCancelledOrders > 0 ? (
           <span className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">

@@ -28,6 +28,7 @@ import {
   syncProductCacheAndSearch,
   syncProductCacheBatch,
 } from "./product-cache.service.js";
+import { queueStoreRatingRecompute } from "./storeRating.service.js";
 
 const generateSku = () => `MKT-${randomUUID().slice(0, 8).toUpperCase()}`;
 
@@ -643,6 +644,7 @@ export const createProduct = async (
     product.status === "PUBLISHED"
   ) {
     await syncProductCacheAndSearch(product.id);
+    queueStoreRatingRecompute(storeId, "product_created");
   }
 
   return successResponse("Product created successfully.", product, 201);
@@ -1172,6 +1174,7 @@ export const archiveProductVariants = async (
   });
 
   await syncProductCacheBatch(result.groupIds);
+  queueStoreRatingRecompute(storeId, "product_archive_changed");
   return { updated: result.updated };
 };
 
@@ -1218,6 +1221,7 @@ export const updateProductVariantsStatus = async (
   });
 
   await syncProductCacheBatch(result.groupIds);
+  queueStoreRatingRecompute(storeId, "product_status_changed");
   return { updated: result.updated };
 };
 
@@ -1300,6 +1304,7 @@ export const deleteProductVariants = async (storeId: string, ids: string[]) => {
   });
 
   await syncProductCacheBatch(result.groupRefs.map((group) => group.id));
+  queueStoreRatingRecompute(storeId, "product_deleted");
   return { deleted: result.deleted };
 };
 
@@ -2057,6 +2062,10 @@ export const updateVariant = async (
   await syncProductCacheAndSearch(existing.productGroupId, {
     oldSlug: existing.productGroup.slug,
   });
+
+  if (data.status !== existing.status) {
+    queueStoreRatingRecompute(storeId, "product_status_changed");
+  }
 
   return successResponse("Product updated successfully.", result);
 };

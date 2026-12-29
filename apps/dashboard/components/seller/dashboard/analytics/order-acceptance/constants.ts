@@ -6,6 +6,7 @@ import type {
 export const ORDER_OUTCOME_COLORS: Record<OrderOutcomeKey, string> = {
   ACCEPTED: "var(--chart-1)",
   ACCEPTED_THEN_BUYER_CANCELLED: "var(--chart-4)",
+  AUTO_CANCELLED: "var(--chart-5)",
   SELLER_CANCELLED: "var(--destructive)",
   BUYER_CANCELLED: "var(--chart-3)",
   AWAITING_ACCEPTANCE: "var(--chart-2)",

@@ -12,6 +12,7 @@ import {
 } from "./catalog-cache.service.js";
 import { syncProductCacheAndSearch } from "./product-cache.service.js";
 import { revalidateCatalogTags } from "./revalidate.service.js";
+import { queueStoreRatingRecompute } from "./storeRating.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -405,14 +406,16 @@ export const createProductReview = async (
   });
 
   const summary = await buildSummary(productGroupId);
-  await prisma.productGroup.update({
+  const ratedGroup = await prisma.productGroup.update({
     where: { id: productGroupId },
     data: {
       averageRating: summary.rating,
       totalReviews: summary.totalReviews,
       totalRatings: summary.totalReviews,
     },
+    select: { storeId: true },
   });
+  queueStoreRatingRecompute(ratedGroup.storeId, "verified_review_created");
 
   await refreshTopReviewsCache(productGroupId);
   await syncProductCacheAndSearch(productGroupId, { oldSlug: slug });

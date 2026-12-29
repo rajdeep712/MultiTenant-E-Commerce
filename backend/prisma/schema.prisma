@@ -121,9 +121,37 @@ model Store {
   coupons             Coupon[]
   couponRedemptions   CouponRedemption[]
   sizeCharts          SizeChart[]
+  ratingSnapshot      StoreRatingSnapshot?
 
   @@index([ownerId])
   @@index([slug])
+}
+
+model StoreRatingSnapshot {
+  storeId                   String                  @id
+  score                     Float
+  displayState              StoreRatingDisplayState @default(NEW)
+  componentProduct          Float
+  componentReturnHealth     Float
+  componentAcceptance       Float
+  componentCancellation     Float
+  verifiedReviewCount       Int                     @default(0)
+  deliveredOrderCount       Int                     @default(0)
+  penalizedReturnOrderCount Int                     @default(0)
+  acceptedOrderCount        Int                     @default(0)
+  manualCancelCount         Int                     @default(0)
+  nonAcceptanceCount        Int                     @default(0)
+  publishedProductCount     Int                     @default(0)
+  storeAgeDays              Int                     @default(0)
+  formulaVersion            Int                     @default(1)
+  reviewWindowStartAt       DateTime
+  orderWindowStartAt        DateTime
+  computedAt                DateTime
+  createdAt                 DateTime                @default(now())
+  updatedAt                 DateTime                @updatedAt
+  store                     Store                   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([displayState, score])
 }
 
 model StoreMember {
@@ -234,11 +262,16 @@ model Order {
   // Set the first time the seller confirms. A confirmed order can never be
   // cancelled, even if the seller moves it back to pending with Undo.
   confirmedOnceAt    DateTime?
+  acceptanceDeadline DateTime?
+  acceptanceReminderSentAt       DateTime?
+  acceptanceSlaClaimedAt         DateTime?
+  acceptanceAutoCancelledEmailSentAt DateTime?
   shippedAt          DateTime?
   deliveredAt        DateTime?
   cancelledAt        DateTime?
   // Who cancelled the order: "BUYER" or "SELLER". Null on older rows.
   cancelledBy        String?
+  cancellationSource OrderCancellationSource?
   returnPeriodDays   Int               @default(7)
   cancellationReason String?
   shippingAddress    Json
@@ -262,6 +295,8 @@ model Order {
   @@index([storeId, status, createdAt(sort: Desc)])
   @@index([storeId, buyerId, createdAt(sort: Desc)])
   @@index([storeId, status, paymentStatus])
+  @@index([status, paymentStatus, acceptanceDeadline])
+  @@index([storeId, paymentStatus, paidAt])
 }
 
 model Category {
@@ -572,6 +607,9 @@ model Refund {
   amount           Decimal        @db.Decimal(12, 2)
   currency         String         @default("INR")
   status           RefundStatus   @default(PENDING)
+  kind             RefundKind
+  returnReasonCode ReturnReasonCode?
+  returnFault      ReturnFault?
   reason           String?
   refundSplits     Json?
   rawPayload       Json?
@@ -588,13 +626,15 @@ model Refund {
   @@index([orderId, createdAt(sort: Desc)])
   @@index([cfRefundId])
   @@index([merchantRefundId])
+  @@index([orderId, kind, status])
+  @@index([kind, status, returnFault])
 }
 
 model Notification {
   id        String           @id @default(cuid())
   storeId   String
   type      NotificationType
-  orderId   String?          @unique
+  orderId   String?
   refundId  String?          @unique
   seenAt    DateTime?
   createdAt DateTime         @default(now())
@@ -602,6 +642,7 @@ model Notification {
   order     Order?           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   refund    Refund?          @relation(fields: [refundId], references: [id], onDelete: Cascade)
 
+  @@unique([orderId, type])
   @@index([storeId, seenAt, createdAt])
 }
 
@@ -948,6 +989,41 @@ enum RefundStatus {
 enum NotificationType {
   ORDER
   REFUND
+  ORDER_ACCEPTANCE_REMINDER
+  ORDER_AUTO_CANCELLED
+}
+
+enum OrderCancellationSource {
+  BUYER
+  SELLER
+  AUTO_ACCEPTANCE_SLA
+}
+
+enum RefundKind {
+  CANCELLATION
+  RETURN
+}
+
+enum ReturnReasonCode {
+  DAMAGED
+  DEFECTIVE
+  WRONG_ITEM
+  NOT_AS_DESCRIBED
+  MISSING_PARTS
+  CHANGED_MIND
+  ORDERED_WRONG
+  UNDETERMINED
+}
+
+enum ReturnFault {
+  BUYER
+  SELLER
+  UNDETERMINED
+}
+
+enum StoreRatingDisplayState {
+  NEW
+  RATED
 }
 
 enum SettlementStatus {

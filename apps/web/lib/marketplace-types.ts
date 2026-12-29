@@ -36,6 +36,10 @@ export interface MarketplaceGroup {
     logo: string | null;
     banner: string | null;
     verified: boolean;
+    rating: number | null;
+    ratingStatus: "NEW" | "RATED";
+    reviewCount: number;
+    orderCount: number;
   };
   rating: number;
   totalReviews: number;
@@ -85,7 +89,10 @@ export interface MarketplaceStore {
   banner: string | null;
   categories: string[];
   productCount: number;
-  rating: number;
+  rating: number | null;
+  ratingStatus: "NEW" | "RATED";
+  reviewCount: number;
+  orderCount: number;
   createdAt: string;
 }
 
@@ -256,7 +263,10 @@ export interface MarketplaceProductDetail {
     slug: string;
     logo: string | null;
     banner: string | null;
-    rating: number;
+    rating: number | null;
+    ratingStatus: "NEW" | "RATED";
+    reviewCount: number;
+    orderCount: number;
   };
   rating: number;
   totalReviews: number;

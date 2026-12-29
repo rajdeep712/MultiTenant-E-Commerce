@@ -35,7 +35,7 @@ export function OrderOutcomesCard({
   return (
     <ChartCard
       title="Order outcomes"
-      helpText="Each order falls into exactly one outcome. Accepted means accepted and not cancelled. Seller cancelled includes all seller cancellations, including after acceptance. Accepted then buyer cancelled is shown separately from buyer cancellations made before acceptance. Other covers orders that cannot be classified, such as cancelled orders missing a cancelling party."
+      helpText="Each order falls into exactly one outcome. Accepted means accepted and not cancelled. Auto-cancelled covers orders not accepted within 48 hours. Seller cancelled covers manual seller cancellations, including after acceptance. Accepted then buyer cancelled is shown separately from buyer cancellations made before acceptance. Other covers orders that cannot be classified, such as cancelled orders missing a cancelling party."
       loading={loading}
       error={error}
       onRetry={onRetry}

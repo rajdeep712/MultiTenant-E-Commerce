@@ -1,6 +1,10 @@
 import { Resend } from "resend";
 import { UAParser } from "ua-parser-js";
 import { errorResponse } from "../utils/apiResponse.js";
+import {
+  orderAcceptanceReminderEmailTemplate,
+  orderAutoCancelledEmailTemplate,
+} from "../emails/orderAcceptance.emails.js";
 import { otpEmailTemplate } from "../emails/otp.email.js";
 import { passwordResetEmailTemplate } from "../emails/passwordReset.email.js";
 
@@ -146,5 +150,96 @@ export async function sendPasswordResetEmail(
       "Failed to send email",
       "EMAIL_SEND_ERROR"
     );
+  }
+}
+
+
+// ==========================================ORDER ACCEPTANCE EMAILS===========================================
+
+function dashboardOrderUrl(orderNumber: string): string {
+  const base = (process.env.DASHBOARD_URL || "http://localhost:3001").replace(
+    /\/+$/,
+    "",
+  );
+  return `${base}/orders/${encodeURIComponent(orderNumber)}`;
+}
+
+export async function sendOrderAcceptanceReminderEmail(input: {
+  to: string;
+  sellerName: string;
+  storeName: string;
+  orderNumber: string;
+  buyerName: string;
+  amount: number;
+  currency: string;
+  deadline: Date;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const html = orderAcceptanceReminderEmailTemplate({
+      sellerName: input.sellerName,
+      storeName: input.storeName,
+      orderNumber: input.orderNumber,
+      buyerName: input.buyerName,
+      amount: input.amount,
+      currency: input.currency,
+      deadline: input.deadline,
+      orderUrl: dashboardOrderUrl(input.orderNumber),
+    });
+
+    const { error } = await getResend().emails.send({
+      from: FROM_EMAIL,
+      to: input.to,
+      subject: `Action needed: accept order ${input.orderNumber}`,
+      html,
+    });
+
+    if (error) {
+      console.error("Resend error:", error);
+      return errorResponse(error.message, "RESEND_ERROR");
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error("Email send failed:", err);
+    return errorResponse("Failed to send email", "EMAIL_SEND_ERROR");
+  }
+}
+
+export async function sendOrderAutoCancelledEmail(input: {
+  to: string;
+  sellerName: string;
+  storeName: string;
+  orderNumber: string;
+  buyerName: string;
+  amount: number;
+  currency: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const html = orderAutoCancelledEmailTemplate({
+      sellerName: input.sellerName,
+      storeName: input.storeName,
+      orderNumber: input.orderNumber,
+      buyerName: input.buyerName,
+      amount: input.amount,
+      currency: input.currency,
+      orderUrl: dashboardOrderUrl(input.orderNumber),
+    });
+
+    const { error } = await getResend().emails.send({
+      from: FROM_EMAIL,
+      to: input.to,
+      subject: `Order ${input.orderNumber} was automatically cancelled`,
+      html,
+    });
+
+    if (error) {
+      console.error("Resend error:", error);
+      return errorResponse(error.message, "RESEND_ERROR");
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error("Email send failed:", err);
+    return errorResponse("Failed to send email", "EMAIL_SEND_ERROR");
   }
 }

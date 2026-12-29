@@ -287,7 +287,10 @@ function StoreSpotlight({ stores }: { stores: MarketplaceStore[] }) {
 
             <div className="grid grid-cols-2 gap-2 mt-3">
               {[
-                { v: store.rating.toFixed(1), l: "Rating" },
+                {
+                  v: store.rating !== null ? store.rating.toFixed(1) : "New",
+                  l: "Rating",
+                },
                 { v: store.productCount, l: "Products" },
               ].map((s) => (
                 <div key={s.l}>

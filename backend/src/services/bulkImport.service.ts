@@ -6,6 +6,7 @@ import prisma from "../db/prisma.js";
 import { productImportQueue } from "../queues/productImport.queue.js";
 import { createProduct } from "./product.service.js";
 import { syncProductCacheBatch } from "./product-cache.service.js";
+import { queueStoreRatingRecompute } from "./storeRating.service.js";
 import { parseProductCsv, type ImportGroup } from "../utils/productImportCsv.js";
 import { createProductSchema } from "../utils/productSchema.js";
 import { readImageZip } from "../utils/zip.js";
@@ -337,6 +338,7 @@ export const processBulkImport = async (importId: string) => {
     try {
       if (createdGroupIds.length > 0) {
         await syncProductCacheBatch(createdGroupIds);
+        queueStoreRatingRecompute(record.storeId, "products_imported");
       }
     } finally {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);

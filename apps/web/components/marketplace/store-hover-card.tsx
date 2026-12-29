@@ -12,7 +12,9 @@ export interface StoreHoverInfo {
   slug?: string;
   logo?: string | null;
   banner?: string | null;
-  rating?: number;
+  rating?: number | null;
+  ratingStatus?: "NEW" | "RATED";
+  reviewCount?: number;
   category?: string;
   categorySlug?: string;
   productCount?: number;
@@ -90,7 +92,9 @@ export function StoreHoverCard({ store, children }: Props) {
             <div className="flex items-center gap-4 mt-3 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <Star className="w-3 h-3 fill-foreground/70 text-foreground/70" />
-                {(store.rating ?? 0).toFixed(1)}
+                {typeof store.rating === "number"
+                  ? store.rating.toFixed(1)
+                  : "New"}
               </span>
               {typeof store.productCount === "number" && (
                 <span className="inline-flex items-center gap-1">

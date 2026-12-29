@@ -10,9 +10,14 @@ import type {
   CashfreeRefundEntity,
   CashfreeVendorSplit,
 } from "../integrations/cashfree/types.js";
+import { resolveReturnReasonInput } from "../constants/returnReasons.js";
 import { AppError } from "../utils/appError.js";
-import { createRefundNotification } from "./notification.service.js";
+import {
+  createOrderAutoCancelledNotification,
+  createRefundNotification,
+} from "./notification.service.js";
 import { refreshStoreDailyStatSafely } from "./storeDailyStat.service.js";
+import { queueStoreRatingRecompute } from "./storeRating.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -66,6 +71,8 @@ const settlementStatusForRefund = (
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+type CancellationSourceValue = "BUYER" | "SELLER" | "AUTO_ACCEPTANCE_SLA";
+
 interface RefundRequestOptions {
   kind?: RefundRequestKind;
   /** When supplied, the order must belong to this buyer. */
@@ -76,10 +83,15 @@ interface RefundRequestOptions {
    * rule because the dashboard checks it on its own.
    */
   allowProcessing?: boolean;
+  returnReasonCode?: unknown;
+  returnNotes?: unknown;
+  cancellationSource?: CancellationSourceValue;
 }
 
 interface ItemRefundOptions {
   buyerId?: string;
+  returnReasonCode?: unknown;
+  returnNotes?: unknown;
 }
 
 const applySettlementDeduction = async (
@@ -216,6 +228,8 @@ export const initiateOrderRefund = async (
   options: RefundRequestOptions = {},
 ) => {
   const kind: RefundRequestKind = options.kind ?? "CANCELLATION";
+  const cancellationSource: CancellationSourceValue =
+    options.cancellationSource ?? (options.buyerId ? "BUYER" : "SELLER");
   const order = await prisma.order.findFirst({
     where: {
       storeId,
@@ -256,6 +270,20 @@ export const initiateOrderRefund = async (
     await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
     return latestOrderRefund.status;
   }
+
+  const returnReason =
+    kind === "RETURN"
+      ? resolveReturnReasonInput({
+          reasonCode: options.returnReasonCode,
+          notes: options.returnNotes,
+          reason,
+        })
+      : null;
+  const effectiveReason = (
+    returnReason?.text ??
+    reason?.trim() ??
+    ""
+  ).slice(0, 500);
 
   if (kind === "RETURN") {
     const hasOpenItemReturn = order.refunds.some(
@@ -380,7 +408,7 @@ export const initiateOrderRefund = async (
   ];
 
   const refundId = `rf_${order.id}`;
-  const trimmedReason = reason?.trim() ?? "";
+  const trimmedReason = effectiveReason;
   const refundNote = (
     trimmedReason.length >= 3
       ? trimmedReason
@@ -416,7 +444,10 @@ export const initiateOrderRefund = async (
           amount: order.totalAmount,
           currency: order.currency,
           status,
-          reason: reason?.trim() || null,
+          kind,
+          reason: effectiveReason || null,
+          returnReasonCode: returnReason?.code ?? null,
+          returnFault: returnReason?.fault ?? null,
           refundSplits: refundSplits as object,
           rawPayload: refundEntity as object,
           initiatedAt: now,
@@ -428,6 +459,17 @@ export const initiateOrderRefund = async (
         await createRefundNotification(tx, order.storeId, refund.id);
       }
 
+      if (
+        kind === "CANCELLATION" &&
+        cancellationSource === "AUTO_ACCEPTANCE_SLA"
+      ) {
+        await createOrderAutoCancelledNotification(
+          tx,
+          order.storeId,
+          order.id,
+        );
+      }
+
       await tx.order.update({
         where: { id: order.id },
         data: {
@@ -435,9 +477,11 @@ export const initiateOrderRefund = async (
           paymentStatus: paymentStatusForRefund(status),
           cancelledAt: now,
           cancelledBy: options.buyerId ? "BUYER" : "SELLER",
+          cancellationSource:
+            kind === "CANCELLATION" ? cancellationSource : null,
           refundReference: cfRefundId ?? refundId,
           refundedAt: status === "SUCCESS" ? now : null,
-          cancellationReason: reason?.trim() || null,
+          cancellationReason: effectiveReason || null,
         },
       });
 
@@ -483,6 +527,16 @@ export const initiateOrderRefund = async (
   }
 
   await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
+  if (kind === "CANCELLATION") {
+    queueStoreRatingRecompute(
+      order.storeId,
+      cancellationSource === "AUTO_ACCEPTANCE_SLA"
+        ? "auto_acceptance_sla"
+        : "order_cancelled",
+    );
+  } else if (status === "SUCCESS") {
+    queueStoreRatingRecompute(order.storeId, "return_refund_success");
+  }
   return status;
 };
 
@@ -641,6 +695,13 @@ export const initiateItemRefund = async (
     );
   }
 
+  const returnReason = resolveReturnReasonInput({
+    reasonCode: options.returnReasonCode,
+    notes: options.returnNotes,
+    reason,
+  });
+  const effectiveReason = returnReason.text.slice(0, 500);
+
   if (!order.checkout?.cashfreeOrderId) {
     throw new AppError(
       "This order has no Cashfree payment reference and cannot be refunded online.",
@@ -744,7 +805,7 @@ export const initiateItemRefund = async (
     : `rfi_${item.id}`;
   const itemTitle =
     item.variant?.productGroup.title ?? item.variant?.name ?? "item";
-  const trimmedReason = reason?.trim() ?? "";
+  const trimmedReason = effectiveReason;
   const refundNote = (
     trimmedReason.length >= 3
       ? trimmedReason
@@ -780,7 +841,10 @@ export const initiateItemRefund = async (
         amount: itemAmount,
         currency: order.currency,
         status,
-        reason: reason?.trim() || null,
+        kind: "RETURN" as const,
+        reason: effectiveReason || null,
+        returnReasonCode: returnReason.code,
+        returnFault: returnReason.fault,
         refundSplits: refundSplits as object,
         rawPayload: refundEntity as object,
         initiatedAt: now,
@@ -846,6 +910,9 @@ export const initiateItemRefund = async (
   }
 
   await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
+  if (status === "SUCCESS") {
+    queueStoreRatingRecompute(order.storeId, "return_refund_success");
+  }
   return status;
 };
 
@@ -985,7 +1052,7 @@ export const applyRefundUpdate = async (
         if (refund.order?.settlement) {
           const settlement = refund.order.settlement;
           const refundKind: RefundRequestKind =
-            refund.order.status === "RETURNED" ? "RETURN" : "CANCELLATION";
+            refund.kind === "RETURN" ? "RETURN" : "CANCELLATION";
           const byBuyer = refund.order.cancelledBy === "BUYER";
           await tx.settlement.update({
             where: { id: settlement.id },
@@ -999,13 +1066,13 @@ export const applyRefundUpdate = async (
           if (
             status === "SUCCESS" &&
             previousStatus !== "SUCCESS" &&
-            refund.order.status === "CANCELLED"
+            refundKind === "CANCELLATION"
           ) {
             await applySettlementDeduction(
               tx,
               settlement.id,
               round2(Number(refund.amount)),
-              "CANCELLATION",
+              refundKind,
               byBuyer,
             );
           }
@@ -1019,6 +1086,16 @@ export const applyRefundUpdate = async (
       refund.order.storeId,
       refund.order.createdAt,
     );
+    if (
+      refund.kind === "RETURN" &&
+      status === "SUCCESS" &&
+      refund.status !== "SUCCESS"
+    ) {
+      queueStoreRatingRecompute(
+        refund.order.storeId,
+        "return_refund_success",
+      );
+    }
   }
 
   return true;

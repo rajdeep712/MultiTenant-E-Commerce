@@ -8,6 +8,10 @@ export interface StorefrontStore {
   categories: string[];
   template: string;
   preset: string;
+  rating?: number | null;
+  ratingStatus?: "NEW" | "RATED";
+  reviewCount?: number;
+  orderCount?: number;
 }
 
 export interface StorefrontVariantSize {

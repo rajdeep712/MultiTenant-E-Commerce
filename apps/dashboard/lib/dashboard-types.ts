@@ -94,10 +94,13 @@ export interface OrderDetail {
   orderNumber: string;
   status: string;
   cancelledBy: "SELLER" | "BUYER" | null;
+  cancellationSource: string | null;
   paymentStatus: string;
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
+  confirmedOnceAt: string | null;
+  acceptanceDeadline: string | null;
   shippedAt: string | null;
   deliveredAt: string | null;
   cancelledAt: string | null;
@@ -347,7 +350,11 @@ export interface ReturnsPage {
 
 export interface DashboardNotification {
   id: string;
-  type: "ORDER" | "REFUND";
+  type:
+    | "ORDER"
+    | "REFUND"
+    | "ORDER_ACCEPTANCE_REMINDER"
+    | "ORDER_AUTO_CANCELLED";
   title: string;
   description: string;
   orderNumber: string;

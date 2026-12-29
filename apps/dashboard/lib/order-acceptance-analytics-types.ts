@@ -1,6 +1,7 @@
 export type OrderOutcomeKey =
   | "ACCEPTED"
   | "ACCEPTED_THEN_BUYER_CANCELLED"
+  | "AUTO_CANCELLED"
   | "SELLER_CANCELLED"
   | "BUYER_CANCELLED"
   | "AWAITING_ACCEPTANCE"
@@ -30,12 +31,15 @@ export interface OrderAcceptanceMetrics {
   acceptedOrders: number;
   sellerCancelledOrders: number;
   buyerCancelledOrders: number;
+  autoCancelledOrders: number;
   awaitingAcceptanceOrders: number;
   acceptedThenBuyerCancelledOrders: number;
   acceptanceRate: number;
   sellerCancellationRate: number;
   buyerCancellationRate: number;
+  autoCancellationRate: number;
   sellerCancelledValue: number;
+  autoCancelledValue: number;
   averageAcceptanceHours: number | null;
   averageSellerCancelHours: number | null;
 }
@@ -54,6 +58,7 @@ export interface OrderTrendPoint {
   acceptedOrders: number;
   sellerCancelledOrders: number;
   buyerCancelledOrders: number;
+  autoCancelledOrders: number;
 }
 
 export interface CancellationReasonRow {
