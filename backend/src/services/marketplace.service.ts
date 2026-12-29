@@ -46,6 +46,7 @@ const discountPercent = (actual: number, selling: number): number =>
     : 0;
 
 interface CatalogSizeInventory {
+  sku: string;
   sizeLabel: string;
   quantity: number;
   variantStatus: string;
@@ -60,6 +61,7 @@ const mapCatalogVariantSizes = (
   (entries ?? []).map((entry) => {
     const prices = effectiveSizePrices(variant, entry);
     return {
+      sku: entry.sku,
       label: entry.sizeLabel,
       quantity: Math.max(0, entry.quantity),
       variantStatus: entry.variantStatus,
@@ -422,6 +424,7 @@ const marketplaceGroupInclude = Prisma.validator<Prisma.ProductGroupInclude>()({
       sizeInventories: {
         orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
         select: {
+          sku: true,
           sizeLabel: true,
           quantity: true,
           variantStatus: true,
@@ -999,6 +1002,13 @@ const computeSearchMarketplaceProductsFromPostgres = async (
                     },
                   },
                   { sku: { contains: token, mode: "insensitive" as const } },
+                  {
+                    sizeInventories: {
+                      some: {
+                        sku: { contains: token, mode: "insensitive" as const },
+                      },
+                    },
+                  },
                 ],
               },
             },
@@ -1070,7 +1080,7 @@ const computeSearchMarketplaceProductsFromPostgres = async (
           actualPrice: true,
           sellingPrice: true,
           sizeInventories: {
-            select: { sellingPrice: true, actualPrice: true },
+            select: { sku: true, sellingPrice: true, actualPrice: true },
           },
         },
       },
@@ -1142,6 +1152,7 @@ const computeSearchMarketplaceProductsFromPostgres = async (
           variant.variantType,
           variant.variantValue,
           variant.sku,
+          ...variant.sizeInventories.map((entry) => entry.sku),
         ]
           .filter(Boolean)
           .join(" "),
@@ -1520,6 +1531,7 @@ const homeVariantInclude = Prisma.validator<Prisma.ProductVariantInclude>()({
   sizeInventories: {
     orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
     select: {
+      sku: true,
       sizeLabel: true,
       quantity: true,
       variantStatus: true,
@@ -1990,6 +2002,7 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
           sizeInventories: {
             orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
             select: {
+              sku: true,
               sizeLabel: true,
               quantity: true,
               variantStatus: true,
@@ -2055,7 +2068,7 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
             actualPrice: true,
             sellingPrice: true,
             sizeInventories: {
-              select: { sellingPrice: true, actualPrice: true },
+              select: { sku: true, sellingPrice: true, actualPrice: true },
             },
             images: {
               orderBy: [{ isCover: "desc" }, { createdAt: "asc" }],
@@ -2202,6 +2215,7 @@ export interface StorefrontProductVariant {
   variantStatus: string;
   quantity: number;
   sizes: Array<{
+    sku: string;
     label: string;
     quantity: number;
     variantStatus: string;
@@ -2273,6 +2287,7 @@ const storefrontProductInclude = Prisma.validator<Prisma.ProductGroupInclude>()(
       sizeInventories: {
         orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
         select: {
+          sku: true,
           sizeLabel: true,
           quantity: true,
           variantStatus: true,

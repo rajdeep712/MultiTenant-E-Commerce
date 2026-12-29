@@ -15,7 +15,7 @@ export const CACHE_TTL = {
   store: 60 * 60 * 24 * 30,
 } as const;
 
-const CATALOG_CACHE_VERSION = "v3";
+const CATALOG_CACHE_VERSION = "v4";
 const catalogCacheKey = (...parts: Array<string | number>) =>
   cacheKey("catalog", CATALOG_CACHE_VERSION, ...parts);
 

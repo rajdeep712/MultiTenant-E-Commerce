@@ -182,6 +182,9 @@ export default function ProductDetailsView({
   const selectedSizeLabel = guideSelection.nestedEnabled
     ? guideSelection.selectedSize
     : null;
+  const activeSku = guideSelection.nestedEnabled
+    ? guideSelection.selectedStock?.sku ?? activeVariant?.sku
+    : activeVariant?.sku;
   const activePrices = effectiveSizePrices(activeVariant, selectedSizeLabel);
   const price = activeVariant ? activePrices.sellingPrice : product.price;
   const originalPrice = activeVariant
@@ -440,13 +443,13 @@ export default function ProductDetailsView({
                     Size Guide
                   </button>
                 )}
-                {activeVariant?.sku && (
+                {activeSku && (
                   <span
                     className={`${
                       showSizeGuideTrigger ? '' : 'ml-auto'
                     } font-mono text-[#60564C]/60`}
                   >
-                    SKU: {activeVariant.sku}
+                    SKU: {activeSku}
                   </span>
                 )}
               </div>

@@ -116,6 +116,7 @@ const checkoutVariantInclude =
     inventory: { select: { quantity: true } },
     sizeInventories: {
       select: {
+        sku: true,
         sizeLabel: true,
         quantity: true,
         lowStockThreshold: true,
@@ -168,6 +169,16 @@ const checkoutItemPrices = (item: CheckoutSourceItem) => {
       )
     : undefined;
   return effectiveSizePrices(item.variant, sizeEntry);
+};
+
+const checkoutItemSku = (item: CheckoutSourceItem) => {
+  const label = normalizeSizeLabel(item.sizeLabel);
+  const sizeEntry = label
+    ? item.variant.sizeInventories.find(
+        (entry) => entry.sizeLabel === label,
+      )
+    : undefined;
+  return sizeEntry?.sku ?? item.variant.sku;
 };
 
 const currentCashfreeEnv = (): string =>
@@ -1004,7 +1015,7 @@ export const createCheckout = async ({
               productGroupId: item.variant.productGroupId,
               title: item.variant.productGroup.title,
               variantName: item.variant.name,
-              sku: item.variant.sku,
+              sku: checkoutItemSku(item),
               image:
                 item.variant.images.find((image) => image.isCover)?.url ??
                 item.variant.images[0]?.url ??
@@ -1602,6 +1613,7 @@ export const finalizeCheckout = async (
             create: items.map((item) => ({
               variantId: item.variantId,
               sizeLabel: normalizeSizeLabel(item.sizeLabel),
+              sku: item.sku,
               quantity: item.quantity,
               unitPrice: item.sellingPrice,
               total: item.lineTotal,

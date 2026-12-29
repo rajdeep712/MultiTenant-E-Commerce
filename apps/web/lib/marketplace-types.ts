@@ -1,5 +1,6 @@
 export interface ProductVariantSize {
   label: string;
+  sku: string;
   quantity: number;
   variantStatus: string;
   sellingPrice: number;
@@ -324,6 +325,7 @@ export interface ProductSizeGuideChart {
 
 export interface ProductSizeGuideVariantSize {
   label: string;
+  sku: string | null;
   quantity: number;
   lowStockThreshold: number;
   stockStatus: SizeGuideStockStatus;

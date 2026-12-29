@@ -11,6 +11,7 @@ import {
 import { resolveProductSizeConfig } from "../src/services/sizeChart.service.js";
 import { deriveStockStatus } from "../src/utils/stockStatus.js";
 import { isSizeVariantType, sizePriceOverride } from "../src/utils/sizePricing.js";
+import { claimSizeSku, loadTakenSkus } from "../src/utils/sizeSku.js";
 
 const DATA_ROOT =
   process.env.DATASET_ROOT ?? "C:/Users/rajde/Documents/LANGGRAPH/DATA";
@@ -82,6 +83,7 @@ interface CategoryRow {
 }
 
 interface SizeInventoryPlan {
+  sku: string;
   sizeLabel: string;
   quantity: number;
   lowStockThreshold: number;
@@ -242,6 +244,7 @@ const importProduct = async (input: {
   variants: RawVariant[];
   combine: RawCombine;
   chartsByCategory: Map<string, ChartOption[]>;
+  takenSizeSkus: Set<string>;
 }) => {
   const { combine, variants, storeId, storeSlug, category, productPath } = input;
   const title = String(combine.TITLE ?? "").trim();
@@ -306,11 +309,22 @@ const importProduct = async (input: {
         })
       : null;
 
-  const variantCreateRows = variants.map((variant, index) => {
+  const plannedVariantSkus = variants.map((variant, index) => {
     const sku = String(variant.SKU ?? "").trim();
+    if (!sku) {
+      throw new Error(`Missing SKU in ${productPath} variant ${index}`);
+    }
+    return sku;
+  });
+  for (const sku of plannedVariantSkus) {
+    input.takenSizeSkus.add(sku.toUpperCase());
+  }
+
+  const variantCreateRows = variants.map((variant, index) => {
+    const sku = plannedVariantSkus[index];
     const name = String(variant.NAME ?? "").trim();
-    if (!sku || !name) {
-      throw new Error(`Missing SKU or NAME in ${productPath} variant ${index}`);
+    if (!name) {
+      throw new Error(`Missing NAME in ${productPath} variant ${index} (${sku})`);
     }
 
     const actualPrice = parsePrice(variant.ACTUAL_PRICE);
@@ -372,6 +386,7 @@ const importProduct = async (input: {
           ? sizePriceOverride(actualPrice + step * rowIndex, actualPrice)
           : null;
         return {
+          sku: claimSizeSku(sku, label, input.takenSizeSkus),
           sizeLabel: label,
           quantity: rowQuantity,
           lowStockThreshold: rowThreshold,
@@ -405,6 +420,7 @@ const importProduct = async (input: {
         sizeRows.length > 0
           ? {
               create: sizeRows.map((row) => ({
+                sku: row.sku,
                 chartId: resolved?.chartId ?? chart!.id,
                 sizeLabel: row.sizeLabel,
                 quantity: row.quantity,
@@ -570,6 +586,7 @@ const main = async () => {
     chartsByCategory.set(chart.categorySlug, list);
   }
 
+  const takenSizeSkus = await loadTakenSkus(prisma);
   const summaries: ImportStats[] = [];
   for (const target of selectedTargets) {
     const store = storeBySlug.get(target.storeSlug)!;
@@ -656,6 +673,7 @@ const main = async () => {
         variants,
         combine,
         chartsByCategory,
+        takenSizeSkus,
       });
 
       if (result.created.variants.length !== variants.length) {

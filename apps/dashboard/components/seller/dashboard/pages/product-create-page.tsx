@@ -2258,7 +2258,8 @@ function VariantEditor({
                 Nested
               </Badge>
               <p className="text-[11px] text-muted-foreground">
-                Each selected size has its own price, quantity, and status.
+                Each selected size has its own SKU, price, quantity, and status.
+                Size SKUs are generated when you save the product.
               </p>
             </div>
 

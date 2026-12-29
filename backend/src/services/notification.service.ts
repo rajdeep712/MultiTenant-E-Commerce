@@ -148,7 +148,7 @@ export const getNotifications = async (
       ro."cancellationReason" AS r_cancellation_reason,
       ru.name AS r_buyer_name,
       oi.quantity AS r_quantity,
-      v.sku AS r_sku,
+      COALESCE(oi.sku, v.sku) AS r_sku,
       v.name AS r_variant_name,
       pg.title AS r_product_title
     FROM "Notification" n
@@ -192,6 +192,7 @@ export const getNotifications = async (
           row.r_quantity !== null
             ? {
                 quantity: row.r_quantity,
+                sku: row.r_sku,
                 variant:
                   row.r_variant_name !== null &&
                   row.r_sku !== null &&

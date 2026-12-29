@@ -236,56 +236,56 @@ model CartSyncState {
 }
 
 model Order {
-  id                 String            @id @default(cuid())
-  orderNumber        String            @unique
-  checkoutId         String?
-  buyerId            String
-  storeId            String
-  subtotal           Decimal           @default(0)
-  taxAmount          Decimal           @default(0)
-  shippingAmount     Decimal           @default(0)
-  discountAmount     Decimal           @default(0)
-  platformFeeAmount  Decimal           @default(0)
-  totalAmount        Decimal
-  couponCode         String?
-  currency           String            @default("INR")
-  origin             OrderOrigin       @default(MARKETPLACE)
-  status             OrderStatus       @default(PENDING)
-  paymentStatus      PaymentStatus     @default(PAID)
-  paymentMethod      String?
-  paymentReference   String?
-  gatewayOrderId     String?
-  paidAt             DateTime?
-  refundReference    String?
-  refundedAt         DateTime?
-  confirmedAt        DateTime?
+  id                                 String                   @id @default(cuid())
+  orderNumber                        String                   @unique
+  checkoutId                         String?
+  buyerId                            String
+  storeId                            String
+  subtotal                           Decimal                  @default(0)
+  taxAmount                          Decimal                  @default(0)
+  shippingAmount                     Decimal                  @default(0)
+  discountAmount                     Decimal                  @default(0)
+  platformFeeAmount                  Decimal                  @default(0)
+  totalAmount                        Decimal
+  couponCode                         String?
+  currency                           String                   @default("INR")
+  origin                             OrderOrigin              @default(MARKETPLACE)
+  status                             OrderStatus              @default(PENDING)
+  paymentStatus                      PaymentStatus            @default(PAID)
+  paymentMethod                      String?
+  paymentReference                   String?
+  gatewayOrderId                     String?
+  paidAt                             DateTime?
+  refundReference                    String?
+  refundedAt                         DateTime?
+  confirmedAt                        DateTime?
   // Set the first time the seller confirms. A confirmed order can never be
   // cancelled, even if the seller moves it back to pending with Undo.
-  confirmedOnceAt    DateTime?
-  acceptanceDeadline DateTime?
-  acceptanceReminderSentAt       DateTime?
-  acceptanceSlaClaimedAt         DateTime?
+  confirmedOnceAt                    DateTime?
+  acceptanceDeadline                 DateTime?
+  acceptanceReminderSentAt           DateTime?
+  acceptanceSlaClaimedAt             DateTime?
   acceptanceAutoCancelledEmailSentAt DateTime?
-  shippedAt          DateTime?
-  deliveredAt        DateTime?
-  cancelledAt        DateTime?
+  shippedAt                          DateTime?
+  deliveredAt                        DateTime?
+  cancelledAt                        DateTime?
   // Who cancelled the order: "BUYER" or "SELLER". Null on older rows.
-  cancelledBy        String?
-  cancellationSource OrderCancellationSource?
-  returnPeriodDays   Int               @default(7)
-  cancellationReason String?
-  shippingAddress    Json
-  notes              String?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  buyer              User              @relation(fields: [buyerId], references: [id])
-  store              Store             @relation(fields: [storeId], references: [id])
-  checkout           Checkout?         @relation(fields: [checkoutId], references: [id])
-  items              OrderItem[]
-  refunds            Refund[]
-  settlement         Settlement?
-  notifications      Notification[]
-  couponRedemption   CouponRedemption?
+  cancelledBy                        String?
+  cancellationSource                 OrderCancellationSource?
+  returnPeriodDays                   Int                      @default(7)
+  cancellationReason                 String?
+  shippingAddress                    Json
+  notes                              String?
+  createdAt                          DateTime                 @default(now())
+  updatedAt                          DateTime                 @updatedAt
+  buyer                              User                     @relation(fields: [buyerId], references: [id])
+  store                              Store                    @relation(fields: [storeId], references: [id])
+  checkout                           Checkout?                @relation(fields: [checkoutId], references: [id])
+  items                              OrderItem[]
+  refunds                            Refund[]
+  settlement                         Settlement?
+  notifications                      Notification[]
+  couponRedemption                   CouponRedemption?
 
   @@unique([checkoutId, storeId])
   @@index([buyerId])
@@ -381,30 +381,30 @@ model SearchIndexTask {
 }
 
 model ProductVariant {
-  id               String                 @id @default(cuid())
-  productGroupId   String
-  sku              String
-  name             String
-  variantType      String?
-  variantValue     String?
-  actualPrice      Decimal                @db.Decimal(10, 2)
-  sellingPrice     Decimal                @db.Decimal(10, 2)
-  returnPeriodDays Int                    @default(7)
-  specifications   Json?
-  status           ProductStatus          @default(PUBLISHED)
-  variantStatus    VariantStatus          @default(IN_STOCK)
-  nestedSizeEnabled Boolean               @default(false)
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
-  inventory        Inventory?
-  orderItems       OrderItem[]
-  images           ProductImage[]
-  cartItems        CartItem[]
-  storeCartItems   StoreCartItem[]
-  checkoutItems    CheckoutItem[]
-  couponVariants   CouponVariant[]
-  productGroup     ProductGroup           @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
-  sizeInventories  VariantSizeInventory[]
+  id                String                 @id @default(cuid())
+  productGroupId    String
+  sku               String
+  name              String
+  variantType       String?
+  variantValue      String?
+  actualPrice       Decimal                @db.Decimal(10, 2)
+  sellingPrice      Decimal                @db.Decimal(10, 2)
+  returnPeriodDays  Int                    @default(7)
+  specifications    Json?
+  status            ProductStatus          @default(PUBLISHED)
+  variantStatus     VariantStatus          @default(IN_STOCK)
+  nestedSizeEnabled Boolean                @default(false)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  inventory         Inventory?
+  orderItems        OrderItem[]
+  images            ProductImage[]
+  cartItems         CartItem[]
+  storeCartItems    StoreCartItem[]
+  checkoutItems     CheckoutItem[]
+  couponVariants    CouponVariant[]
+  productGroup      ProductGroup           @relation(fields: [productGroupId], references: [id], onDelete: Cascade)
+  sizeInventories   VariantSizeInventory[]
 
   @@index([sku])
   @@index([status])
@@ -476,6 +476,7 @@ model OrderItem {
   orderId          String
   variantId        String?
   sizeLabel        String          @default("")
+  sku              String?
   quantity         Int
   unitPrice        Decimal
   total            Decimal
@@ -597,16 +598,16 @@ model Payment {
 }
 
 model Refund {
-  id               String         @id @default(cuid())
+  id               String            @id @default(cuid())
   checkoutId       String
   orderId          String?
-  orderItemId      String?        @unique
-  cfRefundId       String?        @unique
-  merchantRefundId String?        @unique
+  orderItemId      String?           @unique
+  cfRefundId       String?           @unique
+  merchantRefundId String?           @unique
   cfOrderId        String?
-  amount           Decimal        @db.Decimal(12, 2)
-  currency         String         @default("INR")
-  status           RefundStatus   @default(PENDING)
+  amount           Decimal           @db.Decimal(12, 2)
+  currency         String            @default("INR")
+  status           RefundStatus      @default(PENDING)
   kind             RefundKind
   returnReasonCode ReturnReasonCode?
   returnFault      ReturnFault?
@@ -615,11 +616,11 @@ model Refund {
   rawPayload       Json?
   initiatedAt      DateTime?
   completedAt      DateTime?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  checkout         Checkout       @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
-  order            Order?         @relation(fields: [orderId], references: [id])
-  orderItem        OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  checkout         Checkout          @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  order            Order?            @relation(fields: [orderId], references: [id])
+  orderItem        OrderItem?        @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
   notifications    Notification[]
 
   @@index([checkoutId])
@@ -1255,6 +1256,7 @@ model ProductSizeConfig {
 model VariantSizeInventory {
   id                String         @id @default(cuid())
   productVariantId  String
+  sku               String         @unique
   chartId           String?
   sizeLabel         String
   quantity          Int            @default(0)

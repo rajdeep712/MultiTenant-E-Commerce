@@ -72,6 +72,7 @@ export interface BrandOverview {
 }
 
 export interface InventorySizeStock {
+  sku: string;
   sizeLabel: string;
   quantity: number;
   lowStockThreshold: number;
@@ -166,6 +167,7 @@ interface RawInventoryRow {
   stockUpdatedAt: Date;
   sizes:
     | Array<{
+        sku: string;
         sizeLabel: string;
         quantity: number;
         lowStockThreshold: number;
@@ -452,6 +454,12 @@ export const getInventoryPage = async (
     filters.push(Prisma.sql`(
       pv.name ILIKE ${like}
       OR pv.sku ILIKE ${like}
+      OR EXISTS (
+        SELECT 1
+        FROM "VariantSizeInventory" size_search
+        WHERE size_search."productVariantId" = pv.id
+          AND size_search.sku ILIKE ${like}
+      )
       OR pg.title ILIKE ${like}
       OR pg.brand ILIKE ${like}
       OR c.name ILIKE ${like}
@@ -517,6 +525,7 @@ export const getInventoryPage = async (
           COALESCE((
             SELECT json_agg(
               json_build_object(
+                'sku', vsi.sku,
                 'sizeLabel', vsi."sizeLabel",
                 'quantity', vsi.quantity,
                 'lowStockThreshold', vsi."lowStockThreshold",
@@ -637,6 +646,7 @@ export const updateVariantInventory = async (
       sizeInventories: {
         orderBy: { sortOrder: "asc" },
         select: {
+          sku: true,
           sizeLabel: true,
           quantity: true,
           lowStockThreshold: true,
@@ -651,6 +661,9 @@ export const updateVariantInventory = async (
   }
 
   const nested = variant.sizeInventories.length > 0;
+  const sizeSkus = new Map(
+    variant.sizeInventories.map((entry) => [entry.sizeLabel, entry.sku]),
+  );
   let quantity: number;
   let lowStockThreshold: number;
   let variantStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
@@ -784,6 +797,7 @@ export const updateVariantInventory = async (
       variantStatus,
       updatedAt: inventory.updatedAt.toISOString(),
       sizes: sizes.map((entry) => ({
+        sku: sizeSkus.get(entry.sizeLabel) ?? "",
         sizeLabel: entry.sizeLabel,
         quantity: entry.quantity,
         lowStockThreshold: entry.lowStockThreshold,

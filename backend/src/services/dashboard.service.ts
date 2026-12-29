@@ -949,6 +949,7 @@ const orderDetailSelect = {
       id: true,
       variantId: true,
       sizeLabel: true,
+      sku: true,
       quantity: true,
       unitPrice: true,
       total: true,
@@ -1150,7 +1151,7 @@ const serializeOrderDetail = (
       id: item.id,
       name: item.variant?.name ?? "Item",
       sizeLabel: item.sizeLabel || null,
-      sku: item.variant?.sku ?? null,
+      sku: item.sku ?? item.variant?.sku ?? null,
       productTitle: item.variant?.productGroup.title ?? null,
       brand: item.variant?.productGroup.brand ?? null,
       image: item.variant?.images[0]?.url ?? null,
@@ -3261,6 +3262,12 @@ export const getAnalyticsProductClicksViews = async (
               strpos(lower(sv.sku), lower(${search})) > 0
               OR strpos(lower(sv.name), lower(${search})) > 0
               OR strpos(lower(COALESCE(sv."variantValue", '')), lower(${search})) > 0
+              OR EXISTS (
+                SELECT 1
+                FROM "VariantSizeInventory" size_search
+                WHERE size_search."productVariantId" = sv.id
+                  AND strpos(lower(size_search.sku), lower(${search})) > 0
+              )
             )
         )
       )`
@@ -3306,14 +3313,29 @@ export const getAnalyticsProductClicksViews = async (
         COALESCE((
           SELECT json_agg(x.sku ORDER BY x.first_created ASC, x.id ASC)
           FROM (
-            SELECT DISTINCT ON (pv.sku)
-              pv.sku,
-              pv."createdAt" AS first_created,
-              pv.id
-            FROM "ProductVariant" pv
-            WHERE pv."productGroupId" = pg.id
-              AND pv.sku <> ''
-            ORDER BY pv.sku, pv."createdAt" ASC, pv.id ASC
+            SELECT DISTINCT ON (sku_row.sku)
+              sku_row.sku,
+              sku_row.first_created,
+              sku_row.id
+            FROM (
+              SELECT
+                pv.sku,
+                pv."createdAt" AS first_created,
+                pv.id
+              FROM "ProductVariant" pv
+              WHERE pv."productGroupId" = pg.id
+                AND pv.sku <> ''
+              UNION ALL
+              SELECT
+                si.sku,
+                si."createdAt" AS first_created,
+                si.id
+              FROM "VariantSizeInventory" si
+              JOIN "ProductVariant" pv ON pv.id = si."productVariantId"
+              WHERE pv."productGroupId" = pg.id
+                AND si.sku <> ''
+            ) sku_row
+            ORDER BY sku_row.sku, sku_row.first_created ASC, sku_row.id ASC
           ) x
         ), '[]'::json) AS skus,
         (

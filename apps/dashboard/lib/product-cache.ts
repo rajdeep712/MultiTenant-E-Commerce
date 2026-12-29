@@ -155,7 +155,13 @@ function parseProductListQuery(key: string): ParsedProductListQuery {
 }
 
 function matchesSearchText(row: ProductVariantRow, search: string) {
-  return [row.name, row.sku, row.title, row.brand]
+  return [
+    row.name,
+    row.sku,
+    ...row.sizes.map((size) => size.sku),
+    row.title,
+    row.brand,
+  ]
     .join("\n")
     .toLowerCase()
     .includes(search);

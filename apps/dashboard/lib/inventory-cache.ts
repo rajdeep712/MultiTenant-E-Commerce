@@ -37,6 +37,7 @@ export interface InventoryUpdateResult {
   variantStatus: string;
   updatedAt: string;
   sizes: Array<{
+    sku: string;
     sizeLabel: string;
     quantity: number;
     lowStockThreshold: number;
@@ -128,6 +129,7 @@ function matchesInventoryQuery(
     const haystack = [
       row.name,
       row.sku,
+      ...row.sizes.map((size) => size.sku),
       row.title,
       row.brand,
       row.categoryName,
@@ -225,6 +227,11 @@ export function buildInventoryRowFromResult(
     sizes:
       row.sizes.length > 0
         ? result.sizes.map((size) => ({
+            sku:
+              size.sku ||
+              row.sizes.find((entry) => entry.sizeLabel === size.sizeLabel)
+                ?.sku ||
+              "",
             sizeLabel: size.sizeLabel,
             quantity: size.quantity,
             lowStockThreshold: size.lowStockThreshold,

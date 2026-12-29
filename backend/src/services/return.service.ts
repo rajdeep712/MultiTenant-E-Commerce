@@ -48,6 +48,7 @@ export interface ReturnRefundInput {
   } | null;
   orderItem: {
     quantity: number;
+    sku?: string | null;
     variant: {
       sku: string;
       name: string;
@@ -84,7 +85,7 @@ export const serializeReturn = (row: ReturnRefundInput): ReturnListItem => {
     cancelledBy,
     buyerName: row.order?.buyer?.name ?? "Guest",
     itemName: itemName || null,
-    itemSku: variant?.sku ?? null,
+    itemSku: row.orderItem?.sku ?? variant?.sku ?? null,
     quantity: row.orderItem?.quantity ?? null,
     amount: round2(Number(row.amount)),
     currency: row.currency,
@@ -138,6 +139,7 @@ const toReturnRefundInput = (row: RawReturnRow): ReturnRefundInput => ({
     row.quantity !== null
       ? {
           quantity: row.quantity,
+          sku: row.sku,
           variant:
             row.variant_name !== null &&
             row.sku !== null &&
@@ -176,7 +178,7 @@ export const getReturns = async (
         o."cancellationReason" AS cancellation_reason,
         u.name AS buyer_name,
         oi.quantity,
-        v.sku,
+        COALESCE(oi.sku, v.sku) AS sku,
         v.name AS variant_name,
         pg.title AS product_title
       FROM "Refund" r

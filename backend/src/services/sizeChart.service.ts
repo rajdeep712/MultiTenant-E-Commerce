@@ -1502,6 +1502,7 @@ export const getProductSizeGuideBySlug = async (slug: string) => {
           sizeInventories: {
             orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
             select: {
+              sku: true,
               sizeLabel: true,
               quantity: true,
               lowStockThreshold: true,
@@ -1582,6 +1583,7 @@ export const getProductSizeGuideBySlug = async (slug: string) => {
               const status = deriveStockStatus(sizeQuantity, sizeThreshold);
               const prices = effectiveSizePrices(variant, entry);
               return {
+                sku: entry?.sku ?? null,
                 label,
                 quantity: sizeQuantity,
                 lowStockThreshold: sizeThreshold,

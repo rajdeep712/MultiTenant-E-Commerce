@@ -696,12 +696,20 @@ export function InventoryPage() {
                                       key={size.sizeLabel}
                                       className="flex items-center gap-1.5"
                                     >
-                                      <span
-                                        title={size.sizeLabel}
-                                        className="w-16 truncate text-[10px] font-medium text-foreground"
-                                      >
-                                        {size.sizeLabel}
-                                      </span>
+                                      <div className="w-28 min-w-0">
+                                        <p
+                                          title={size.sizeLabel}
+                                          className="truncate text-[10px] font-medium text-foreground"
+                                        >
+                                          {size.sizeLabel}
+                                        </p>
+                                        <p
+                                          title={size.sku}
+                                          className="truncate font-mono text-[9px] text-muted-foreground"
+                                        >
+                                          {size.sku}
+                                        </p>
+                                      </div>
                                       <input
                                         type="text"
                                         inputMode="numeric"

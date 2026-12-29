@@ -74,6 +74,7 @@ type ReturnPeriod = 0 | 7 | 14;
 
 interface SizeStockDraft {
   label: string;
+  sku: string;
   quantity: string;
   lowStockThreshold: string;
   sellingPrice: string;
@@ -214,6 +215,7 @@ const sectionsToSpecs = (sections: SpecSection[]) => {
 const detailToForm = (detail: ProductVariantDetail): EditForm => {
   const sizes = (detail.sizes ?? []).map((entry) => ({
     label: entry.label,
+    sku: entry.sku,
     quantity: String(entry.quantity),
     lowStockThreshold: String(entry.lowStockThreshold),
     sellingPrice: String(entry.sellingPrice),
@@ -528,6 +530,7 @@ export function ProductDetailSheet() {
         (label) =>
           existing.get(label) ?? {
             label,
+            sku: "",
             quantity: "0",
             lowStockThreshold: current.lowStockThreshold || "0",
             sellingPrice: current.sellingPrice || "0",
@@ -733,6 +736,11 @@ export function ProductDetailSheet() {
         const optimisticSizes: VariantSizeStock[] = activeNested
           ? sizeStock.map((entry, index) => ({
               label: entry.label,
+              sku:
+                form.sizes.find((row) => row.label === entry.label)?.sku ||
+                previousRow.sizes?.find((row) => row.label === entry.label)
+                  ?.sku ||
+                "",
               quantity: entry.quantity,
               lowStockThreshold: entry.lowStockThreshold,
               variantStatus: deriveStockStatus(
@@ -1264,9 +1272,10 @@ export function ProductDetailSheet() {
                       </p>
                     ) : (
                       <div className="overflow-x-auto rounded-xl border border-border">
-                        <div className="min-w-[800px]">
-                          <div className="grid grid-cols-[minmax(100px,1fr)_120px_120px_110px_140px_120px] gap-2 border-b border-border bg-muted/40 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        <div className="min-w-[960px]">
+                          <div className="grid grid-cols-[minmax(70px,0.7fr)_minmax(160px,1.2fr)_120px_120px_110px_140px_120px] gap-2 border-b border-border bg-muted/40 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             <span>Size</span>
+                            <span>SKU</span>
                             <span>Selling price</span>
                             <span>MRP</span>
                             <span>Quantity</span>
@@ -1281,10 +1290,20 @@ export function ProductDetailSheet() {
                             return (
                               <div
                                 key={entry.label}
-                                className="grid grid-cols-[minmax(100px,1fr)_120px_120px_110px_140px_120px] items-center gap-2 border-b border-border/60 px-3 py-2 last:border-b-0"
+                                className="grid grid-cols-[minmax(70px,0.7fr)_minmax(160px,1.2fr)_120px_120px_110px_140px_120px] items-center gap-2 border-b border-border/60 px-3 py-2 last:border-b-0"
                               >
                                 <span className="truncate text-xs font-medium text-foreground">
                                   {entry.label}
+                                </span>
+                                <span
+                                  title={entry.sku || "Generated after save"}
+                                  className={`truncate font-mono text-[11px] ${
+                                    entry.sku
+                                      ? "text-muted-foreground"
+                                      : "italic text-muted-foreground/70"
+                                  }`}
+                                >
+                                  {entry.sku || "Generated after save"}
                                 </span>
                                 <input
                                   type="number"
@@ -2001,6 +2020,7 @@ function PreviewPanel({
                 return (
                   <span
                     key={entry.label}
+                    title={entry.sku}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
                       stockStatusTone[sizeStatus],

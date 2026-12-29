@@ -433,6 +433,7 @@ export interface ProductVariantImage {
 }
 
 export interface VariantSizeStock {
+  sku: string;
   label: string;
   quantity: number;
   lowStockThreshold: number;
@@ -818,6 +819,7 @@ export type InventoryStockFilter = "all" | "in" | "low" | "out";
 export type InventorySort = "updated" | "stock" | "stock_desc" | "name" | "sales";
 
 export interface InventorySizeStock {
+  sku: string;
   sizeLabel: string;
   quantity: number;
   lowStockThreshold: number;

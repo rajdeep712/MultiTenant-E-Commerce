@@ -390,6 +390,9 @@ function PurchasePanel({
   const selectedSize = guideSelection.nestedEnabled
     ? guideSelection.selectedSize
     : null;
+  const activeSku = guideSelection.nestedEnabled
+    ? guideSelection.selectedStock?.sku ?? variant?.sku
+    : variant?.sku;
   const activePrices = effectiveSizePrices(variant, selectedSize);
 
   const parentInStock =
@@ -698,9 +701,9 @@ function PurchasePanel({
         >
           {stockLabel}
         </span>
-        {variant?.sku && (
+        {activeSku && (
           <span className="text-xs text-muted-foreground ml-auto font-mono">
-            SKU: {variant.sku}
+            SKU: {activeSku}
           </span>
         )}
       </div>

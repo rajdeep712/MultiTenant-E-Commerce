@@ -11,6 +11,7 @@ import {
   POPULAR_BRANDS,
 } from "../config/sizeChartCatalog.js";
 import { deriveStockStatus, type StockStatus } from "../utils/stockStatus.js";
+import { claimSizeSku, loadTakenSkus } from "../utils/sizeSku.js";
 import {
   effectiveSizePrices,
   isSizeVariantType,
@@ -309,6 +310,7 @@ const mapSizeConfigResponse = (
 const mapVariantSizes = (
   sizes:
     | Array<{
+        sku: string;
         sizeLabel: string;
         quantity: number;
         lowStockThreshold: number;
@@ -323,6 +325,7 @@ const mapVariantSizes = (
   (sizes ?? []).map((entry) => {
     const prices = effectiveSizePrices(variantPrices, entry);
     return {
+      sku: entry.sku,
       label: entry.sizeLabel,
       quantity: entry.quantity,
       lowStockThreshold: entry.lowStockThreshold,
@@ -499,6 +502,13 @@ export const createProduct = async (
 
   // Create everything in a transaction
   const product = await prisma.$transaction(async (tx) => {
+    const takenSizeSkus = await loadTakenSkus(tx);
+    const plannedVariantSkus = variants.map(
+      (variant) => variant.sku?.trim() || generateSku(),
+    );
+    for (const sku of plannedVariantSkus) {
+      takenSizeSkus.add(sku.toUpperCase());
+    }
     const groupFields = {
       categoryId: data.categoryId,
       title: data.title,
@@ -555,11 +565,18 @@ export const createProduct = async (
       const variantName =
         v.name ||
         (v.variantValue ? `${data.title} - ${v.variantValue}` : data.title);
+      const variantSku = plannedVariantSkus[vi];
+      const sizeSkus = new Map(
+        stock.sizes.map((entry) => [
+          entry.label,
+          claimSizeSku(variantSku, entry.label, takenSizeSkus),
+        ]),
+      );
 
       const variant = await tx.productVariant.create({
         data: {
           productGroupId: group.id,
-          sku: v.sku?.trim() || generateSku(),
+          sku: variantSku,
           name: variantName,
           variantType: v.variantType || null,
           variantValue: v.variantValue || null,
@@ -587,6 +604,7 @@ export const createProduct = async (
         await tx.variantSizeInventory.createMany({
           data: stock.sizes.map((entry) => ({
             productVariantId: variant.id,
+            sku: sizeSkus.get(entry.label) as string,
             chartId: resolvedSizeConfig?.chartId ?? null,
             sizeLabel: entry.label,
             quantity: entry.quantity,
@@ -668,6 +686,7 @@ export interface ProductListOptions {
 }
 
 export interface ProductVariantListSize {
+  sku: string;
   label: string;
   quantity: number;
   lowStockThreshold: number;
@@ -765,6 +784,11 @@ export const buildSearchWhere = (
     { name: { contains: search, mode: "insensitive" } },
     { sku: { contains: search, mode: "insensitive" } },
     {
+      sizeInventories: {
+        some: { sku: { contains: search, mode: "insensitive" } },
+      },
+    },
+    {
       productGroup: {
         title: { contains: search, mode: "insensitive" },
       },
@@ -820,6 +844,12 @@ export const getProducts = async (
       ? Prisma.sql`AND (
           strpos(lower(pv.name), lower(${search})) > 0
           OR strpos(lower(pv.sku), lower(${search})) > 0
+          OR EXISTS (
+            SELECT 1
+            FROM "VariantSizeInventory" size_search
+            WHERE size_search."productVariantId" = pv.id
+              AND strpos(lower(size_search.sku), lower(${search})) > 0
+          )
           OR strpos(lower(pg.title), lower(${search})) > 0
           OR strpos(lower(pg.brand), lower(${search})) > 0
           OR ${search} = ANY(pg.tags)
@@ -859,6 +889,7 @@ export const getProducts = async (
       sales: number | null;
       size_inventories:
         | Array<{
+            sku: string;
             sizeLabel: string;
             quantity: number;
             lowStockThreshold: number;
@@ -917,6 +948,7 @@ export const getProducts = async (
           SELECT json_agg(s ORDER BY s."sortOrder", s."sizeLabel")
           FROM (
             SELECT
+              si.sku,
               si."sizeLabel",
               si.quantity,
               si."lowStockThreshold",
@@ -1549,11 +1581,31 @@ const syncGroupSizeInventories = async (
     where: { productGroupId: groupId },
     include: { inventory: true, sizeInventories: true },
   });
+  const takenSizeSkus = await loadTakenSkus(tx, {
+    excludeVariantIds: variants.map((variant) => variant.id),
+  });
+  const existingSkusByVariant = new Map(
+    variants.map((variant) => [
+      variant.id,
+      new Map(
+        variant.sizeInventories.map((entry) => [entry.sizeLabel, entry.sku]),
+      ),
+    ]),
+  );
+  for (const variant of variants) {
+    if (variant.sku.trim()) {
+      takenSizeSkus.add(variant.sku.trim().toUpperCase());
+    }
+    for (const sku of existingSkusByVariant.get(variant.id)?.values() ?? []) {
+      takenSizeSkus.add(sku.toUpperCase());
+    }
+  }
 
   for (const variant of variants) {
     const existingSizes = new Map(
       variant.sizeInventories.map((entry) => [entry.sizeLabel, entry]),
     );
+    const existingSkus = existingSkusByVariant.get(variant.id);
     const inventory = variant.inventory;
     const nestedSizeEnabled = variantUsesNestedSizes(variant);
     if (variant.nestedSizeEnabled !== nestedSizeEnabled) {
@@ -1613,6 +1665,13 @@ const syncGroupSizeInventories = async (
         data: { variantStatus: stock.variantStatus },
       });
     }
+    const sizeSkus = new Map(
+      stock.sizes.map((entry) => [
+        entry.label,
+        existingSkus?.get(entry.label) ||
+          claimSizeSku(variant.sku, entry.label, takenSizeSkus),
+      ]),
+    );
     await tx.variantSizeInventory.deleteMany({
       where: { productVariantId: variant.id },
     });
@@ -1620,6 +1679,7 @@ const syncGroupSizeInventories = async (
       await tx.variantSizeInventory.createMany({
         data: stock.sizes.map((entry) => ({
           productVariantId: variant.id,
+          sku: sizeSkus.get(entry.label) as string,
           chartId: config.chartId,
           sizeLabel: entry.label,
           quantity: entry.quantity,
@@ -1983,6 +2043,28 @@ export const updateVariant = async (
       }
       await syncProductSizeConfigSummary(tx, existing.productGroupId);
     } else if (nestedFlagChanged || sizesChanged) {
+      const takenSizeSkus = await loadTakenSkus(tx, {
+        excludeVariantIds: [variantId],
+      });
+      takenSizeSkus.add(existing.sku.toUpperCase());
+      const existingSizeSkus = new Map(
+        existing.sizeInventories.map((entry) => [entry.sizeLabel, entry.sku]),
+      );
+      const sizeSkus = new Map(
+        stock.sizes.map((entry) => {
+          const preserved = existingSizeSkus.get(entry.label);
+          if (preserved) takenSizeSkus.add(preserved.toUpperCase());
+          return [entry.label, preserved];
+        }),
+      );
+      for (const entry of stock.sizes) {
+        if (!sizeSkus.get(entry.label)) {
+          sizeSkus.set(
+            entry.label,
+            claimSizeSku(existing.sku, entry.label, takenSizeSkus),
+          );
+        }
+      }
       await tx.variantSizeInventory.deleteMany({
         where: { productVariantId: variantId },
       });
@@ -1990,6 +2072,7 @@ export const updateVariant = async (
         await tx.variantSizeInventory.createMany({
           data: stock.sizes.map((entry) => ({
             productVariantId: variantId,
+            sku: sizeSkus.get(entry.label) as string,
             chartId: existingConfig?.chartId ?? null,
             sizeLabel: entry.label,
             quantity: entry.quantity,

@@ -191,6 +191,7 @@ export interface SearchContentVariant {
   variantType?: string | null;
   variantValue?: string | null;
   sku?: string | null;
+  sizeSkus?: Array<string | null>;
   specifications?: unknown;
 }
 
@@ -266,6 +267,9 @@ export const enrichSearchContent = (
     }
     if (variant.variantValue?.trim()) variantValueSet.add(variant.variantValue.trim());
     if (variant.sku?.trim()) skuSet.add(variant.sku.trim());
+    for (const sizeSku of variant.sizeSkus ?? []) {
+      if (sizeSku?.trim()) skuSet.add(sizeSku.trim());
+    }
     if (variant.specifications) {
       specLines.push(...flattenSpecifications(variant.specifications));
     }

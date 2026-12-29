@@ -16,6 +16,7 @@ export interface StorefrontStore {
 
 export interface StorefrontVariantSize {
   label: string;
+  sku: string;
   quantity: number;
   variantStatus: string;
   sellingPrice: number;

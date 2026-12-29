@@ -129,6 +129,7 @@ const productSearchSelect = Prisma.validator<Prisma.ProductGroupInclude>()({
       sellingPrice: true,
       variantStatus: true,
       inventory: { select: { quantity: true } },
+      sizeInventories: { select: { sku: true } },
     },
   },
 });
@@ -175,6 +176,7 @@ const mapProductSearchContext = (
       variantType: variant.variantType,
       variantValue: variant.variantValue,
       sku: variant.sku,
+      sizeSkus: variant.sizeInventories.map((entry) => entry.sku),
       specifications: variant.specifications,
     })),
   });
