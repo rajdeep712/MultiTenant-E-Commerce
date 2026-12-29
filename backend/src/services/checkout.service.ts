@@ -3,10 +3,12 @@ import { randomBytes } from "crypto";
 import { Prisma } from "../../generated/prisma/index.js";
 import prisma from "../db/prisma.js";
 import {
+  CashfreeApiError,
   createCashfreeOrder,
   getCashfreeEnvironment,
   getCashfreeOrder,
   getCashfreeOrderPayments,
+  terminateCashfreeOrder,
 } from "../integrations/cashfree/client.js";
 import type {
   CashfreeOrderResponse,
@@ -21,8 +23,6 @@ import {
   enqueueOrderAcceptanceSla,
 } from "../queues/acceptanceSla.queue.js";
 import { refreshStoreDailyStatsForOrdersSafely } from "./storeDailyStat.service.js";
-import { searchSyncQueue } from "../queues/searchSync.queue.js";
-import { refreshProductStockCaches } from "./product-cache.service.js";
 import {
   CartCacheUnavailableError,
   cartCacheItemField,
@@ -33,20 +33,24 @@ import {
   type CartScope,
 } from "./cart-cache.service.js";
 import { scheduleCartSync } from "./cartSync.service.js";
-import { deriveStockStatus } from "../utils/stockStatus.js";
+import { CHECKOUT_HOLD_MS, createStockHolds, lockCheckout, refreshCheckoutAvailability, releaseStockHolds } from "./checkout-stock.service.js";
+import { scheduleCheckoutHoldExpiry } from "../queues/checkout-stock-hold.queue.js";
+import {
+  getSimulatorRates,
+  type ShippingService,
+  type ShippingSnapshot,
+} from "../integrations/shippingSimulator.js";
 
 const CURRENCY = "INR";
-const FREE_SHIPPING_THRESHOLD_PAISE = 49900;
-const FLAT_SHIPPING_PAISE = 4900;
+const DEFAULT_UNIT_SHIPPING_WEIGHT_GRAMS = 500;
+const CHECKOUT_FINALIZATION_TIMEOUT_MS = 30_000;
+// Cashfree requires a gateway expiry greater than 15 minutes. Marketly closes
+// its payment window at 10 minutes and reconciles termination separately.
+const CASHFREE_ORDER_EXPIRY_MS = 16 * 60_000;
 const MAX_CASHFREE_VENDORS = 5;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 const toPaise = (n: number): number => Math.round(n * 100);
-
-export const shippingForSubtotal = (subtotal: number): number =>
-  subtotal > 0 && toPaise(subtotal) >= FREE_SHIPPING_THRESHOLD_PAISE
-    ? 0
-    : FLAT_SHIPPING_PAISE / 100;
 
 /**
  * Splits an integer paise amount proportionally across weights using the
@@ -103,22 +107,29 @@ export interface CheckoutCouponSelection {
   code: string;
 }
 
+export interface CheckoutShippingSelection {
+  storeId: string;
+  service: ShippingService;
+  expectedAmountPaise: number;
+}
+
 interface CheckoutCreationInput {
   userId: string;
   addressId: string;
   idempotencyKey?: string;
   storeId?: string;
   coupons?: CheckoutCouponSelection[];
+  shippingSelections?: CheckoutShippingSelection[];
 }
 
 const checkoutVariantInclude =
   Prisma.validator<Prisma.ProductVariantInclude>()({
-    inventory: { select: { quantity: true } },
+    inventory: { select: { availableQuantity: true } },
     sizeInventories: {
       select: {
         sku: true,
         sizeLabel: true,
-        quantity: true,
+        availableQuantity: true,
         lowStockThreshold: true,
         variantStatus: true,
         sellingPrice: true,
@@ -140,6 +151,7 @@ const checkoutVariantInclude =
                   select: {
                     cashfreeVendorId: true,
                     cashfreeVendorStatus: true,
+                    businessAddress: true,
                   },
                 },
               },
@@ -241,6 +253,7 @@ export interface CheckoutSummary {
   status: string;
   origin: string;
   cashfreeOrderId: string | null;
+  cashfreePaymentReference: string | null;
   paymentSessionId: string | null;
   cashfreeEnv: string | null;
   subtotal: number;
@@ -251,6 +264,7 @@ export interface CheckoutSummary {
   currency: string;
   paidAt: string | null;
   expiresAt: string | null;
+  cancelRequestedAt: string | null;
   stores: CheckoutStoreSummary[];
   orders: {
     orderNumber: string;
@@ -277,6 +291,7 @@ const serializeCheckout = (checkout: {
   currency: string;
   paidAt: Date | null;
   expiresAt: Date | null;
+  cancelRequestedAt: Date | null;
   stores: {
     storeId: string;
     storeName: string;
@@ -293,6 +308,7 @@ const serializeCheckout = (checkout: {
     storeId: string;
     status: string;
     paymentStatus: string;
+    paymentReference: string | null;
     totalAmount: unknown;
     store: { name: string };
   }[];
@@ -301,7 +317,11 @@ const serializeCheckout = (checkout: {
   status: checkout.status,
   origin: checkout.origin,
   cashfreeOrderId: checkout.cashfreeOrderId,
-  paymentSessionId: checkout.paymentSessionId,
+  cashfreePaymentReference: checkout.status === "PAID"
+    ? checkout.orders.find((order) => order.paymentStatus === "PAID" && order.paymentReference)?.paymentReference ?? null
+    : null,
+  paymentSessionId: checkout.status === "PENDING" && !checkout.cancelRequestedAt &&
+    (!checkout.expiresAt || checkout.expiresAt.getTime() > Date.now()) ? checkout.paymentSessionId : null,
   cashfreeEnv: checkout.cashfreeEnv,
   subtotal: round2(Number(checkout.subtotal)),
   shippingAmount: round2(Number(checkout.shippingAmount)),
@@ -311,6 +331,7 @@ const serializeCheckout = (checkout: {
   currency: checkout.currency,
   paidAt: checkout.paidAt?.toISOString() ?? null,
   expiresAt: checkout.expiresAt?.toISOString() ?? null,
+  cancelRequestedAt: checkout.cancelRequestedAt?.toISOString() ?? null,
   stores: checkout.stores.map((store) => ({
     storeId: store.storeId,
     storeName: store.storeName,
@@ -506,7 +527,7 @@ const assertCheckoutItemsAvailable = (items: CheckoutSourceItem[]) => {
 
       const stock = Math.max(
         0,
-        Math.min(sizeEntry.quantity, variant.inventory?.quantity ?? 0),
+        Math.min(sizeEntry.availableQuantity, variant.inventory?.availableQuantity ?? 0),
       );
       if (sizeEntry.variantStatus === "OUT_OF_STOCK" || stock < item.quantity) {
         throw new AppError(
@@ -524,7 +545,7 @@ const assertCheckoutItemsAvailable = (items: CheckoutSourceItem[]) => {
         );
       }
 
-      const stock = Math.max(0, variant.inventory?.quantity ?? 0);
+      const stock = Math.max(0, variant.inventory?.availableQuantity ?? 0);
       if (variant.variantStatus === "OUT_OF_STOCK" || stock < item.quantity) {
         throw new AppError(
           `Only ${stock} unit(s) of ${variant.productGroup.title} are available.`,
@@ -550,7 +571,7 @@ const assertCheckoutItemsAvailable = (items: CheckoutSourceItem[]) => {
     if (required.variant.sizeInventories.length === 0) continue;
     const parentStock = Math.max(
       0,
-      required.variant.inventory?.quantity ?? 0,
+      required.variant.inventory?.availableQuantity ?? 0,
     );
     if (parentStock < required.quantity) {
       throw new AppError(
@@ -615,6 +636,50 @@ const groupCheckoutItems = (
 
   return [...groups.values()];
 };
+
+async function quoteStoreDelivery(group: CheckoutStoreGroup, destinationPin: string) {
+  const address = group.store.owner.sellerApplication?.businessAddress;
+  const rawPin = address && typeof address === "object" && !Array.isArray(address)
+    ? address.pinCode ?? address.pincode
+    : null;
+  const originPin = String(rawPin ?? "").trim();
+  if (!/^[1-8]\d{5}$/.test(originPin)) {
+    throw new AppError(`${group.store.name} is missing a valid pickup pincode.`, "SHIPPING_PICKUP_REQUIRED", 422);
+  }
+  let weightGrams = 0;
+  for (const item of group.items) {
+    const recordedGrams = Math.round(Number(item.variant.productGroup.shippingWeight) * 1000);
+    const unitGrams = Number.isSafeInteger(recordedGrams) && recordedGrams > 0
+      ? recordedGrams
+      : DEFAULT_UNIT_SHIPPING_WEIGHT_GRAMS;
+    weightGrams += unitGrams * item.quantity;
+  }
+  if (weightGrams > 30_000) {
+    throw new AppError(`The parcel from ${group.store.name} exceeds 30 kg. Reduce the quantity to continue.`, "SHIPPING_WEIGHT_LIMIT", 422);
+  }
+  const parcel = { originPin, destinationPin, weightGrams };
+  return { ...parcel, ...await getSimulatorRates(parcel) };
+}
+
+export async function getCheckoutShipping(userId: string, addressId: string, storeId?: string) {
+  const [address, items] = await Promise.all([
+    prisma.address.findFirst({ where: { id: addressId, userId }, select: { pincode: true } }),
+    loadCheckoutSourceItems(userId, storeId),
+  ]);
+  if (!address) throw new AppError("Select a valid delivery address.", "ADDRESS_NOT_FOUND", 400);
+  assertCheckoutItemsAvailable(items);
+  return Promise.all(groupCheckoutItems(items).map(async (group) => {
+    const store = { storeId: group.store.id, subtotal: round2(group.subtotal) };
+    try {
+      const quote = await quoteStoreDelivery(group, address.pincode);
+      return { ...store, rates: quote.rates, chargeableGrams: quote.chargeableGrams,
+        error: quote.rates.length ? null : quote.unavailableServices[0]?.message || "Delivery is unavailable." };
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return { ...store, rates: [], chargeableGrams: null, error: error.message };
+    }
+  }));
+}
 
 const checkoutCouponInclude = Prisma.validator<Prisma.CouponInclude>()({
   categories: { select: { categoryId: true } },
@@ -834,11 +899,23 @@ export const createCheckout = async ({
   idempotencyKey,
   storeId,
   coupons = [],
+  shippingSelections,
 }: CheckoutCreationInput): Promise<CheckoutSummary> => {
   const assertCheckoutIntent = (existing: {
     origin: string;
-    stores: { storeId: string }[];
+    addressSnapshot: Prisma.JsonValue;
+    stores: { storeId: string; shippingQuote: Prisma.JsonValue }[];
   }) => {
+    const address = existing.addressSnapshot;
+    if (!address || typeof address !== "object" || Array.isArray(address) || address.id !== addressId ||
+        (shippingSelections && (shippingSelections.length !== existing.stores.length ||
+          shippingSelections.some((selection) => {
+            const quote = existing.stores.find((store) => store.storeId === selection.storeId)?.shippingQuote;
+            return !quote || typeof quote !== "object" || Array.isArray(quote) ||
+              quote.service !== selection.service || quote.amountPaise !== selection.expectedAmountPaise;
+          })))) {
+      throw new AppError("Your delivery selection changed. Review checkout and try again.", "SHIPPING_RATE_CHANGED", 409);
+    }
     if (storeId) {
       if (
         existing.origin !== "TENANT" ||
@@ -869,7 +946,8 @@ export const createCheckout = async ({
       select: {
         id: true,
         origin: true,
-        stores: { select: { storeId: true } },
+        addressSnapshot: true,
+        stores: { select: { storeId: true, shippingQuote: true } },
       },
     });
     if (existing) {
@@ -901,15 +979,14 @@ export const createCheckout = async ({
   const scopedItems = await loadCheckoutSourceItems(userId, storeId);
   assertCheckoutItemsAvailable(scopedItems);
 
-  const subtotal = scopedItems.reduce(
-    (sum, item) =>
-      sum + checkoutItemPrices(item).sellingPrice * item.quantity,
-    0,
-  );
-  const shipping = shippingForSubtotal(subtotal);
   const tax = 0;
 
   const groupList = groupCheckoutItems(scopedItems);
+  const selectedByStore = new Map(shippingSelections?.map((selection) => [selection.storeId, selection]));
+  if (shippingSelections && (selectedByStore.size !== groupList.length ||
+      groupList.some((group) => !selectedByStore.has(group.store.id)))) {
+    throw new AppError("Your cart changed. Review the latest delivery options.", "SHIPPING_RATE_CHANGED", 409);
+  }
 
   if (coupons.length > 0) {
     const availableCoupons = await findAvailableCheckoutCoupons(
@@ -922,10 +999,27 @@ export const createCheckout = async ({
   const storeSubtotalsPaise = groupList.map((group) =>
     toPaise(group.subtotal),
   );
-  const shippingAllocations = allocateProportionally(
-    toPaise(shipping),
-    storeSubtotalsPaise,
-  );
+  const subtotalPaise = storeSubtotalsPaise.reduce((sum, value) => sum + value, 0);
+  const subtotal = subtotalPaise / 100;
+  const shippingSnapshots: ShippingSnapshot[] = await Promise.all(groupList.map(async (group) => {
+    const { rates, unavailableServices, ...parcel } = await quoteStoreDelivery(group, address.pincode);
+    const selection = selectedByStore.get(group.store.id);
+    const chosen = selection
+      ? rates.find((rate) => rate.service === selection.service)
+      : rates.find((rate) => rate.service === "standard") ?? rates[0];
+    if (!chosen || (selection && chosen.amountPaise !== selection.expectedAmountPaise)) {
+      const unavailable = unavailableServices.find(({ service }) => service === (selection?.service ?? "standard"));
+      throw new AppError(
+        unavailable?.message ?? `Delivery rates changed for ${group.store.name}. Review your options before paying.`,
+        "SHIPPING_RATE_CHANGED",
+        409,
+      );
+    }
+    return { ...parcel, ...chosen };
+  }));
+  const shippingAllocations = shippingSnapshots.map(({ amountPaise }) => amountPaise);
+  const shippingTotalPaise = shippingAllocations.reduce((sum, amount) => sum + amount, 0);
+  const shipping = shippingTotalPaise / 100;
   const storeDiscountsPaise = groupList.map((group) =>
     toPaise(group.discountAmount),
   );
@@ -934,7 +1028,7 @@ export const createCheckout = async ({
     0,
   );
   const totalPaise =
-    toPaise(subtotal) + toPaise(shipping) + toPaise(tax) - totalDiscountPaise;
+    subtotalPaise + shippingTotalPaise + toPaise(tax) - totalDiscountPaise;
   const total = round2(totalPaise / 100);
 
   if (totalPaise <= 0) {
@@ -946,6 +1040,8 @@ export const createCheckout = async ({
   }
 
   const checkoutId = `co_${randomBytes(12).toString("hex")}`;
+  const expiresAt = new Date(Date.now() + CHECKOUT_HOLD_MS);
+  const cashfreeOrderId = `chk_${checkoutId.slice(3)}`;
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -973,10 +1069,20 @@ export const createCheckout = async ({
             pincode: address.pincode,
             country: address.country,
           },
-          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+          expiresAt,
+          holdCheckAfter: expiresAt,
+          cashfreeOrderId,
+          cashfreeEnv: currentCashfreeEnv(),
         },
       });
 
+      await createStockHolds(tx, checkoutId, groupList.flatMap((group) =>
+        group.items.map((item) => ({
+          storeId: group.store.id,
+          productVariantId: item.variantId,
+          sizeLabel: normalizeSizeLabel(item.sizeLabel),
+          quantity: item.quantity,
+        }))));
       for (let index = 0; index < groupList.length; index += 1) {
         const group = groupList[index];
         const shippingPaise = shippingAllocations[index] ?? 0;
@@ -994,6 +1100,7 @@ export const createCheckout = async ({
             storeSlug: group.store.slug,
             subtotal: round2(group.subtotal),
             shippingAllocation: round2(shippingPaise / 100),
+            shippingQuote: { ...shippingSnapshots[index] },
             taxAmount: 0,
             discountAmount: round2(discountPaise / 100),
             couponId: group.couponId,
@@ -1033,7 +1140,7 @@ export const createCheckout = async ({
           }),
         });
       }
-    });
+    }, { timeout: CHECKOUT_FINALIZATION_TIMEOUT_MS });
   } catch (error) {
     if (
       idempotencyKey &&
@@ -1044,8 +1151,9 @@ export const createCheckout = async ({
         select: {
           id: true,
           origin: true,
+          addressSnapshot: true,
           paymentSessionId: true,
-          stores: { select: { storeId: true } },
+          stores: { select: { storeId: true, shippingQuote: true } },
         },
       });
       if (existing?.paymentSessionId) {
@@ -1061,6 +1169,10 @@ export const createCheckout = async ({
     throw error;
   }
 
+  refreshCheckoutAvailability(checkoutId);
+  void scheduleCheckoutHoldExpiry(checkoutId, expiresAt).catch((error) =>
+    console.error("Could not schedule checkout expiry", checkoutId, error),
+  );
   const vendorTotals = new Map<string, number>();
   for (const [index, group] of groupList.entries()) {
     const vendorId = usableVendorId(group.store.owner.sellerApplication);
@@ -1080,10 +1192,7 @@ export const createCheckout = async ({
   }
 
   if (vendorTotals.size > MAX_CASHFREE_VENDORS) {
-    await prisma.checkout.update({
-      where: { id: checkoutId },
-      data: { status: "FAILED" },
-    });
+    await closeUnpaidCheckout(checkoutId, "FAILED");
     throw new AppError(
       "A single payment can be split across at most five sellers.",
       "TOO_MANY_VENDORS",
@@ -1096,10 +1205,7 @@ export const createCheckout = async ({
     0,
   );
   if (splitPaise > toPaise(total)) {
-    await prisma.checkout.update({
-      where: { id: checkoutId },
-      data: { status: "FAILED" },
-    });
+    await closeUnpaidCheckout(checkoutId, "FAILED");
     throw new AppError(
       "The seller payment split exceeds the checkout total.",
       "INVALID_PAYMENT_SPLIT",
@@ -1111,13 +1217,9 @@ export const createCheckout = async ({
     ([vendorId, paise]) => ({ vendor_id: vendorId, amount: round2(paise / 100) }),
   );
 
-  const cashfreeOrderId = `chk_${checkoutId.replace(/^co_/, "")}`;
   const customerPhone = sanitizePhone(address.phone || user.phone);
   if (customerPhone.length !== 10) {
-    await prisma.checkout.update({
-      where: { id: checkoutId },
-      data: { status: "FAILED" },
-    });
+    await closeUnpaidCheckout(checkoutId, "FAILED");
     throw new AppError(
       "A valid 10-digit phone number is required for payment.",
       "INVALID_PHONE",
@@ -1130,6 +1232,7 @@ export const createCheckout = async ({
       {
         order_id: cashfreeOrderId,
         order_amount: total,
+        order_expiry_time: new Date(Date.now() + CASHFREE_ORDER_EXPIRY_MS).toISOString(),
         order_currency: "INR",
         customer_details: {
           customer_id: userId,
@@ -1156,18 +1259,10 @@ export const createCheckout = async ({
       },
     });
   } catch (error) {
-    await prisma.checkout.update({
-      where: { id: checkoutId },
-      data: { status: "FAILED" },
-    });
-
-    throw new AppError(
-      error instanceof Error
-        ? error.message
-        : "Could not start the payment. Please try again.",
-      "PAYMENT_INIT_FAILED",
-      502,
-    );
+    console.error("Cashfree initialization needs reconciliation", checkoutId, error instanceof Error ? error.message : error);
+    if (error instanceof CashfreeApiError && error.code === "order_expiry_time_invalid") {
+      await closeUnpaidCheckout(checkoutId, "FAILED");
+    }
   }
 
   return getCheckoutSummary(userId, checkoutId);
@@ -1319,12 +1414,12 @@ export const finalizeCheckout = async (
       : new Date();
 
   const createdOrdersForStats: { storeId: string; createdAt: Date }[] = [];
-  const affectedGroupIds = new Set<string>();
 
   const finalizedCleanup = await prisma.$transaction<FinalizedCartCleanup | null>(async (tx) => {
+    await lockCheckout(tx, checkoutId);
     const current = await tx.checkout.findUnique({
       where: { id: checkoutId },
-      include: { stores: true, items: true, orders: true },
+      include: { stores: true, items: true, orders: true, stockHolds: { select: { status: true }, take: 1 } },
     });
 
     if (!current) {
@@ -1339,14 +1434,6 @@ export const finalizeCheckout = async (
     // computed by the backend at checkout creation and never came from the
     // browser; this check catches corrupt/tampered rows as well.
     const itemsByStore = new Map<string, typeof current.items>();
-    const requiredByVariant = new Map<
-      string,
-      { quantity: number; title: string }
-    >();
-    const requiredByLine = new Map<
-      string,
-      { variantId: string; sizeLabel: string; quantity: number; title: string }
-    >();
     let itemSubtotalPaise = 0;
 
     for (const item of current.items) {
@@ -1384,29 +1471,7 @@ export const finalizeCheckout = async (
       storeItems.push(item);
       itemsByStore.set(item.checkoutStoreId, storeItems);
 
-      const required = requiredByVariant.get(item.variantId);
-      if (required) {
-        required.quantity += item.quantity;
-      } else {
-        requiredByVariant.set(item.variantId, {
-          quantity: item.quantity,
-          title: item.title,
-        });
-      }
 
-      const sizeLabel = normalizeSizeLabel(item.sizeLabel);
-      const lineKey = cartCacheItemField(item.variantId, sizeLabel);
-      const requiredLine = requiredByLine.get(lineKey);
-      if (requiredLine) {
-        requiredLine.quantity += item.quantity;
-      } else {
-        requiredByLine.set(lineKey, {
-          variantId: item.variantId,
-          sizeLabel,
-          quantity: item.quantity,
-          title: item.title,
-        });
-      }
     }
 
     let storeTotalPaise = 0;
@@ -1431,6 +1496,9 @@ export const finalizeCheckout = async (
 
       if (
         storeSubtotalPaise !== toPaise(Number(store.subtotal)) ||
+        (store.shippingQuote != null &&
+          (typeof store.shippingQuote !== "object" || Array.isArray(store.shippingQuote) ||
+           store.shippingQuote.amountPaise !== shippingPaise)) ||
         itemDiscountPaise !== discountPaise ||
         totalPaise !==
           storeSubtotalPaise + shippingPaise + taxPaise - discountPaise
@@ -1492,86 +1560,22 @@ export const finalizeCheckout = async (
       );
     }
 
-    // Stock is checked in the database before any order row is created. The
-    // conditional decrement below still protects against concurrent payments.
-    const stockVariants = await tx.productVariant.findMany({
-      where: { id: { in: [...requiredByVariant.keys()] } },
-      select: {
-        id: true,
-        inventory: { select: { quantity: true, lowStockThreshold: true } },
-        sizeInventories: {
-          select: {
-            sizeLabel: true,
-            quantity: true,
-            lowStockThreshold: true,
-            variantStatus: true,
-          },
-        },
-      },
+    if (!current.stockHolds.length) {
+      // A payment session issued before the hold migration still needs a reservation.
+      await createStockHolds(tx, checkoutId, current.stores.flatMap((store) =>
+        (itemsByStore.get(store.id) ?? []).map((item) => ({
+          storeId: store.storeId,
+          productVariantId: item.variantId!,
+          sizeLabel: normalizeSizeLabel(item.sizeLabel),
+          quantity: item.quantity,
+        }))));
+    } else if (current.stockHolds[0].status !== "HELD") {
+      throw new AppError("This payment needs reconciliation. Contact support with your checkout ID.", "STOCK_HOLD_CLOSED", 409);
+    }
+    await tx.checkoutStockHold.updateMany({
+      where: { checkoutId, status: "HELD" },
+      data: { status: "RESERVED" },
     });
-    const stockVariantsById = new Map(
-      stockVariants.map((variant) => [variant.id, variant]),
-    );
-
-    for (const line of requiredByLine.values()) {
-      const variant = stockVariantsById.get(line.variantId);
-      if (!variant) {
-        throw new AppError(
-          "Checkout contains a product that is no longer available.",
-          "CHECKOUT_ITEM_UNAVAILABLE",
-          409,
-        );
-      }
-
-      const nested = variant.sizeInventories.length > 0;
-      if (nested) {
-        if (!line.sizeLabel) {
-          throw new AppError(
-            "Checkout contains an item without a selected size.",
-            "CHECKOUT_SIZE_INVALID",
-            409,
-          );
-        }
-
-        const sizeEntry = variant.sizeInventories.find(
-          (entry) => entry.sizeLabel === line.sizeLabel,
-        );
-        if (!sizeEntry) {
-          throw new AppError(
-            "Checkout contains a size that is no longer available.",
-            "CHECKOUT_SIZE_INVALID",
-            409,
-          );
-        }
-
-        const available = Math.max(0, sizeEntry.quantity);
-        if (line.quantity > available) {
-          throw new AppError(
-            `Only ${available} unit(s) of ${line.title} (${line.sizeLabel}) are available.`,
-            "INSUFFICIENT_STOCK",
-            409,
-          );
-        }
-      } else if (line.sizeLabel) {
-        throw new AppError(
-          "Checkout contains an invalid size selection.",
-          "CHECKOUT_SIZE_INVALID",
-          409,
-        );
-      }
-    }
-
-    for (const [variantId, required] of requiredByVariant) {
-      const variant = stockVariantsById.get(variantId);
-      const available = Math.max(0, variant?.inventory?.quantity ?? 0);
-      if (required.quantity > available) {
-        throw new AppError(
-          `Only ${available} unit(s) of ${required.title} are available.`,
-          "INSUFFICIENT_STOCK",
-          409,
-        );
-      }
-    }
 
     for (let index = 0; index < current.stores.length; index += 1) {
       const store = current.stores[index];
@@ -1592,6 +1596,9 @@ export const finalizeCheckout = async (
           subtotal: store.subtotal,
           taxAmount: store.taxAmount,
           shippingAmount: store.shippingAllocation,
+          ...(store.shippingQuote != null
+            ? { shippingQuote: store.shippingQuote as Prisma.InputJsonValue }
+            : {}),
           discountAmount: store.discountAmount,
           couponCode: store.couponCode,
           platformFeeAmount: 0,
@@ -1706,92 +1713,6 @@ export const finalizeCheckout = async (
       await createOrderNotification(tx, store.storeId, order.id);
     }
 
-    // Orders exist at this point; deduct stock once per selected size and once
-    // from the parent aggregate for the variant.
-    for (const line of requiredByLine.values()) {
-      const variant = stockVariantsById.get(line.variantId);
-      if (!variant || variant.sizeInventories.length === 0) continue;
-
-      const updated = await tx.variantSizeInventory.updateMany({
-        where: {
-          productVariantId: line.variantId,
-          sizeLabel: line.sizeLabel,
-          quantity: { gte: line.quantity },
-        },
-        data: { quantity: { decrement: line.quantity } },
-      });
-
-      if (updated.count === 0) {
-        throw new AppError(
-          "Stock changed while completing your payment. Contact support.",
-          "INVENTORY_CONFLICT",
-          409,
-        );
-      }
-
-      const sizeInventory = await tx.variantSizeInventory.findUnique({
-        where: {
-          productVariantId_sizeLabel: {
-            productVariantId: line.variantId,
-            sizeLabel: line.sizeLabel,
-          },
-        },
-        select: { quantity: true, lowStockThreshold: true },
-      });
-
-      if (sizeInventory) {
-        await tx.variantSizeInventory.update({
-          where: {
-            productVariantId_sizeLabel: {
-              productVariantId: line.variantId,
-              sizeLabel: line.sizeLabel,
-            },
-          },
-          data: {
-            variantStatus: deriveStockStatus(
-              sizeInventory.quantity,
-              sizeInventory.lowStockThreshold,
-            ),
-          },
-        });
-      }
-    }
-
-    for (const [variantId, required] of requiredByVariant) {
-      const updated = await tx.inventory.updateMany({
-        where: {
-          productVariantId: variantId,
-          quantity: { gte: required.quantity },
-        },
-        data: { quantity: { decrement: required.quantity } },
-      });
-
-      if (updated.count === 0) {
-        throw new AppError(
-          "Stock changed while completing your payment. Contact support.",
-          "INVENTORY_CONFLICT",
-          409,
-        );
-      }
-
-      const inventory = await tx.inventory.findUnique({
-        where: { productVariantId: variantId },
-        select: { quantity: true, lowStockThreshold: true },
-      });
-
-      if (inventory) {
-        await tx.productVariant.update({
-          where: { id: variantId },
-          data: {
-            variantStatus: deriveStockStatus(
-              inventory.quantity,
-              inventory.lowStockThreshold,
-            ),
-          },
-        });
-      }
-    }
-
     if (payment?.cf_payment_id) {
       await tx.payment.upsert({
         where: { cfPaymentId: String(payment.cf_payment_id) },
@@ -1827,9 +1748,6 @@ export const finalizeCheckout = async (
       });
     }
 
-    const variantIds = current.items
-      .map((item) => item.variantId)
-      .filter((variantId): variantId is string => Boolean(variantId));
     const cartItemsToRemove: FinalizedCartItem[] = [];
     const seenCartLines = new Set<string>();
     for (const item of current.items) {
@@ -1839,17 +1757,6 @@ export const finalizeCheckout = async (
       if (seenCartLines.has(lineKey)) continue;
       seenCartLines.add(lineKey);
       cartItemsToRemove.push({ variantId: item.variantId, sizeLabel });
-    }
-
-    const variantGroups = await tx.productVariant.findMany({
-      where: { id: { in: variantIds } },
-      select: {
-        productGroupId: true,
-        productGroup: { select: { storeId: true } },
-      },
-    });
-    for (const variant of variantGroups) {
-      affectedGroupIds.add(variant.productGroupId);
     }
 
     const cartLineWhere = cartItemsToRemove.map((item) => ({
@@ -1880,7 +1787,7 @@ export const finalizeCheckout = async (
 
     await tx.checkout.update({
       where: { id: current.id },
-      data: { status: "PAID", paidAt },
+      data: { status: "PAID", paidAt, holdCheckAfter: null },
     });
 
     return {
@@ -1889,9 +1796,10 @@ export const finalizeCheckout = async (
       storeIds: current.stores.map((store) => store.storeId),
       items: cartItemsToRemove,
     };
-  });
+  }, { timeout: CHECKOUT_FINALIZATION_TIMEOUT_MS });
 
   if (finalizedCleanup) {
+    refreshCheckoutAvailability(checkoutId);
     await cleanupFinalizedCarts(finalizedCleanup);
   }
 
@@ -1923,19 +1831,6 @@ export const finalizeCheckout = async (
 
   await refreshStoreDailyStatsForOrdersSafely(createdOrdersForStats);
 
-  const groupIds = [...affectedGroupIds];
-  if (groupIds.length > 0) {
-    void searchSyncQueue
-      .add("REFRESH_AFTER_ORDER", {
-        type: "REFRESH_AFTER_ORDER",
-        groupIds,
-      })
-      .catch((error) => {
-        console.error("Failed to enqueue post-order cache refresh:", error);
-        void refreshProductStockCaches(groupIds).catch(() => undefined);
-      });
-  }
-
   return getCheckoutSummary(existing.buyerId, checkoutId);
 };
 
@@ -1954,6 +1849,119 @@ const pickSuccessfulPayment = (
   })[0];
 };
 
+async function closeUnpaidCheckout(checkoutId: string, status: "FAILED" | "EXPIRED" | "CANCELLED") {
+  const closed = await prisma.$transaction(async (tx) => {
+    await lockCheckout(tx, checkoutId);
+    const changed = await tx.checkout.updateMany({
+      where: { id: checkoutId, status: "PENDING" },
+      data: { status, holdCheckAfter: null },
+    });
+    if (changed.count) await releaseStockHolds(tx, checkoutId, "HELD");
+    return changed.count > 0;
+  }, { timeout: CHECKOUT_FINALIZATION_TIMEOUT_MS });
+  if (closed) refreshCheckoutAvailability(checkoutId);
+}
+
+async function reconcileCheckoutPayment(checkout: {
+  id: string;
+  status: string;
+  cashfreeEnv: string | null;
+  cashfreeOrderId: string | null;
+  paymentSessionId: string | null;
+  cancelRequestedAt: Date | null;
+  expiresAt: Date | null;
+}) {
+  if (checkout.status !== "PENDING") return;
+  if (checkout.cashfreeEnv && checkout.cashfreeEnv !== currentCashfreeEnv()) {
+    throw new AppError("This checkout belongs to a different payment environment.", "PAYMENT_ENV_MISMATCH", 409);
+  }
+  const expired = checkout.expiresAt !== null && checkout.expiresAt.getTime() <= Date.now();
+  if (!checkout.cashfreeOrderId) {
+    if (expired) await closeUnpaidCheckout(checkout.id, "EXPIRED");
+    return;
+  }
+  let order;
+  try {
+    order = await getCashfreeOrder(checkout.cashfreeOrderId);
+  } catch (error) {
+    if (error instanceof CashfreeApiError && error.status === 404 && !checkout.paymentSessionId) {
+      // A create request may still be in flight. Give the gateway time to settle.
+      if (expired && checkout.expiresAt!.getTime() + 60_000 <= Date.now()) {
+        await closeUnpaidCheckout(checkout.id, checkout.cancelRequestedAt ? "CANCELLED" : "EXPIRED");
+      }
+      return;
+    }
+    throw error;
+  }
+  if (order.order_status === "ACTIVE" && (checkout.cancelRequestedAt || expired)) {
+    try {
+      order = await terminateCashfreeOrder(checkout.cashfreeOrderId);
+    } catch (error) {
+      if (!(error instanceof CashfreeApiError) || error.retryable) throw error;
+      // The order may have become paid or expired between fetch and termination.
+      order = await getCashfreeOrder(checkout.cashfreeOrderId);
+    }
+  }
+  if (order.order_status === "ACTIVE" && order.payment_session_id && !checkout.paymentSessionId && !expired) {
+    await prisma.checkout.updateMany({
+      where: { id: checkout.id, status: "PENDING", cancelRequestedAt: null, paymentSessionId: null },
+      data: { paymentSessionId: order.payment_session_id },
+    });
+  }
+  if (order.order_status === "PAID") {
+    const payments = await getCashfreeOrderPayments(checkout.cashfreeOrderId).catch(() => []);
+    await finalizeCheckout(checkout.id, { payment: pickSuccessfulPayment(payments), cashfreeOrder: order });
+  } else if (order.order_status === "TERMINATED") {
+    await closeUnpaidCheckout(checkout.id, checkout.cancelRequestedAt ? "CANCELLED" : "EXPIRED");
+  } else if (order.order_status === "EXPIRED") {
+    // Cashfree can still authorise a payment attempt started before expiry.
+    const attempts = await getCashfreeOrderPayments(checkout.cashfreeOrderId);
+    const closedStatuses = new Set(["FAILED", "USER_DROPPED", "VOID", "CANCELLED"]);
+    if (attempts.every((attempt) => closedStatuses.has(attempt.payment_status ?? ""))) {
+      await closeUnpaidCheckout(checkout.id, checkout.cancelRequestedAt ? "CANCELLED" : "EXPIRED");
+    }
+  }
+}
+
+export async function cancelCheckoutPayment(userId: string, checkoutId: string) {
+  const now = new Date();
+  const changed = await prisma.checkout.updateMany({
+    where: { id: checkoutId, buyerId: userId, status: "PENDING", cancelRequestedAt: null },
+    data: { cancelRequestedAt: now, holdCheckAfter: now },
+  });
+  const checkout = await prisma.checkout.findFirst({ where: { id: checkoutId, buyerId: userId } });
+  if (!checkout) throw new AppError("Checkout not found.", "CHECKOUT_NOT_FOUND", 404);
+  if (changed.count && checkout.status === "PENDING") {
+    try {
+      await reconcileCheckoutPayment(checkout);
+    } catch (error) {
+      console.error("Checkout cancellation pending reconciliation", checkout.id, error instanceof Error ? error.message : error);
+    }
+  }
+  return getCheckoutSummary(userId, checkoutId);
+}
+
+export async function sweepCheckoutHolds() {
+  const now = new Date();
+  const due = await prisma.checkout.findMany({
+    where: { status: "PENDING", cashfreeEnv: currentCashfreeEnv(), holdCheckAfter: { lte: now } },
+    orderBy: { holdCheckAfter: "asc" },
+    take: 25,
+  });
+  for (const checkout of due) {
+    const claim = await prisma.checkout.updateMany({
+      where: { id: checkout.id, status: "PENDING", holdCheckAfter: { lte: now } },
+      data: { holdCheckAfter: new Date(Date.now() + 60_000) },
+    });
+    if (!claim.count) continue;
+    try {
+      await reconcileCheckoutPayment(checkout);
+    } catch (error) {
+      console.error("Checkout hold reconciliation will retry", checkout.id, error instanceof Error ? error.message : error);
+    }
+  }
+}
+
 /**
  * Server-side verification used by the return page. Cashfree is authoritative;
  * the browser's query string is never trusted.
@@ -1970,53 +1978,19 @@ export const verifyCheckout = async (
     throw new AppError("Checkout not found.", "CHECKOUT_NOT_FOUND", 404);
   }
 
-  if (checkout.status === "PAID") {
-    return getCheckoutSummary(userId, checkout.id);
-  }
-
-  if (checkout.cashfreeEnv && checkout.cashfreeEnv !== currentCashfreeEnv()) {
-    throw new AppError(
-      "This checkout belongs to a different payment environment.",
-      "PAYMENT_ENV_MISMATCH",
-      409,
-    );
-  }
-
-  if (!checkout.cashfreeOrderId) {
-    throw new AppError(
-      "This checkout has no payment reference.",
-      "PAYMENT_NOT_INITIALIZED",
-      409,
-    );
-  }
-
-  const cashfreeOrder = await getCashfreeOrder(checkout.cashfreeOrderId);
-
-  if (cashfreeOrder.order_status === "PAID") {
-    let payment: CashfreePaymentEntity | null = null;
-    try {
-      const payments = await getCashfreeOrderPayments(checkout.cashfreeOrderId);
-      payment = pickSuccessfulPayment(payments);
-    } catch {
-      payment = null;
+  if (
+    (checkout.status === "FAILED" || checkout.status === "EXPIRED") &&
+    !checkout.holdCheckAfter && checkout.cashfreeOrderId &&
+    (!checkout.cashfreeEnv || checkout.cashfreeEnv === currentCashfreeEnv()) &&
+    !(await prisma.checkoutStockHold.findFirst({ where: { checkoutId: checkout.id }, select: { checkoutId: true } }))
+  ) {
+    const order = await getCashfreeOrder(checkout.cashfreeOrderId);
+    if (order.order_status === "PAID") {
+      const payments = await getCashfreeOrderPayments(checkout.cashfreeOrderId).catch(() => []);
+      return finalizeCheckout(checkout.id, { payment: pickSuccessfulPayment(payments), cashfreeOrder: order });
     }
-
-    return finalizeCheckout(checkout.id, { payment, cashfreeOrder });
+  } else {
+    await reconcileCheckoutPayment(checkout);
   }
-
-  const expiredLocally =
-    checkout.status === "PENDING" &&
-    checkout.expiresAt instanceof Date &&
-    checkout.expiresAt.getTime() <= Date.now();
-
-  if (cashfreeOrder.order_status === "EXPIRED" || expiredLocally) {
-    if (checkout.status !== "EXPIRED") {
-      await prisma.checkout.update({
-        where: { id: checkout.id },
-        data: { status: "EXPIRED" },
-      });
-    }
-  }
-
   return getCheckoutSummary(userId, checkout.id);
 };

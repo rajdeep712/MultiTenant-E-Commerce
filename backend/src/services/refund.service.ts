@@ -18,6 +18,7 @@ import {
 } from "./notification.service.js";
 import { refreshStoreDailyStatSafely } from "./storeDailyStat.service.js";
 import { queueStoreRatingRecompute } from "./storeRating.service.js";
+import { refreshCheckoutAvailability, releaseStockHolds } from "./checkout-stock.service.js";
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -486,6 +487,9 @@ export const initiateOrderRefund = async (
       });
 
       const byBuyer = Boolean(options.buyerId);
+      if (kind === "CANCELLATION" && order.checkoutId) {
+        await releaseStockHolds(tx, order.checkoutId, "RESERVED", order.storeId);
+      }
 
       if (order.settlement) {
         await tx.settlement.update({
@@ -528,6 +532,7 @@ export const initiateOrderRefund = async (
 
   await refreshStoreDailyStatSafely(order.storeId, order.createdAt);
   if (kind === "CANCELLATION") {
+    if (order.checkoutId) refreshCheckoutAvailability(order.checkoutId, order.storeId);
     queueStoreRatingRecompute(
       order.storeId,
       cancellationSource === "AUTO_ACCEPTANCE_SLA"

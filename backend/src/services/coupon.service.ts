@@ -31,7 +31,7 @@ const couponInclude = {
           variantValue: true,
           sellingPrice: true,
           productGroup: { select: { id: true, title: true, slug: true } },
-          inventory: { select: { quantity: true } },
+          inventory: { select: { availableQuantity: true } },
           images: {
             select: { url: true },
             orderBy: { isCover: "desc" },
@@ -225,7 +225,7 @@ const targetVariants = (coupon: CouponWithTargets): CouponTargetVariant[] =>
     sku: variant.sku,
     variantValue: variant.variantValue,
     price: Number(variant.sellingPrice),
-    stock: variant.inventory?.quantity ?? 0,
+    stock: variant.inventory?.availableQuantity ?? 0,
     image: variant.images[0]?.url ?? null,
     productGroupId: variant.productGroup.id,
     productTitle: variant.productGroup.title,
@@ -388,7 +388,7 @@ export const getCoupons = async (
             'sku', v.sku,
             'variantValue', v."variantValue",
             'price', v."sellingPrice",
-            'stock', COALESCE(inv.quantity, 0),
+            'stock', COALESCE(inv."availableQuantity", 0),
             'image', (
               SELECT img.url
               FROM "ProductImage" img
@@ -548,7 +548,7 @@ export const searchCouponVariants = async (
       variantValue: true,
       sellingPrice: true,
       productGroup: { select: { id: true, title: true, slug: true } },
-      inventory: { select: { quantity: true } },
+      inventory: { select: { availableQuantity: true } },
       images: {
         select: { url: true },
         orderBy: { isCover: "desc" },
@@ -564,7 +564,7 @@ export const searchCouponVariants = async (
     sku: variant.sku,
     variantValue: variant.variantValue,
     price: Number(variant.sellingPrice),
-    stock: variant.inventory?.quantity ?? 0,
+    stock: variant.inventory?.availableQuantity ?? 0,
     image: variant.images[0]?.url ?? null,
     productGroupId: variant.productGroup.id,
     productTitle: variant.productGroup.title,

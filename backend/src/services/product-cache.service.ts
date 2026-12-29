@@ -12,7 +12,7 @@ import {
   loadMarketplaceGroupDtoById,
 } from "./marketplace.service.js";
 import { revalidateCatalogTags } from "./revalidate.service.js";
-import { syncProductLexicalToSearch } from "./search-sync.service.js";
+import { syncProductLexicalToSearch, syncProductStockFlags } from "./search-sync.service.js";
 import { scheduleSearchSync } from "./search/searchTask.service.js";
 import { invalidateVariantMetadataForGroups } from "./cart-cache.service.js";
 
@@ -286,8 +286,11 @@ export const refreshProductStockCaches = async (
   const uniqueIds = [...new Set(groupIds.filter(Boolean))];
   if (uniqueIds.length === 0) return;
 
-  const contexts = await loadProductCacheContexts(uniqueIds);
-  await finalizeProductBatch(contexts, uniqueIds);
+  const [contexts, missing] = await Promise.all([
+    loadProductCacheContexts(uniqueIds),
+    syncProductStockFlags(uniqueIds),
+  ]);
+  await finalizeProductBatch(contexts, missing);
 };
 
 export const syncOwnerStoresVerification = async (

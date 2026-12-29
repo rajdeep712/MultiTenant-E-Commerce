@@ -227,10 +227,10 @@ export const getCategoryOverview = async (
           COUNT(pv.id) FILTER (WHERE pv.status = 'ARCHIVED')::int AS "archivedCount",
           COALESCE(SUM(i.quantity), 0)::int AS "totalStock",
           COUNT(pv.id) FILTER (
-            WHERE COALESCE(i.quantity, 0) > 0
-              AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+            WHERE COALESCE(i."availableQuantity", 0) > 0
+              AND COALESCE(i."availableQuantity", 0) <= COALESCE(i."lowStockThreshold", 5)
           )::int AS "lowStockCount",
-          COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStockCount",
+          COUNT(pv.id) FILTER (WHERE COALESCE(i."availableQuantity", 0) <= 0)::int AS "outOfStockCount",
           COALESCE((
             SELECT SUM(oi.quantity)
             FROM "OrderItem" oi
@@ -268,10 +268,10 @@ export const getCategoryOverview = async (
         COUNT(DISTINCT pg.id)::int AS "products",
         COALESCE(SUM(i.quantity), 0)::int AS "units",
         COUNT(pv.id) FILTER (
-          WHERE COALESCE(i.quantity, 0) > 0
-            AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+          WHERE COALESCE(i."availableQuantity", 0) > 0
+            AND COALESCE(i."availableQuantity", 0) <= COALESCE(i."lowStockThreshold", 5)
         )::int AS "lowStock",
-        COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStock"
+        COUNT(pv.id) FILTER (WHERE COALESCE(i."availableQuantity", 0) <= 0)::int AS "outOfStock"
       FROM "ProductGroup" pg
       JOIN "Category" c ON c.id = pg."categoryId"
       LEFT JOIN "ProductVariant" pv ON pv."productGroupId" = pg.id
@@ -353,10 +353,10 @@ export const getBrandOverview = async (
           COUNT(DISTINCT pg."categoryId")::int AS "categoryCount",
           COALESCE(SUM(i.quantity), 0)::int AS "totalStock",
           COUNT(pv.id) FILTER (
-            WHERE COALESCE(i.quantity, 0) > 0
-              AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+            WHERE COALESCE(i."availableQuantity", 0) > 0
+              AND COALESCE(i."availableQuantity", 0) <= COALESCE(i."lowStockThreshold", 5)
           )::int AS "lowStockCount",
-          COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStockCount",
+          COUNT(pv.id) FILTER (WHERE COALESCE(i."availableQuantity", 0) <= 0)::int AS "outOfStockCount",
           COALESCE((
             SELECT SUM(oi.quantity)
             FROM "OrderItem" oi
@@ -392,10 +392,10 @@ export const getBrandOverview = async (
         COUNT(DISTINCT pg.id)::int AS "products",
         COALESCE(SUM(i.quantity), 0)::int AS "units",
         COUNT(pv.id) FILTER (
-          WHERE COALESCE(i.quantity, 0) > 0
-            AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+          WHERE COALESCE(i."availableQuantity", 0) > 0
+            AND COALESCE(i."availableQuantity", 0) <= COALESCE(i."lowStockThreshold", 5)
         )::int AS "lowStock",
-        COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStock"
+        COUNT(pv.id) FILTER (WHERE COALESCE(i."availableQuantity", 0) <= 0)::int AS "outOfStock"
       FROM "ProductGroup" pg
       LEFT JOIN "ProductVariant" pv ON pv."productGroupId" = pg.id
       LEFT JOIN "Inventory" i ON i."productVariantId" = pv.id
@@ -469,14 +469,14 @@ export const getInventoryPage = async (
   if (brand) filters.push(Prisma.sql`pg.brand = ${brand}`);
   if (stock === "in") {
     filters.push(
-      Prisma.sql`COALESCE(i.quantity, 0) > COALESCE(i."lowStockThreshold", 5)`,
+      Prisma.sql`COALESCE(i."availableQuantity", 0) > COALESCE(i."lowStockThreshold", 5)`,
     );
   } else if (stock === "low") {
     filters.push(
-      Prisma.sql`COALESCE(i.quantity, 0) > 0 AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)`,
+      Prisma.sql`COALESCE(i."availableQuantity", 0) > 0 AND COALESCE(i."availableQuantity", 0) <= COALESCE(i."lowStockThreshold", 5)`,
     );
   } else if (stock === "out") {
-    filters.push(Prisma.sql`COALESCE(i.quantity, 0) <= 0`);
+    filters.push(Prisma.sql`COALESCE(i."availableQuantity", 0) <= 0`);
   }
   const where = Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}`;
 
@@ -560,10 +560,10 @@ export const getInventoryPage = async (
         COUNT(pv.id)::int AS variants,
         COALESCE(SUM(COALESCE(i.quantity, 0)), 0)::int AS units,
         COUNT(pv.id) FILTER (
-          WHERE COALESCE(i.quantity, 0) > 0
-            AND COALESCE(i.quantity, 0) <= COALESCE(i."lowStockThreshold", 5)
+          WHERE COALESCE(i."availableQuantity", 0) > 0
+            AND COALESCE(i."availableQuantity", 0) <= COALESCE(i."lowStockThreshold", 5)
         )::int AS "lowStock",
-        COUNT(pv.id) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS "outOfStock",
+        COUNT(pv.id) FILTER (WHERE COALESCE(i."availableQuantity", 0) <= 0)::int AS "outOfStock",
         COALESCE(SUM(COALESCE(i.quantity, 0) * pv."sellingPrice"), 0)::float8 AS "stockValue"
       FROM "ProductVariant" pv
       JOIN "ProductGroup" pg ON pg.id = pv."productGroupId"

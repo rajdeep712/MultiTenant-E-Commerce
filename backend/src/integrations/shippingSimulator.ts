@@ -51,7 +51,7 @@ export async function getSimulatorRates(input: {
     throw new AppError("Delivery rates are temporarily unavailable. Please retry.", "SHIPPING_UNAVAILABLE", 503);
   }
 
-  let result: z.SafeParseReturnType<unknown, z.infer<typeof quoteSchema>>;
+  let result: ReturnType<typeof quoteSchema.safeParse>;
   try {
     const response = await fetch(new URL("/api/quotes", baseUrl), {
       method: "POST",

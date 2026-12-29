@@ -108,6 +108,21 @@ export interface OrderDetail {
   subtotal: number;
   taxAmount: number;
   shippingAmount: number;
+  shippingQuote?: {
+    service: "standard" | "express";
+    originPin: string;
+    destinationPin: string;
+    weightGrams: number;
+    chargeableGrams: number;
+    distanceKm: number;
+    amountPaise: number;
+    deliveryEstimate: { earliestAt: string; latestAt: string };
+    priceBreakdown: {
+      basePaise: number;
+      distanceSurchargePaise: number;
+      weightSurchargePaise: number;
+    };
+  } | null;
   discountAmount: number;
   couponCode: string | null;
   totalAmount: number;

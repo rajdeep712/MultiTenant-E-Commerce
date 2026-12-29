@@ -91,10 +91,7 @@ export const processWebhookEvent = async (eventId: string): Promise<void> => {
       });
 
       if (checkout) {
-        await prisma.checkout.update({
-          where: { id: checkout.id },
-          data: { status: "FAILED" },
-        });
+        // Failed or dropped attempts can be retried on the same Cashfree order.
         await prisma.webhookEvent.update({
           where: { id: event.id },
           data: { checkoutId: checkout.id },

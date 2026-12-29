@@ -658,6 +658,7 @@ export interface OrderDetail {
   subtotal: number;
   taxAmount: number;
   shippingAmount: number;
+  shippingQuote: unknown;
   discountAmount: number;
   couponCode: string | null;
   totalAmount: number;
@@ -882,6 +883,7 @@ const orderDetailSelect = {
   subtotal: true,
   taxAmount: true,
   shippingAmount: true,
+  shippingQuote: true,
   discountAmount: true,
   couponCode: true,
   totalAmount: true,
@@ -1116,6 +1118,7 @@ const serializeOrderDetail = (
   subtotal: round2(Number(order.subtotal)),
   taxAmount: round2(Number(order.taxAmount)),
   shippingAmount: round2(Number(order.shippingAmount)),
+  shippingQuote: order.shippingQuote,
   discountAmount: round2(Number(order.discountAmount)),
   couponCode: order.couponCode,
   totalAmount: round2(Number(order.totalAmount)),

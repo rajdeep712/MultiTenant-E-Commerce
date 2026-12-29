@@ -86,10 +86,10 @@ interface StoreCartItemRow {
       store: { id: string; name: string; slug: string };
     };
     images: { url: string; isCover: boolean }[];
-    inventory: { quantity: number } | null;
+    inventory: { availableQuantity: number } | null;
     sizeInventories: Array<{
       sizeLabel: string;
-      quantity: number;
+      availableQuantity: number;
       variantStatus: string;
       sellingPrice?: unknown;
       actualPrice?: unknown;
@@ -116,11 +116,11 @@ const mapStoreCart = (rows: StoreCartItemRow[]) => {
       ? Math.max(
           0,
           Math.min(
-            sizeEntry?.quantity ?? 0,
-            row.variant.inventory?.quantity ?? 0,
+            sizeEntry?.availableQuantity ?? 0,
+            row.variant.inventory?.availableQuantity ?? 0,
           ),
         )
-      : Math.max(0, row.variant.inventory?.quantity ?? 0);
+      : Math.max(0, row.variant.inventory?.availableQuantity ?? 0);
     const maxQuantity = Math.min(stock, MAX_CART_QUANTITY);
     const quantity = Math.max(
       1,
@@ -138,7 +138,7 @@ const mapStoreCart = (rows: StoreCartItemRow[]) => {
       sizeLabel: row.sizeLabel || null,
       quantity,
       maxQuantity,
-      variantStatus: nested
+      variantStatus: maxQuantity === 0 ? "OUT_OF_STOCK" : nested
         ? (sizeEntry?.variantStatus ?? "OUT_OF_STOCK")
         : row.variant.variantStatus,
       returnPeriodDays: row.variant.returnPeriodDays,
@@ -174,11 +174,11 @@ const includeForStoreCart = {
           store: { select: { id: true, name: true, slug: true } },
         },
       },
-      inventory: { select: { quantity: true } },
+      inventory: { select: { availableQuantity: true } },
       sizeInventories: {
         select: {
           sizeLabel: true,
-          quantity: true,
+          availableQuantity: true,
           variantStatus: true,
           sellingPrice: true,
           actualPrice: true,
@@ -204,10 +204,10 @@ const availableStock = (quantity: number | null): number =>
 
 interface StoreSelectionSource {
   variantStatus: string;
-  inventory: { quantity: number } | null;
+  inventory: { availableQuantity: number } | null;
   sizeInventories: Array<{
     sizeLabel: string;
-    quantity: number;
+    availableQuantity: number;
     variantStatus: string;
   }>;
 }
@@ -245,8 +245,8 @@ const resolveStoreSelection = (
         message: "The selected size is not available for this product.",
       };
     }
-    const parentAvailable = availableStock(variant.inventory?.quantity ?? 0);
-    const available = Math.min(availableStock(entry.quantity), parentAvailable);
+    const parentAvailable = availableStock(variant.inventory?.availableQuantity ?? 0);
+    const available = Math.min(availableStock(entry.availableQuantity), parentAvailable);
     if (entry.variantStatus === "OUT_OF_STOCK" || available <= 0) {
       return {
         ok: false,
@@ -265,7 +265,7 @@ const resolveStoreSelection = (
     };
   }
 
-  const available = availableStock(variant.inventory?.quantity ?? 0);
+  const available = availableStock(variant.inventory?.availableQuantity ?? 0);
   if (variant.variantStatus === "OUT_OF_STOCK" || available <= 0) {
     return {
       ok: false,
@@ -303,9 +303,9 @@ const requireAvailableVariant = async (
       productGroup: { status: "PUBLISHED", storeId },
     },
     include: {
-      inventory: { select: { quantity: true } },
+      inventory: { select: { availableQuantity: true } },
       sizeInventories: {
-        select: { sizeLabel: true, quantity: true, variantStatus: true },
+        select: { sizeLabel: true, availableQuantity: true, variantStatus: true },
       },
     },
   });
@@ -339,8 +339,8 @@ const requireAvailableMetadata = (
     ...requireStoreSelection(
       {
         variantStatus: metadata.variantStatus,
-        inventory: { quantity: metadata.stock },
-        sizeInventories: metadata.sizeInventories,
+        inventory: { availableQuantity: metadata.stock },
+        sizeInventories: metadata.sizeInventories.map((entry) => ({ ...entry, availableQuantity: entry.quantity })),
       },
       sizeLabel,
     ),

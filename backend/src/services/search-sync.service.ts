@@ -128,7 +128,7 @@ const productSearchSelect = Prisma.validator<Prisma.ProductGroupInclude>()({
       actualPrice: true,
       sellingPrice: true,
       variantStatus: true,
-      inventory: { select: { quantity: true } },
+      inventory: { select: { availableQuantity: true } },
       sizeInventories: { select: { sku: true } },
     },
   },
@@ -184,7 +184,7 @@ const mapProductSearchContext = (
   const hasStock = group.variants.some(
     (variant) =>
       variant.variantStatus !== "OUT_OF_STOCK" &&
-      (variant.inventory?.quantity ?? 0) > 0,
+      (variant.inventory?.availableQuantity ?? 0) > 0,
   );
 
   const doc: ProductSearchDoc = {
@@ -240,6 +240,35 @@ export const buildProductSearchDoc = async (
   const context = await loadProductSearchContext(groupId);
   return context?.doc ?? null;
 };
+
+export async function syncProductStockFlags(groupIds: string[]): Promise<string[]> {
+  const variants = await prisma.productVariant.findMany({
+    where: { productGroupId: { in: groupIds }, status: "PUBLISHED" },
+    select: {
+      productGroupId: true,
+      variantStatus: true,
+      inventory: { select: { availableQuantity: true } },
+    },
+  });
+  const inStock = new Set(variants
+    .filter((variant) => variant.variantStatus !== "OUT_OF_STOCK" &&
+      (variant.inventory?.availableQuantity ?? 0) > 0)
+    .map((variant) => variant.productGroupId));
+  const collection = typesenseClient.collections(getProductsWriteCollection());
+  const missing = await Promise.all(groupIds.map(async (groupId) => {
+    try {
+      await collection.documents(groupId).update({ hasStock: inStock.has(groupId) });
+      return null;
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "httpStatus" in error && error.httpStatus === 404) {
+        return groupId;
+      }
+      throw error;
+    }
+  }));
+  await bumpSearchCacheEpoch();
+  return missing.filter((groupId): groupId is string => groupId !== null);
+}
 
 const chunk = <T,>(items: T[], size: number): T[][] => {
   const chunks: T[][] = [];

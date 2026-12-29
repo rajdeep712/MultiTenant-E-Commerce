@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -22,6 +29,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navigation";
 import { StoreScopedHeader } from "@/components/store-scoped-header";
 import { Button } from "@/components/ui/button";
+import { useAccountOrdersCache } from "./account-orders-cache";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -75,6 +83,16 @@ interface BuyerOrdersPage {
   limit: number;
   totalPages: number;
 }
+
+interface AccountOrdersListSnapshot {
+  data: BuyerOrdersPage;
+  page: number;
+  storeId: string | null;
+  scrollY: number;
+}
+
+const ordersCacheKey = (storeId: string | null, page: number) =>
+  `${storeId ?? ""}:${page}`;
 
 const STATUS_COPY: Record<string, string> = {
   PENDING: "Order placed",
@@ -141,11 +159,28 @@ export function AccountOrdersPage() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
 
-  const [data, setData] = useState<BuyerOrdersPage | null>(null);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const cache = useAccountOrdersCache<AccountOrdersListSnapshot>();
+  const [restoredSnapshot] = useState<AccountOrdersListSnapshot | null>(() => {
+    const snapshot = cache.get();
+    return snapshot && snapshot.storeId === storeId ? snapshot : null;
+  });
+
+  const [data, setData] = useState<BuyerOrdersPage | null>(
+    restoredSnapshot?.data ?? null,
+  );
+  const [page, setPage] = useState(restoredSnapshot?.page ?? 1);
+  const [loading, setLoading] = useState(!restoredSnapshot);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
+
+  const pageKey = ordersCacheKey(storeId, page);
+  const loadedKeyRef = useRef<string | null>(
+    restoredSnapshot
+      ? ordersCacheKey(restoredSnapshot.storeId, restoredSnapshot.page)
+      : null,
+  );
+  const restoredScrollRef = useRef(restoredSnapshot?.scrollY ?? 0);
+  const scrollRestoreDoneRef = useRef(false);
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -169,7 +204,21 @@ export function AccountOrdersPage() {
         },
       });
       if (response.data.success) {
-        setData(response.data.data as BuyerOrdersPage);
+        const nextData = response.data.data as BuyerOrdersPage;
+        const previous = cache.get();
+        const scrollY =
+          previous &&
+          previous.storeId === storeId &&
+          previous.page === nextData.page
+            ? previous.scrollY
+            : window.scrollY;
+        cache.set({
+          data: nextData,
+          page: nextData.page,
+          storeId,
+          scrollY,
+        });
+        setData(nextData);
       } else {
         setError(response.data.message || "Could not load your orders.");
       }
@@ -182,11 +231,68 @@ export function AccountOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, page, storeId]);
+  }, [cache, isAuthenticated, page, storeId]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
+    if (loadedKeyRef.current === pageKey) return;
+    loadedKeyRef.current = pageKey;
     void load();
-  }, [load]);
+  }, [isAuthenticated, load, pageKey]);
+
+  useEffect(() => {
+    if (scrollRestoreDoneRef.current || loading || !data) return;
+    const target = restoredScrollRef.current;
+    if (target <= 0) {
+      scrollRestoreDoneRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    let frame = 0;
+    let timer = 0;
+    let attempts = 0;
+
+    const apply = () => {
+      if (cancelled) return;
+      window.scrollTo(0, target);
+      attempts += 1;
+      if (attempts < 3) {
+        timer = window.setTimeout(apply, 80);
+      } else {
+        scrollRestoreDoneRef.current = true;
+      }
+    };
+
+    frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        timer = window.setTimeout(apply, 0);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [data, loading]);
+
+  const handleOrdersClickCapture = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const href = target.closest("a")?.getAttribute("href");
+    if (!href || !href.startsWith("/account/orders/")) return;
+
+    const snapshot = cache.get();
+    if (
+      !snapshot ||
+      snapshot.storeId !== storeId ||
+      snapshot.page !== page
+    ) {
+      return;
+    }
+    cache.set({ ...snapshot, scrollY: window.scrollY });
+  };
 
   const ordersBase = storeId
     ? `/account/orders?storeId=${encodeURIComponent(storeId)}`
@@ -235,6 +341,7 @@ export function AccountOrdersPage() {
       )}
 
       <main
+        onClickCapture={handleOrdersClickCapture}
         className={
           isTenant
             ? "mx-auto max-w-4xl px-4 pb-20 pt-8 sm:px-6"

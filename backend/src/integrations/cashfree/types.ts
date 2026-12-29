@@ -67,6 +67,7 @@ export interface CashfreeCreateOrderRequest {
     payment_methods?: string;
   };
   order_note?: string;
+  order_expiry_time?: string;
   order_splits?: CashfreeVendorSplit[];
   order_tags?: Record<string, string>;
 }

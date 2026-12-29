@@ -796,12 +796,12 @@ const metadataSelect = {
   variantStatus: true,
   returnPeriodDays: true,
   status: true,
-  inventory: { select: { quantity: true } },
+  inventory: { select: { availableQuantity: true } },
   sizeInventories: {
     orderBy: { sortOrder: "asc" },
     select: {
       sizeLabel: true,
-      quantity: true,
+      availableQuantity: true,
       lowStockThreshold: true,
       variantStatus: true,
       sellingPrice: true,
@@ -830,8 +830,8 @@ type VariantMetadataRow = {
   variantStatus: string;
   returnPeriodDays: number;
   status: string;
-  inventory: { quantity: number } | null;
-  sizeInventories: CartSizeInventoryMetadata[];
+  inventory: { availableQuantity: number } | null;
+  sizeInventories: (Omit<CartSizeInventoryMetadata, "quantity"> & { availableQuantity: number })[];
   images: { url: string; isCover: boolean }[];
   productGroup: {
     id: string;
@@ -865,6 +865,23 @@ export const getVariantMetadata = async (
     }
   });
 
+  if (result.size) {
+    // Cart decisions use a fresh batch of stock quantities even when metadata is cached.
+    const stockRows = await prisma.productVariant.findMany({
+      where: { id: { in: [...result.keys()] } },
+      select: { id: true, inventory: { select: { availableQuantity: true } },
+        sizeInventories: { select: { sizeLabel: true, availableQuantity: true } } },
+    });
+    const live = new Map(stockRows.map((row) => [row.id, row]));
+    for (const [id, metadata] of result) {
+      const row = live.get(id);
+      if (!row) { result.delete(id); continue; }
+      metadata.stock = row.inventory?.availableQuantity ?? 0;
+      for (const entry of metadata.sizeInventories) {
+        entry.quantity = row.sizeInventories.find((size) => size.sizeLabel === entry.sizeLabel)?.availableQuantity ?? 0;
+      }
+    }
+  }
   if (missing.length === 0) return result;
 
   const rows = (await prisma.productVariant.findMany({
@@ -883,12 +900,12 @@ export const getVariantMetadata = async (
       actualPrice: round2(Number(row.actualPrice)),
       variantStatus: row.variantStatus,
       returnPeriodDays: row.returnPeriodDays,
-      stock: Math.max(0, row.inventory?.quantity ?? 0),
+      stock: Math.max(0, row.inventory?.availableQuantity ?? 0),
       sizeInventories: row.sizeInventories.map((entry) => {
         const prices = effectiveSizePrices(row, entry);
         return {
           sizeLabel: entry.sizeLabel,
-          quantity: Math.max(0, entry.quantity),
+          quantity: Math.max(0, entry.availableQuantity),
           lowStockThreshold: entry.lowStockThreshold,
           variantStatus: entry.variantStatus,
           sellingPrice: prices.sellingPrice,
@@ -1001,7 +1018,7 @@ export const buildCartResult = (
       sizeLabel: normalizeSizeLabel(entry.sizeLabel) || null,
       quantity,
       maxQuantity,
-      variantStatus: nested
+      variantStatus: maxQuantity === 0 ? "OUT_OF_STOCK" : nested
         ? (sizeEntry?.variantStatus ?? "OUT_OF_STOCK")
         : meta.variantStatus,
       returnPeriodDays: meta.returnPeriodDays,

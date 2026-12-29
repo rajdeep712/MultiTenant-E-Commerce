@@ -178,6 +178,20 @@ export async function getCashfreeOrder(
   }
 }
 
+export async function terminateCashfreeOrder(orderId: string): Promise<CashfreeOrderResponse> {
+  try {
+    const response = await axios.patch<CashfreeOrderResponse>(
+      `${getCashfreeBaseUrl()}/orders/${encodeURIComponent(orderId)}`,
+      { order_status: "TERMINATED" },
+      { headers: getCashfreeHeaders(), timeout: 15_000 },
+    );
+    return response.data;
+  } catch (error) {
+    if (error instanceof CashfreeConfigError) throw error;
+    return normalizeCashfreeError(error);
+  }
+}
+
 export async function getCashfreeOrderPayments(
   orderId: string,
 ): Promise<CashfreePaymentEntity[]> {

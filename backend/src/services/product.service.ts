@@ -763,7 +763,7 @@ export const statusWhere = (
       productGroup: { status: "PUBLISHED" },
       OR: [
         { variantStatus: "OUT_OF_STOCK" },
-        { inventory: { is: { quantity: { lte: 0 } } } },
+        { inventory: { is: { availableQuantity: { lte: 0 } } } },
         { inventory: { is: null } },
       ],
     };
@@ -773,7 +773,7 @@ export const statusWhere = (
     status: "PUBLISHED",
     variantStatus: { not: "OUT_OF_STOCK" },
     productGroup: { status: "PUBLISHED" },
-    inventory: { is: { quantity: { gt: 0 } } },
+    inventory: { is: { availableQuantity: { gt: 0 } } },
   };
 };
 
@@ -922,7 +922,7 @@ export const getProducts = async (
           WHEN pv.status::text = 'ARCHIVED' OR pg.status::text = 'ARCHIVED' THEN 'ARCHIVED'
           WHEN pv.status::text = 'DRAFT' OR pg.status::text = 'DRAFT' THEN 'DRAFT'
           WHEN pv."variantStatus"::text = 'OUT_OF_STOCK'
-            OR COALESCE(inv.quantity, 0) <= 0 THEN 'OUT_OF_STOCK'
+            OR COALESCE(inv."availableQuantity", 0) <= 0 THEN 'OUT_OF_STOCK'
           ELSE 'PUBLISHED'
         END AS derived_status
       FROM "ProductVariant" pv

@@ -36,6 +36,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAccountOrdersCache } from "./account-orders-cache";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -373,6 +374,7 @@ export function AccountOrderDetailPage() {
 
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
+  const ordersCache = useAccountOrdersCache();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -455,6 +457,7 @@ export function AccountOrderDetailPage() {
         );
       }
 
+      ordersCache.clear();
       toast.success("Order cancelled. Your refund has been started.");
       setCancelOpen(false);
       await load();
@@ -486,6 +489,7 @@ export function AccountOrderDetailPage() {
         throw new Error(response.data?.message || "Could not request a return.");
       }
 
+      ordersCache.clear();
       toast.success("Return requested. Your refund has been started.");
       setReturnTarget(null);
       setReturnNotes("");

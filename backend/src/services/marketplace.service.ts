@@ -53,7 +53,7 @@ const discountPercent = (actual: number, selling: number): number =>
 interface CatalogSizeInventory {
   sku: string;
   sizeLabel: string;
-  quantity: number;
+  availableQuantity: number;
   variantStatus: string;
   sellingPrice?: unknown;
   actualPrice?: unknown;
@@ -68,8 +68,8 @@ const mapCatalogVariantSizes = (
     return {
       sku: entry.sku,
       label: entry.sizeLabel,
-      quantity: Math.max(0, entry.quantity),
-      variantStatus: entry.variantStatus,
+      quantity: Math.max(0, entry.availableQuantity),
+      variantStatus: entry.availableQuantity > 0 ? entry.variantStatus : "OUT_OF_STOCK",
       sellingPrice: prices.sellingPrice,
       actualPrice: prices.actualPrice,
     };
@@ -198,7 +198,7 @@ interface VariantRow {
   sellingPrice: unknown;
   returnPeriodDays: number;
   variantStatus: string;
-  inventory: { quantity: number } | null;
+  inventory: { availableQuantity: number } | null;
   sizeInventories?: CatalogSizeInventory[];
   images: { url: string; isCover: boolean }[];
 }
@@ -262,8 +262,8 @@ const mapVariant = (v: VariantRow) => {
     discountPercent: discountPercent(actual, selling),
     returnPeriodDays: v.returnPeriodDays,
     image: coverImage(v.images),
-    variantStatus: v.variantStatus,
-    quantity: v.inventory?.quantity ?? 0,
+    variantStatus: v.inventory?.availableQuantity ? v.variantStatus : "OUT_OF_STOCK",
+    quantity: v.inventory?.availableQuantity ?? 0,
     sizes: mapCatalogVariantSizes(v, v.sizeInventories),
   };
 };
@@ -425,13 +425,13 @@ const marketplaceGroupInclude = Prisma.validator<Prisma.ProductGroupInclude>()({
     where: { status: "PUBLISHED" },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: {
-      inventory: { select: { quantity: true } },
+      inventory: { select: { availableQuantity: true } },
       sizeInventories: {
         orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
         select: {
           sku: true,
           sizeLabel: true,
-          quantity: true,
+          availableQuantity: true,
           variantStatus: true,
           sellingPrice: true,
           actualPrice: true,
@@ -1532,13 +1532,13 @@ const homeVariantInclude = Prisma.validator<Prisma.ProductVariantInclude>()({
       store: { select: { name: true, slug: true } },
     },
   },
-  inventory: { select: { quantity: true } },
+  inventory: { select: { availableQuantity: true } },
   sizeInventories: {
     orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
     select: {
       sku: true,
       sizeLabel: true,
-      quantity: true,
+      availableQuantity: true,
       variantStatus: true,
       sellingPrice: true,
       actualPrice: true,
@@ -1570,7 +1570,7 @@ const mapHomeHighlight = (variant: HomeVariantRow) => {
     image: coverImage(variant.images),
     rating: round2(variant.productGroup.averageRating ?? 0),
     totalReviews: variant.productGroup.totalReviews ?? 0,
-    variantStatus: variant.variantStatus,
+    variantStatus: variant.inventory?.availableQuantity ? variant.variantStatus : "OUT_OF_STOCK",
   };
 };
 
@@ -2003,13 +2003,13 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
         where: { status: "PUBLISHED" },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: {
-          inventory: { select: { quantity: true } },
+          inventory: { select: { availableQuantity: true } },
           sizeInventories: {
             orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
             select: {
               sku: true,
               sizeLabel: true,
-              quantity: true,
+              availableQuantity: true,
               variantStatus: true,
               sellingPrice: true,
               actualPrice: true,
@@ -2040,8 +2040,8 @@ export const computeMarketplaceProductBySlug = async (slug: string) => {
       actualPrice: round2(actual),
       discountPercent: discountPercent(actual, selling),
       returnPeriodDays: variant.returnPeriodDays,
-      variantStatus: variant.variantStatus,
-      quantity: variant.inventory?.quantity ?? 0,
+      variantStatus: variant.inventory?.availableQuantity ? variant.variantStatus : "OUT_OF_STOCK",
+      quantity: variant.inventory?.availableQuantity ?? 0,
       sizes: mapCatalogVariantSizes(variant, variant.sizeInventories),
       specifications: variant.specifications ?? null,
       images: mapImages(variant.images),
@@ -2288,13 +2288,13 @@ const storefrontProductInclude = Prisma.validator<Prisma.ProductGroupInclude>()(
     where: { status: "PUBLISHED" },
     orderBy: [{ sellingPrice: "asc" }, { createdAt: "asc" }],
     include: {
-      inventory: { select: { quantity: true } },
+      inventory: { select: { availableQuantity: true } },
       sizeInventories: {
         orderBy: [{ sortOrder: "asc" }, { sizeLabel: "asc" }],
         select: {
           sku: true,
           sizeLabel: true,
-          quantity: true,
+          availableQuantity: true,
           variantStatus: true,
           sellingPrice: true,
           actualPrice: true,
@@ -2376,8 +2376,8 @@ const mapStorefrontProduct = (
       actualPrice: variantActual,
       discountPercent: discountPercent(variantActual, variantPrice),
       returnPeriodDays: item.returnPeriodDays,
-      variantStatus: item.variantStatus,
-      quantity: item.inventory?.quantity ?? 0,
+      variantStatus: item.inventory?.availableQuantity ? item.variantStatus : "OUT_OF_STOCK",
+      quantity: item.inventory?.availableQuantity ?? 0,
       sizes,
       image: coverImage(item.images),
     };

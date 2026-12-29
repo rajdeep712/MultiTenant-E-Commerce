@@ -44,6 +44,12 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+## Delivery quotes at checkout
+
+Set `SHIPPING_SIMULATOR_URL` in the Marketly **backend** environment to the simulator's HTTPS origin. Set `SHIPPING_SIMULATOR_API_TOKEN` to the same random value of at least 32 characters in both the backend and simulator environments. The token is used only for server-to-server quotes. Apply the `20261230120000_checkout_shipping_quotes` Prisma migration before starting the updated Marketly backend.
+
+For the 10-minute checkout holds, also apply `20261230130000_checkout_stock_holds` and run the backend's `pnpm worker` process alongside the API. The worker reconciles expired and cancelled checkouts with Cashfree every minute. Configure `BACKEND_PUBLIC_URL` on the backend with the tunnel's public HTTPS origin so new Cashfree sessions use that origin for webhooks.
+
 ## Scripts
 
 | Command        | Description                       |

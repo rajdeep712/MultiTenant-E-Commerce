@@ -17,11 +17,16 @@ import { formatINR } from "@/lib/format";
 import { useCartStore } from "@/stores/cart-store";
 import { useStoreCartStore } from "@/stores/store-cart-store";
 import { Button } from "@/components/ui/button";
+import { formatCheckoutMoney } from "@/components/checkout/checkout-delivery-options";
 
 type CheckoutOrigin = "MARKETPLACE" | "TENANT";
 
 interface CheckoutSummary {
   checkoutId: string;
+  cashfreePaymentReference: string | null;
+  paymentSessionId: string | null;
+  cashfreeEnv: string | null;
+  cancelRequestedAt: string | null;
   status: string;
   origin: CheckoutOrigin;
   totalAmount: number;
@@ -41,11 +46,6 @@ interface CheckoutSummary {
 const DB_POLL_INTERVAL_MS = 2000;
 const DB_POLL_WINDOW_MS = 10000;
 
-const hasExpired = (checkout: CheckoutSummary): boolean =>
-  checkout.status === "PENDING" &&
-  checkout.expiresAt !== null &&
-  new Date(checkout.expiresAt).getTime() <= Date.now();
-
 export function CheckoutVerifyPage() {
   const searchParams = useSearchParams();
   const checkoutId = searchParams.get("checkout_id") ?? "";
@@ -55,6 +55,10 @@ export function CheckoutVerifyPage() {
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(true);
   const [pending, setPending] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const timerRef = useRef<number | null>(null);
   const pollUntilRef = useRef(0);
   const runIdRef = useRef(0);
@@ -72,6 +76,7 @@ export function CheckoutVerifyPage() {
   const applySummary = useCallback(
     (data: CheckoutSummary): boolean => {
       setCheckout(data);
+      setNow(Date.now());
 
       if (data.status === "PAID") {
         setError(null);
@@ -89,18 +94,22 @@ export function CheckoutVerifyPage() {
         return true;
       }
 
-      const expired = data.status === "EXPIRED" || hasExpired(data);
-      if (data.status === "FAILED" || expired) {
+      const expired = data.status === "EXPIRED";
+      if (data.status === "FAILED" || data.status === "CANCELLED" || expired) {
         setPending(false);
         setVerifying(false);
         setError(
           expired
             ? "This payment session expired before it was completed."
-            : "The payment did not complete.",
+            : data.status === "CANCELLED"
+              ? "Payment cancelled. Your stock hold has been released."
+              : "The payment did not complete.",
         );
         return true;
       }
 
+      setVerifying(false);
+      setPending(true);
       return false;
     },
     [loadCart, loadStoreCart],
@@ -176,13 +185,28 @@ export function CheckoutVerifyPage() {
       const data = response.data.data as CheckoutSummary;
       if (applySummary(data)) return;
 
-      pollUntilRef.current = Date.now() + DB_POLL_WINDOW_MS;
+      pollUntilRef.current = Date.now() + (data.cancelRequestedAt ? 120_000 : DB_POLL_WINDOW_MS);
       timerRef.current = window.setTimeout(
         () => void pollCheckout(data.checkoutId, runId),
         DB_POLL_INTERVAL_MS,
       );
     } catch (verificationError: any) {
       if (runIdRef.current !== runId) return;
+      if (checkoutId) {
+        try {
+          const snapshot = await api.get(`/checkout/${encodeURIComponent(checkoutId)}`);
+          if (runIdRef.current !== runId) return;
+          if (snapshot.data.success) {
+            const data = snapshot.data.data as CheckoutSummary;
+            if (!applySummary(data)) {
+              setActionError("Cashfree status is temporarily unavailable. You can check again or cancel the transaction.");
+            }
+            return;
+          }
+        } catch {
+          if (runIdRef.current !== runId) return;
+        }
+      }
       setError(
         verificationError?.response?.data?.message ||
           verificationError?.message ||
@@ -194,6 +218,7 @@ export function CheckoutVerifyPage() {
   }, [applySummary, checkoutId, orderId, clearTimer, pollCheckout]);
 
   useEffect(() => {
+    setCheckout(null);
     void verify();
 
     return () => {
@@ -203,6 +228,59 @@ export function CheckoutVerifyPage() {
   }, [verify, clearTimer]);
 
   const paid = checkout?.status === "PAID";
+  const awaitingPayment = checkout?.status === "PENDING";
+  const remainingSeconds = checkout?.expiresAt
+    ? Math.max(0, Math.ceil((Date.parse(checkout.expiresAt) - now) / 1000))
+    : 0;
+  useEffect(() => {
+    if (!awaitingPayment) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [awaitingPayment]);
+  useEffect(() => {
+    if (!awaitingPayment || !checkout?.expiresAt) return;
+    const delay = Date.parse(checkout.expiresAt) - Date.now();
+    if (delay <= 0) return;
+    const timer = window.setTimeout(() => void verify(), delay);
+    return () => window.clearTimeout(timer);
+  }, [awaitingPayment, checkout?.expiresAt, verify]);
+
+  const openPayment = async () => {
+    if (!checkout?.paymentSessionId || !remainingSeconds || paying || cancelling || checkout.cancelRequestedAt) return;
+    setPaying(true);
+    setActionError(null);
+    try {
+      const { load } = await import("@cashfreepayments/cashfree-js");
+      const cashfree = await load({ mode: checkout.cashfreeEnv === "PRODUCTION" ? "production" : "sandbox" });
+      const result = await cashfree.checkout({
+        paymentSessionId: checkout.paymentSessionId,
+        redirectTarget: "_modal",
+        returnUrl: window.location.href,
+      });
+      if (!result?.redirect) await verify();
+    } catch {
+      setActionError("Could not open Cashfree. Try again or cancel the transaction.");
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const cancelPayment = async () => {
+    if (!checkout || !awaitingPayment || paying || cancelling) return;
+    setCancelling(true);
+    setActionError(null);
+    try {
+      const response = await api.post(`/checkout/${encodeURIComponent(checkout.checkoutId)}/cancel`);
+      if (response.data.success) {
+        const done = applySummary(response.data.data);
+        if (!done) void verify();
+      } else setActionError("Could not cancel the transaction. Please retry.");
+    } catch {
+      setActionError("Cancellation could not be confirmed. Check the transaction status and try again.");
+    } finally {
+      setCancelling(false);
+    }
+  };
   const paidStoreId =
     checkout?.origin === "TENANT" ? checkout.orders[0]?.storeId : undefined;
   const ordersHref = paidStoreId
@@ -248,10 +326,14 @@ export function CheckoutVerifyPage() {
             <h1 className="mt-5 font-display text-2xl font-semibold">
               {paid
                 ? "Payment confirmed"
-                : error
+                : checkout?.status === "CANCELLED"
+                  ? "Transaction cancelled"
+                  : checkout?.status === "EXPIRED"
+                    ? "Payment window expired"
+                    : error
                   ? "Payment not confirmed"
                   : pending
-                    ? "Payment not completed yet"
+                    ? checkout?.cancelRequestedAt ? "Cancelling payment" : "Complete your payment"
                     : "Verifying your payment"}
             </h1>
             <p className="mt-2 max-w-md text-sm text-muted-foreground">
@@ -260,7 +342,9 @@ export function CheckoutVerifyPage() {
                 : error
                   ? error
                   : pending
-                    ? "Cashfree has not confirmed this payment yet. If money was debited, check again in a few minutes or review your orders."
+                    ? checkout?.cancelRequestedAt || !remainingSeconds
+                      ? "We’re checking Cashfree before releasing your stock hold."
+                      : "Your items are held while you complete payment."
                     : "Please keep this page open while Cashfree confirms the transaction."}
             </p>
 
@@ -271,6 +355,44 @@ export function CheckoutVerifyPage() {
               </div>
             )}
           </div>
+
+          {checkout && (
+            <dl aria-label="Checkout references" className="mt-6 grid gap-3 rounded-2xl border border-border bg-background p-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Checkout ID</dt>
+                <dd className="mt-1 select-all break-all font-mono text-sm">{checkout.checkoutId}</dd>
+              </div>
+              {paid && checkout.cashfreePaymentReference && (
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Cashfree payment reference</dt>
+                  <dd className="mt-1 select-all break-all font-mono text-sm">{checkout.cashfreePaymentReference}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+
+          {awaitingPayment && (
+            <div className="mt-5 text-center">
+              {remainingSeconds > 0 && !checkout.cancelRequestedAt && (
+                <p className="text-sm font-medium tabular-nums" role="timer">
+                  Hold expires in {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, "0")}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                {checkout.paymentSessionId && !checkout.cancelRequestedAt && remainingSeconds > 0 && (
+                  <Button onClick={() => void openPayment()} disabled={paying || cancelling}>
+                    {paying ? "Opening Cashfree…" : `Pay ${formatCheckoutMoney(checkout.totalAmount)}`}
+                  </Button>
+                )}
+                {!checkout.cancelRequestedAt && (
+                  <Button variant="outline" onClick={() => void cancelPayment()} disabled={paying || cancelling}>
+                    {cancelling ? "Cancelling…" : "Cancel transaction"}
+                  </Button>
+                )}
+              </div>
+              {actionError && <p className="mt-2 text-sm text-destructive" role="alert">{actionError}</p>}
+            </div>
+          )}
 
           {paid && checkout && (
             <div className="mt-8 space-y-3">

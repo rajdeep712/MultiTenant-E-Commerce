@@ -4,13 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
-  Check,
   Loader2,
   Minus,
   Plus,
   ShoppingBag,
   Trash2,
-  Truck,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -36,7 +34,6 @@ import {
 import { useAuthStore } from "@/stores/auth-store";
 import { cartLineKey, type CartLine } from "@/lib/cart-types";
 
-const FREE_SHIPPING_THRESHOLD = 499;
 
 export function CartSheet() {
   const isOpen = useCartStore((s) => s.isOpen);
@@ -178,9 +175,6 @@ export function CartSheet() {
           {/* Footer */}
           {showItems && (
             <div className="border-t border-foreground/10 px-5 pt-4 pb-5 space-y-4 bg-foreground/[0.015]">
-              {/* Free shipping progress */}
-              <FreeShipping subtotal={subtotal} />
-
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
@@ -197,7 +191,7 @@ export function CartSheet() {
                   </div>
                 )}
                 <p className="text-[11px] text-muted-foreground">
-                  Shipping &amp; taxes calculated at checkout.
+                  Delivery options and fees are shown at checkout.
                 </p>
               </div>
 
@@ -258,38 +252,6 @@ export function CartSheet() {
       </AlertDialogContent>
     </AlertDialog>
     </>
-  );
-}
-
-function FreeShipping({ subtotal }: { subtotal: number }) {
-  const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
-  const progress = Math.min(100, (subtotal / FREE_SHIPPING_THRESHOLD) * 100);
-  const qualified = remaining === 0;
-
-  return (
-    <div className="rounded-xl border border-foreground/10 bg-background px-3.5 py-3">
-      <div className="flex items-center gap-2 text-xs">
-        {qualified ? (
-          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-        ) : (
-          <Truck className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-        )}
-        <span className={qualified ? "text-emerald-600" : "text-muted-foreground"}>
-          {qualified
-            ? "You've unlocked free delivery!"
-            : `Add ${formatINR(remaining)} more for free delivery`}
-        </span>
-      </div>
-      <div className="mt-2.5 h-1.5 rounded-full bg-foreground/10 overflow-hidden">
-        <div
-          className={cn(
-            "h-full rounded-full transition-all duration-500",
-            qualified ? "bg-emerald-500" : "bg-foreground",
-          )}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-    </div>
   );
 }
 

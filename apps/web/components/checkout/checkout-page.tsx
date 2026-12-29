@@ -37,6 +37,12 @@ import { MarketplaceNavigation } from "@/components/marketplace/marketplace-navi
 import { StoreScopedHeader } from "@/components/store-scoped-header";
 import { AddressFormDialog } from "@/components/address/address-form-dialog";
 import { CheckoutAddressSection } from "@/components/checkout/checkout-address-section";
+import {
+  CheckoutDeliveryOptions,
+  formatCheckoutMoney,
+  type DeliveryOption,
+  type StoreDelivery,
+} from "@/components/checkout/checkout-delivery-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -50,8 +56,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-
-const FREE_SHIPPING_THRESHOLD = 499;
 
 interface CheckoutCouponItemAllocation {
   variantId: string;
@@ -231,19 +235,33 @@ function ItemsSection({
   onEditCart,
   appliedCoupons,
   storefrontSlug,
+  deliveryByStore,
+  selectedDelivery,
+  deliveryLoading,
+  hasAddress,
+  paying,
+  onSelectDelivery,
+  onRetryDelivery,
 }: {
   items: CartLine[];
   onEditCart: () => void;
   appliedCoupons: CheckoutCouponOffer[];
   storefrontSlug?: string | null;
+  deliveryByStore: Map<string, StoreDelivery>;
+  selectedDelivery: Map<string, DeliveryOption>;
+  deliveryLoading: boolean;
+  hasAddress: boolean;
+  paying: boolean;
+  onSelectDelivery: (storeId: string, service: DeliveryOption["service"]) => void;
+  onRetryDelivery: () => void;
 }) {
   const groupedItems = useMemo(() => {
     const groups = new Map<string, CartLine[]>();
 
     for (const item of items) {
-      const existing = groups.get(item.group.storeName);
+      const existing = groups.get(item.group.storeId);
       if (existing) existing.push(item);
-      else groups.set(item.group.storeName, [item]);
+      else groups.set(item.group.storeId, [item]);
     }
 
     return Array.from(groups.entries());
@@ -313,10 +331,10 @@ function ItemsSection({
       </div>
 
       <div className="divide-y divide-border">
-        {groupedItems.map(([storeName, lines]) => (
-          <div key={storeName} className="p-5 sm:p-6">
+        {groupedItems.map(([storeId, lines]) => (
+          <div key={storeId} className="p-5 sm:p-6">
             <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              {storeName}
+              {lines[0].group.storeName}
             </p>
 
             <div className="mt-3 space-y-4">
@@ -425,6 +443,17 @@ function ItemsSection({
                 );
               })}
             </div>
+            <CheckoutDeliveryOptions
+              storeId={storeId}
+              storeName={lines[0].group.storeName}
+              delivery={deliveryByStore.get(storeId)}
+              selected={selectedDelivery.get(storeId)}
+              loading={deliveryLoading}
+              hasAddress={hasAddress}
+              disabled={paying}
+              onSelect={(service) => onSelectDelivery(storeId, service)}
+              onRetry={onRetryDelivery}
+            />
           </div>
         ))}
       </div>
@@ -665,7 +694,8 @@ function OrderSummaryCard({
   subtotal,
   savings,
   coupons,
-  couponsLoading,
+  paymentBlocked,
+  deliveryLoading,
   shipping,
   total,
   selectedAddress,
@@ -678,17 +708,16 @@ function OrderSummaryCard({
   subtotal: number;
   savings: number;
   coupons: CheckoutCouponOffer[];
-  couponsLoading: boolean;
-  shipping: number;
-  total: number;
+  paymentBlocked: boolean;
+  deliveryLoading: boolean;
+  shipping: number | null;
+  total: number | null;
   selectedAddress: Address | null;
   onSelectAddress: () => void;
   onPay: () => void;
   paying: boolean;
   paymentError: string | null;
 }) {
-  const freeDelivery = shipping === 0;
-
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div className="flex items-center justify-between gap-3">
@@ -759,7 +788,7 @@ function OrderSummaryCard({
           <span className="text-muted-foreground">
             Subtotal ({itemCount} item{itemCount === 1 ? "" : "s"})
           </span>
-          <span>{formatINR(subtotal)}</span>
+          <span>{formatCheckoutMoney(subtotal)}</span>
         </div>
         {savings > 0 && (
           <div className="flex items-center justify-between gap-3 text-xs">
@@ -781,37 +810,32 @@ function OrderSummaryCard({
               </span>
             </span>
             <span className="font-medium text-emerald-600">
-              -{formatINR(offer.discountAmount)}
+              -{formatCheckoutMoney(offer.discountAmount)}
             </span>
           </div>
         ))}
         <div className="flex items-center justify-between gap-3">
           <span className="text-muted-foreground">Delivery</span>
-          <span>{freeDelivery ? "Free" : formatINR(shipping)}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-muted-foreground">Taxes</span>
-          <span>{formatINR(0)}</span>
+          {deliveryLoading ? <Skeleton className="h-4 w-16" /> : (
+            <span>{shipping === null ? "—" : formatCheckoutMoney(shipping)}</span>
+          )}
         </div>
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-4">
         <span className="text-sm font-medium">Total payable</span>
-        <span className="font-display text-xl">{formatINR(total)}</span>
+        {deliveryLoading ? <Skeleton className="h-6 w-24" /> : (
+          <span className="font-display text-xl">{total === null ? "—" : formatCheckoutMoney(total)}</span>
+        )}
       </div>
       <p className="mt-1 text-[10px] text-muted-foreground">
-        Free delivery on orders over ₹{FREE_SHIPPING_THRESHOLD}. You will pay
-        securely through Cashfree.
+        * Prices include all taxes.
       </p>
 
       <Button
         type="button"
         onClick={onPay}
-        disabled={
-          !selectedAddress ||
-          paying ||
-          (couponsLoading && coupons.length > 0)
-        }
+        disabled={paymentBlocked}
         className="mt-5 h-11 w-full cursor-pointer rounded-full text-sm disabled:cursor-not-allowed"
       >
         {paying ? (
@@ -819,7 +843,7 @@ function OrderSummaryCard({
         ) : (
           <Lock className="mr-1.5 h-4 w-4" />
         )}
-        {paying ? "Starting payment…" : `Pay ${formatINR(total)}`}
+        {paying ? "Starting payment…" : deliveryLoading ? "Checking delivery…" : total === null ? "Continue to payment" : `Pay ${formatCheckoutMoney(total)}`}
         {!paying && <ArrowRight className="ml-1.5 h-4 w-4" />}
       </Button>
 
@@ -856,6 +880,7 @@ export function CheckoutPage() {
   const authLoading = useAuthStore((s) => s.isLoading);
   const cartItems = useCartStore((s) => s.items);
   const cartStatus = useCartStore((s) => s.status);
+  const cartUpdating = useCartStore((s) => s.clearing || Object.values(s.busy).some(Boolean));
   const openCart = useCartStore((s) => s.openCart);
 
   const {
@@ -868,6 +893,7 @@ export function CheckoutPage() {
   const storeCartStoreId = useStoreCartStore((s) => s.storeId);
   const storeCartItems = useStoreCartStore((s) => s.items);
   const storeCartStatus = useStoreCartStore((s) => s.status);
+  const storeCartUpdating = useStoreCartStore((s) => s.clearing || Object.values(s.busy).some(Boolean));
   const loadStoreCart = useStoreCartStore((s) => s.load);
 
   const items = useMemo(
@@ -924,6 +950,9 @@ export function CheckoutPage() {
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Address | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deliveryAttempt, setDeliveryAttempt] = useState(0);
+  const [deliveryState, setDeliveryState] = useState<{ key: string; stores: StoreDelivery[] } | null>(null);
+  const [deliveryChoices, setDeliveryChoices] = useState<Record<string, DeliveryOption["service"]>>({});
 
   const [couponOffers, setCouponOffers] = useState<CheckoutCouponOffer[]>([]);
   const [couponsLoading, setCouponsLoading] = useState(true);
@@ -943,21 +972,6 @@ export function CheckoutPage() {
       ),
     [couponOffers, selectedCoupons],
   );
-
-  const checkoutFingerprint = useMemo(
-    () =>
-      `${storeId ?? ""}|${selectedAddressId ?? ""}|${cartKey}|${appliedCoupons
-        .map((offer) => `${offer.storeId}:${offer.code}`)
-        .sort()
-        .join("|")}`,
-    [appliedCoupons, cartKey, selectedAddressId, storeId],
-  );
-
-  useEffect(() => {
-    // A different cart, address, or coupon selection is a new checkout intent.
-    // Reusing the old idempotency key would return the previous snapshot.
-    checkoutKeyRef.current = null;
-  }, [checkoutFingerprint]);
 
   const loadCoupons = useCallback(async () => {
     const requestId = couponsRequestRef.current + 1;
@@ -1028,10 +1042,8 @@ export function CheckoutPage() {
     async (silent = false) => {
       if (!isAuthenticated) return;
 
-      if (!silent) {
-        setAddressesLoading(true);
-        setAddressesError(null);
-      }
+      setAddressesLoading(true);
+      if (!silent) setAddressesError(null);
 
       try {
         const response = await api.get("/addresses");
@@ -1045,7 +1057,7 @@ export function CheckoutPage() {
           );
         }
       } finally {
-        if (!silent) setAddressesLoading(false);
+        setAddressesLoading(false);
       }
     },
     [isAuthenticated],
@@ -1080,6 +1092,54 @@ export function CheckoutPage() {
 
   const selectedAddress =
     addresses.find((address) => address.id === selectedAddressId) ?? null;
+  const deliveryAddressId = selectedAddress?.id;
+  const deliveryPincode = selectedAddress?.pincode;
+  const deliveryKey = deliveryAddressId && isAuthenticated && items.length
+    ? JSON.stringify([storeId, deliveryAddressId, deliveryPincode, cartKey, deliveryAttempt])
+    : null;
+
+  useEffect(() => {
+    if (!deliveryKey || !deliveryAddressId) return;
+    const request = new AbortController();
+    void api.post("/checkout/shipping", { addressId: deliveryAddressId, storeId: storeId ?? undefined },
+      { signal: request.signal }).then((response) => {
+      if (!response.data.success || !Array.isArray(response.data.data?.stores)) {
+        throw new Error("Could not load delivery options.");
+      }
+      if (!request.signal.aborted) setDeliveryState({ key: deliveryKey, stores: response.data.data.stores });
+    }).catch(() => {
+      if (!request.signal.aborted) setDeliveryState({ key: deliveryKey, stores: [] });
+    });
+    return () => request.abort();
+  }, [deliveryAddressId, deliveryKey, storeId]);
+
+  const deliveryLoading = Boolean(deliveryKey && deliveryState?.key !== deliveryKey);
+  const deliveryByStore = new Map(
+    (deliveryKey && deliveryState?.key === deliveryKey ? deliveryState.stores : []).map((quote) => [quote.storeId, quote]),
+  );
+  const cartStoreIds = new Set(items.map((item) => item.group.storeId));
+  const selectedDelivery = new Map<string, DeliveryOption>();
+  for (const id of cartStoreIds) {
+    const rates = deliveryByStore.get(id)?.rates ?? [];
+    const selected = rates.find((rate) => rate.service === deliveryChoices[id])
+      ?? rates.find((rate) => rate.service === "standard")
+      ?? rates[0];
+    if (selected) selectedDelivery.set(id, selected);
+  }
+  const shippingSelections = [...selectedDelivery].map(([storeId, rate]) => ({
+    storeId, service: rate.service, expectedAmountPaise: rate.amountPaise,
+  })).sort((a, b) => a.storeId.localeCompare(b.storeId));
+  const checkoutFingerprint = JSON.stringify([
+    storeId, deliveryAddressId, deliveryPincode, cartKey, shippingSelections,
+    appliedCoupons.map(({ storeId, code }) => [storeId, code]).sort(),
+  ]);
+  useEffect(() => { checkoutKeyRef.current = null; }, [checkoutFingerprint]);
+
+  const deliveryReady = cartStoreIds.size > 0 && selectedDelivery.size === cartStoreIds.size;
+  const shipping = deliveryReady
+    ? shippingSelections.reduce((sum, selection) => sum + selection.expectedAmountPaise, 0) / 100
+    : null;
+  const retryDelivery = () => setDeliveryAttempt((value) => value + 1);
 
   const itemCount = items.reduce((total, item) => total + item.quantity, 0);
   const savings = items.reduce(
@@ -1091,14 +1151,15 @@ export function CheckoutPage() {
         : total,
     0,
   );
-  const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : 49;
   const couponDiscount =
     Math.round(
       appliedCoupons.reduce((sum, offer) => sum + offer.discountAmount, 0) *
         100,
     ) / 100;
-  const total =
-    Math.round((subtotal + shipping - couponDiscount) * 100) / 100;
+  const quotedSubtotal = deliveryReady
+    ? [...cartStoreIds].reduce((sum, id) => sum + deliveryByStore.get(id)!.subtotal, 0)
+    : subtotal;
+  const total = shipping === null ? null : Math.round((quotedSubtotal + shipping - couponDiscount) * 100) / 100;
 
   const focusAddressSelection = () => {
     const section = document.getElementById("delivery-address");
@@ -1175,7 +1236,7 @@ export function CheckoutPage() {
   };
 
   const handlePay = async () => {
-    if (!selectedAddress || paying) return;
+    if (!selectedAddress || paymentBlocked) return;
 
     setPaying(true);
     setPaymentError(null);
@@ -1196,6 +1257,7 @@ export function CheckoutPage() {
           "/checkout",
           {
             addressId: selectedAddress.id,
+            shippingSelections,
             ...(storeId ? { storeId } : {}),
             ...(appliedCoupons.length > 0
               ? {
@@ -1218,94 +1280,17 @@ export function CheckoutPage() {
         return response.data.data as {
           checkoutId: string;
           status: string;
-          paymentSessionId: string | null;
-          cashfreeEnv: string | null;
         };
       };
 
       let checkout = await createCheckoutIntent();
 
-      if (checkout.status === "FAILED" || checkout.status === "EXPIRED") {
+      if (["FAILED", "EXPIRED", "CANCELLED"].includes(checkout.status)) {
         checkout = await createCheckoutIntent(true);
       }
 
-      if (checkout.status === "PAID") {
-        window.location.assign(
-          `/checkout/verify?checkout_id=${checkout.checkoutId}`,
-        );
-        return;
-      }
-
-      if (!checkout.paymentSessionId) {
-        checkoutKeyRef.current = null;
-        throw new Error("Payment session was not created. Please try again.");
-      }
-
       checkoutCreated = true;
-
-      const { load } = await import("@cashfreepayments/cashfree-js");
-      const cashfree = await load({
-        mode:
-          checkout.cashfreeEnv === "PRODUCTION" ? "production" : "sandbox",
-      });
-
-      const result = await cashfree.checkout({
-        paymentSessionId: checkout.paymentSessionId,
-        redirectTarget: "_modal",
-        returnUrl: `${window.location.origin}/checkout/verify?checkout_id=${checkout.checkoutId}`,
-      });
-
-      if (result?.redirect) {
-        // Cashfree is handling the redirect (for example, an in-app browser).
-        return;
-      }
-
-      if (result?.error) {
-        // The modal was closed or the SDK failed. Cashfree can still report a
-        // successful payment after an error, so verify once before deciding.
-        let verifiedStatus: string | null = null;
-        try {
-          const verification = await api.get("/checkout/verify", {
-            params: { checkout_id: checkout.checkoutId },
-          });
-          if (verification.data.success) {
-            verifiedStatus =
-              (verification.data.data as { status?: string } | undefined)
-                ?.status ?? null;
-          }
-        } catch {
-          setPaymentError(
-            "We could not confirm the payment. Check your orders before trying again.",
-          );
-          setPaying(false);
-          return;
-        }
-
-        if (verifiedStatus === "PAID") {
-          window.location.assign(
-            `/checkout/verify?checkout_id=${checkout.checkoutId}`,
-          );
-          return;
-        }
-
-        if (verifiedStatus === "FAILED" || verifiedStatus === "EXPIRED") {
-          checkoutKeyRef.current = null;
-        }
-
-        setPaymentError(
-          verifiedStatus === "EXPIRED"
-            ? "This payment session expired. Please try again."
-            : verifiedStatus === "FAILED"
-              ? "Payment did not complete. Your cart is unchanged. Please try again."
-              : "Payment was not completed. Your cart is unchanged. If money was debited, check your orders before trying again.",
-        );
-        setPaying(false);
-        return;
-      }
-
-      window.location.assign(
-        `/checkout/verify?checkout_id=${checkout.checkoutId}`,
-      );
+      window.location.assign(`/checkout/verify?checkout_id=${encodeURIComponent(checkout.checkoutId)}`);
     } catch (error: any) {
       // If the server rejected the checkout, use a fresh intent on retry. For a
       // network failure keep the key so a retried request cannot create a
@@ -1322,6 +1307,7 @@ export function CheckoutPage() {
         setSelectedCoupons({});
         void loadCoupons();
       }
+      if (error?.response?.data?.errorCode === "SHIPPING_RATE_CHANGED") retryDelivery();
 
       setPaymentError(
         error?.response?.data?.message ||
@@ -1338,6 +1324,10 @@ export function CheckoutPage() {
         (storeCartStatus === "idle" || storeCartStatus === "loading"))
     : authLoading || cartStatus === "loading" || cartStatus === "idle";
   const storeLoading = isTenant && tenantStoreLoading;
+  const paymentBlocked = !selectedAddress || !deliveryReady || deliveryLoading ||
+    paying || cartLoading || storeLoading || addressesLoading || couponsLoading || deleting || addressDialogOpen ||
+    (isTenant ? storeCartUpdating : cartUpdating) ||
+    (isTenant && storeCartStatus === "error");
 
   if (storeLoading || cartLoading) {
     return (
@@ -1464,6 +1454,16 @@ export function CheckoutPage() {
                 onEditCart={goBackToCart}
                 appliedCoupons={appliedCoupons}
                 storefrontSlug={isTenant ? tenantStore?.slug : null}
+                deliveryByStore={deliveryByStore}
+                selectedDelivery={selectedDelivery}
+                deliveryLoading={deliveryLoading}
+                hasAddress={Boolean(selectedAddress)}
+                paying={paying}
+                onSelectDelivery={(id, service) => {
+                  setPaymentError(null);
+                  setDeliveryChoices((current) => ({ ...current, [id]: service }));
+                }}
+                onRetryDelivery={retryDelivery}
               />
             </div>
 
@@ -1486,10 +1486,11 @@ export function CheckoutPage() {
 
               <OrderSummaryCard
                 itemCount={itemCount}
-                subtotal={subtotal}
+                subtotal={quotedSubtotal}
                 savings={savings}
                 coupons={appliedCoupons}
-                couponsLoading={couponsLoading}
+                paymentBlocked={paymentBlocked}
+                deliveryLoading={deliveryLoading}
                 shipping={shipping}
                 total={total}
                 selectedAddress={selectedAddress}

@@ -31,6 +31,8 @@ import {
 } from "@/lib/format";
 import type { OrderDetail } from "@/lib/dashboard-types";
 
+const orderMoney = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+
 function DetailSkeleton() {
   return (
     <div className="space-y-6">
@@ -149,6 +151,7 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
 
   const data = order.data;
   const address = data.shippingAddress ?? {};
+  const delivery = data.shippingQuote;
   const awaitingAcceptance =
     data.status === "PENDING" &&
     data.paymentStatus === "PAID" &&
@@ -479,6 +482,39 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
         </CardContent>
       </Card>
 
+      {delivery && (
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Package className="h-4 w-4" /> Delivery price breakdown
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1 text-sm">
+              <p className="font-medium capitalize">{delivery.service} delivery</p>
+              <p className="text-xs text-muted-foreground">{delivery.originPin} → {delivery.destinationPin} · {delivery.distanceKm.toLocaleString("en-IN", { maximumFractionDigits: 1 })} km</p>
+              <p className="text-xs text-muted-foreground">{delivery.weightGrams} g actual · {delivery.chargeableGrams} g billed</p>
+              <p className="text-xs text-muted-foreground">
+                Estimated {formatDate(delivery.deliveryEstimate.earliestAt)} – {formatDate(delivery.deliveryEstimate.latestAt)}
+              </p>
+            </div>
+            <dl className="space-y-2 text-sm">
+              {[
+                ["Base rate", delivery.priceBreakdown.basePaise],
+                ["Distance charge", delivery.priceBreakdown.distanceSurchargePaise],
+                ["Additional weight", delivery.priceBreakdown.weightSurchargePaise],
+                ["Total delivery", delivery.amountPaise],
+              ].map(([label, amount]) => (
+                <div key={label} className="flex items-center justify-between gap-3">
+                  <dt className={label === "Total delivery" ? "font-medium" : "text-muted-foreground"}>{label}</dt>
+                  <dd>{orderMoney.format(Number(amount) / 100)}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="border-border shadow-sm">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-sm">
@@ -751,24 +787,24 @@ export function OrderDetailPage({ orderNumber }: { orderNumber: string }) {
               <div key={line.label} className="flex items-center justify-between">
                 <span className="text-muted-foreground">{line.label}</span>
                 <span className="text-foreground">
-                  {formatCurrency(line.value)}
+                  {orderMoney.format(line.value)}
                 </span>
               </div>
             ))}
             <div className="flex items-center justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
               <span>Total</span>
-              <span>{formatCurrency(data.totalAmount)}</span>
+              <span>{orderMoney.format(data.totalAmount)}</span>
             </div>
             {totalRefunded > 0 && (
               <>
                 <div className="flex items-center justify-between text-xs text-sky-700 dark:text-sky-300">
                   <span>Refunds</span>
-                  <span>− {formatCurrency(totalRefunded)}</span>
+                  <span>− {orderMoney.format(totalRefunded)}</span>
                 </div>
                 <div className="flex items-center justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
                   <span>Net after refunds</span>
                   <span>
-                    {formatCurrency(data.totalAmount - totalRefunded)}
+                    {orderMoney.format(data.totalAmount - totalRefunded)}
                   </span>
                 </div>
               </>

@@ -1,12 +1,16 @@
 import { Request, Response } from "express";
 
 import {
+  cancelCheckoutPayment,
   createCheckout,
   getCheckoutCoupons,
+  getCheckoutShipping,
   getCheckoutSummary,
   verifyCheckout,
   type CheckoutCouponSelection,
+  type CheckoutShippingSelection,
 } from "../services/checkout.service.js";
+import { z } from "zod";
 import { AppError } from "../utils/appError.js";
 import { successResponse } from "../utils/apiResponse.js";
 
@@ -17,8 +21,28 @@ const requireUser = (req: Request): string => {
   return req.user.userId;
 };
 
+export const cancelCheckoutPaymentController = async (req: Request, res: Response) => {
+  const checkoutId = firstString(req.params.checkoutId);
+  if (!checkoutId) throw new AppError("Checkout reference is required.", "CHECKOUT_NOT_FOUND", 404);
+  const data = await cancelCheckoutPayment(requireUser(req), checkoutId);
+  return res.status(200).json(successResponse("Checkout payment status updated.", data));
+};
+
 const firstString = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+const shippingSelectionsSchema = z.array(z.object({
+  storeId: z.string().trim().min(1),
+  service: z.enum(["standard", "express"]),
+  expectedAmountPaise: z.number().int().nonnegative(),
+})).refine((items) => new Set(items.map(({ storeId }) => storeId)).size === items.length);
+
+function parseShippingSelections(value: unknown): CheckoutShippingSelection[] | undefined {
+  if (value === undefined) return undefined;
+  const result = shippingSelectionsSchema.safeParse(value);
+  if (!result.success) throw new AppError("Choose one valid delivery option per store.", "INVALID_SHIPPING_SELECTION", 400);
+  return result.data;
+}
 
 const parseCoupons = (value: unknown): CheckoutCouponSelection[] => {
   if (value == null) return [];
@@ -74,6 +98,7 @@ export const createCheckoutController = async (
   const storeId = firstString(req.body?.storeId);
   const idempotencyKey = firstString(req.header("idempotency-key"));
   const coupons = parseCoupons(req.body?.coupons);
+  const shippingSelections = parseShippingSelections(req.body?.shippingSelections);
 
   if (!addressId) {
     throw new AppError(
@@ -100,10 +125,19 @@ export const createCheckoutController = async (
     idempotencyKey,
     storeId,
     coupons,
+    shippingSelections,
   });
   return res
     .status(201)
     .json(successResponse("Checkout created.", data));
+};
+
+export const getCheckoutShippingController = async (req: Request, res: Response) => {
+  const userId = requireUser(req);
+  const addressId = firstString(req.body?.addressId);
+  if (!addressId) throw new AppError("Select a delivery address.", "ADDRESS_REQUIRED", 400);
+  const stores = await getCheckoutShipping(userId, addressId, firstString(req.body?.storeId));
+  return res.status(200).json(successResponse("Delivery options fetched.", { stores }));
 };
 
 export const getCheckoutCouponsController = async (
