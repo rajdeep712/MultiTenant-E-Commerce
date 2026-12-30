@@ -245,6 +245,10 @@ model Order {
   taxAmount                          Decimal                  @default(0)
   shippingAmount                     Decimal                  @default(0)
   shippingQuote                      Json?
+  shippingAwb                        String?
+  shipmentSyncAt                     DateTime?
+  shipmentSyncVersion                Int                      @default(0)
+  shipmentSyncAttempts               Int                      @default(0)
   discountAmount                     Decimal                  @default(0)
   platformFeeAmount                  Decimal                  @default(0)
   totalAmount                        Decimal
@@ -298,6 +302,7 @@ model Order {
   @@index([storeId, status, paymentStatus])
   @@index([status, paymentStatus, acceptanceDeadline])
   @@index([storeId, paymentStatus, paidAt])
+  @@index([shipmentSyncAt])
 }
 
 model Category {
